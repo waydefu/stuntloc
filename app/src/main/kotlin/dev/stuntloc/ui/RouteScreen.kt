@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,7 +39,8 @@ import dev.stuntloc.route.GpxParser
 import dev.stuntloc.route.GpxTrack
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
-import dev.stuntloc.ui.components.EfChip
+import dev.stuntloc.ui.components.EfSegmented
+import dev.stuntloc.ui.components.Segment
 import dev.stuntloc.ui.components.EfPanel
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -121,17 +121,12 @@ fun RouteScreen(
                 Text(String.format(Locale.ROOT, "%.0f km/h", settings.speedKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = StuntColors.Brand)
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PRESETS.forEach { (label, kmh) ->
-                    EfChip(
-                        label = stringResource(label),
-                        value = String.format(Locale.ROOT, "%.0f", kmh),
-                        selected = settings.speedKmh == kmh,
-                        onClick = { onSpeedChange(kmh) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            val labels = PRESETS.map { (label, kmh) -> Segment(stringResource(label), String.format(Locale.ROOT, "%.0f", kmh)) }
+            EfSegmented(
+                options = labels,
+                selected = PRESETS.indexOfFirst { it.second == settings.speedKmh },
+                onSelect = { onSpeedChange(PRESETS[it].second) },
+            )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.route_loop), style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
@@ -169,7 +164,7 @@ private fun TrackRow(n: Int, track: GpxTrack, speedKmh: Double, selected: Boolea
             Text(
                 track.name ?: stringResource(R.string.route_unnamed),
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) StuntColors.Brand else StuntColors.TextPrimary,
+                color = if (selected) StuntColors.Content else StuntColors.TextPrimary,
             )
             Text(
                 stringResource(R.string.route_points, track.points.size) + "  ·  " +
@@ -179,7 +174,7 @@ private fun TrackRow(n: Int, track: GpxTrack, speedKmh: Double, selected: Boolea
                 color = StuntColors.TextSecondary,
             )
         }
-        if (selected) Text("◆", style = UnitStyle, color = StuntColors.Brand)
+        if (selected) Text("◆", style = UnitStyle, color = StuntColors.Content)
     }
 }
 

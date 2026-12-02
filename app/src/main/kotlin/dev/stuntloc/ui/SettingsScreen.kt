@@ -108,7 +108,7 @@ internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
             ScrambleText(code, style = UnitStyle, color = StuntColors.Brand)
             Text(title, style = DisplayStyle, color = StuntColors.TextPrimary)
         }
-        Box(Modifier.width(96.dp)) {
+        Box(Modifier.width(120.dp)) {
             EfButton(stringResource(R.string.close), onClose)
         }
     }

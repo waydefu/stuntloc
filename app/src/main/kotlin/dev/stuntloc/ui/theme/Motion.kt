@@ -32,7 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  *   2. Never read them in a `drawWithCache` build block — that invalidates the cache every frame and makes the
  *      cache pointless. Read them in `onDrawBehind`.
  *
- * All three animations share one [rememberInfiniteTransition] rather than starting their own.
+ * Both animations share one [rememberInfiniteTransition] rather than starting their own.
  */
 object StuntMotion {
     /** One full turn of the status card's sweep-gradient border. */
@@ -40,9 +40,6 @@ object StuntMotion {
 
     /** Status light breathing. Reverses, so the value is continuous. */
     const val GLOW_BREATH_MS = 1_800
-
-    /** Scanline travelling down the background grid. */
-    const val SCANLINE_MS = 6_000
 }
 
 /**
@@ -50,19 +47,17 @@ object StuntMotion {
  *
  * @property sweep border rotation, 0f..360f
  * @property glow status-light intensity, 0.35f..1f
- * @property scanline vertical position as a fraction of height, 0f..1f
  */
 class RunningMotion(
     val sweep: State<Float>,
     val glow: State<Float>,
-    val scanline: State<Float>,
 )
 
 /**
  * Returns the running animations, or `null` when nothing should be moving.
  *
  * `null` is returned when the pusher is stopped, and also when the screen is not RESUMED. The second case matters
- * more than it looks: this app's normal use is a long background push, and three infinite animations spinning
+ * more than it looks: this app's normal use is a long background push, and infinite animations spinning
  * behind a dark screen would be unacceptable. AOSP pauses the frame clock on `ON_STOP`, which would probably
  * handle it, but that is a commit message rather than documented behaviour and it says nothing about a screen that
  * goes off without the activity stopping — so the animations are removed from composition outright, which is the
@@ -96,17 +91,7 @@ fun rememberRunningMotion(running: Boolean): RunningMotion? {
         label = "glow",
     )
 
-    val scanline = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(StuntMotion.SCANLINE_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "scanline",
-    )
-
-    return remember(transition) { RunningMotion(sweep, glow, scanline) }
+    return remember(transition) { RunningMotion(sweep, glow) }
 }
 
 /** True while the host lifecycle is at least RESUMED. */

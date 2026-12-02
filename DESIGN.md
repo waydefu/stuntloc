@@ -977,6 +977,12 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
 
 1. **Token 與元件遷移**：Color／Shape／Type／Motion token；加 Space Grotesk、刪 Orbitron；改 `EfPanel`、`EfButton`、`EfChip`、情境磚；刪 `Chamfer.kt`、`ScanlineBackground`。
    驗收：建置通過；`grep -r "ChamferShape\|Orbitron"` 為 0；每畫面截圖無切角、無藍調底色；功能不退化。
+   **狀態（2026-12-03，分支 `v3/slice1-tokens`）**：完成，實機已安裝並截圖首頁、選點頁。與規格的差異：
+   - 面板維持深色（`#252525`），淺色面板層移到第 4 片和子頁內容一起做，否則每個畫面的文字色要先全改一次。
+   - 膠囊按鈕前導線 14→22dp（規格 16→28dp），讓兩個字的標籤放得進 120dp 寬的槽位。
+   - `StatusCard` 改成圓角後暫留，第 3 片換成時鐘環時刪除；流光邊框跟著它一起刪。
+   - 準心加深色描邊，在淺色與深色底圖上都看得見（第 3 片改深色地圖前也需要）。
+   - 順手修復：Gradle 9 不再自動提供 JUnit Platform launcher，`:core:test` 原本跑不起來；補上後 65/65 通過。
 2. **中樞放射導航與 `TopStrip`**：刪 `TabBar`；首頁選單磚（副板、下沉）；四個子頁加 `TopStrip`。
    驗收：實機造出 5 種狀態並截圖（撤銷權限、關定位、取消模擬位置 app、推送中、失敗）；點 `TopStrip` 與系統返回都回首頁。
 3. **地圖樣式、遮罩、刻度環、弧帶、讀數格**：`MapStyleLoader` 重新著色；琥珀 GeoJSON 圖層；首頁完整版面；首頁 → 選點遮罩轉場。

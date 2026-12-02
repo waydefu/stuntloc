@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -40,16 +42,14 @@ import dev.stuntloc.geo.Scenario
 import dev.stuntloc.geo.ScenarioKind
 import dev.stuntloc.geo.distanceMetres
 import dev.stuntloc.geo.scenarios
-import dev.stuntloc.ui.components.ChamferShape
 import dev.stuntloc.ui.components.EfPanel
-import dev.stuntloc.ui.components.chamferPath
 import dev.stuntloc.ui.components.reveal
+import dev.stuntloc.ui.theme.PanelRadius
+import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
-
-private val TILE_CUT = 8.dp
 
 /**
  * Four test points around the target: centre, just inside, just outside, far away.
@@ -112,7 +112,7 @@ private fun ScenarioTile(n: Int, scenario: Scenario, centre: LatLng, order: Int,
     Row(
         Modifier.fillMaxWidth()
             .reveal(order)
-            .clip(ChamferShape(TILE_CUT))
+            .clip(PanelShape)
             .tileChrome(accent)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -132,18 +132,23 @@ private fun ScenarioTile(n: Int, scenario: Scenario, centre: LatLng, order: Int,
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text("›", style = ReadoutStyle, color = StuntColors.Brand)
+        Text("›", style = ReadoutStyle, color = StuntColors.Content)
     }
 }
 
 /** Surface fill, grid border, and a thin bar in the expectation colour down the left edge. */
 private fun Modifier.tileChrome(accent: Color): Modifier = this.drawWithCache {
     val stroke = 1.dp.toPx()
-    val fill = chamferPath(size, TILE_CUT.toPx())
-    val border = chamferPath(size, TILE_CUT.toPx(), inset = stroke / 2)
+    val r = CornerRadius(PanelRadius.toPx())
     onDrawBehind {
-        drawPath(fill, StuntColors.Surface)
-        drawPath(border, StuntColors.GridLine, style = Stroke(stroke))
+        drawRoundRect(StuntColors.Surface, cornerRadius = r)
+        drawRoundRect(
+            StuntColors.GridLine,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(size.width - stroke, size.height - stroke),
+            cornerRadius = r,
+            style = Stroke(stroke),
+        )
         drawRect(accent, size = Size(3.dp.toPx(), size.height))
     }
 }

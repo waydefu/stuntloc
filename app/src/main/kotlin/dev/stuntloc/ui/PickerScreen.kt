@@ -38,14 +38,13 @@ import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.ui.components.ChamferShape
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
-import dev.stuntloc.ui.components.PANEL_CUT
 import dev.stuntloc.ui.components.SegmentedLoader
 import dev.stuntloc.ui.components.panelChrome
 import dev.stuntloc.ui.components.reveal
+import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
@@ -120,7 +119,7 @@ fun PickerScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(84.dp)) {
+                    Box(Modifier.width(124.dp)) {
                         EfButton(
                             stringResource(if (searching) R.string.picker_searching else R.string.picker_search),
                             onClick = ::search,
@@ -158,7 +157,7 @@ fun PickerScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(84.dp)) {
+                    Box(Modifier.width(124.dp)) {
                         EfButton(stringResource(R.string.picker_go), onClick = {
                             // LatLng.parse never throws; null means it could not read the text.
                             val parsed = LatLng.parse(coords)
@@ -176,8 +175,8 @@ fun PickerScreen(
         Box(
             Modifier.weight(1f).fillMaxWidth()
                 .reveal(1)
-                .panelChrome(StuntColors.Brand)
-                .clip(ChamferShape(PANEL_CUT)),
+                .panelChrome()
+                .clip(PanelShape),
         ) {
             if (mapState != null) {
                 MaplibreMap(Modifier.fillMaxSize(), mapState)
@@ -230,7 +229,7 @@ private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
                 Text(place.detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1)
             }
         }
-        Text("›", style = ReadoutStyle, color = StuntColors.Brand)
+        Text("›", style = ReadoutStyle, color = StuntColors.Content)
     }
 }
 
@@ -243,7 +242,7 @@ private fun centreOf(state: MapState): LatLng? {
     return runCatching { LatLng(c.latitude, c.longitude) }.getOrNull()
 }
 
-/** Fixed crosshair in the chrome yellow: ring plus four ticks. */
+/** Fixed crosshair: white ticks and an amber centre ring — the target is content, not chrome (§6.11.1). */
 @Composable
 private fun Crosshair(modifier: Modifier = Modifier) {
     Canvas(modifier.size(44.dp)) {
@@ -251,10 +250,17 @@ private fun Crosshair(modifier: Modifier = Modifier) {
         val r = size.minDimension / 2
         val gap = r * 0.35f
         val w = 2.dp.toPx()
-        drawCircle(StuntColors.Brand, radius = r * 0.18f, center = c, style = Stroke(w))
-        drawLine(StuntColors.Brand, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), w)
-        drawLine(StuntColors.Brand, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
-        drawLine(StuntColors.Brand, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
-        drawLine(StuntColors.Brand, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
+        // Dark halo under every stroke so the crosshair reads on light and dark map styles alike.
+        val halo = w + 2.dp.toPx()
+        drawCircle(StuntColors.Background, radius = r * 0.18f, center = c, style = Stroke(halo))
+        drawLine(StuntColors.Background, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), halo)
+        drawLine(StuntColors.Background, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), halo)
+        drawLine(StuntColors.Background, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), halo)
+        drawLine(StuntColors.Background, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), halo)
+        drawCircle(StuntColors.Content, radius = r * 0.18f, center = c, style = Stroke(w))
+        drawLine(StuntColors.TextPrimary, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
     }
 }

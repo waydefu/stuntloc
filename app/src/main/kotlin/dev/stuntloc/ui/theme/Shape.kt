@@ -4,20 +4,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/**
- * Almost square. Industrial equipment does not have rounded corners, and 2dp is just enough to avoid the
- * aliasing of a true right angle without reading as a soft card.
- */
+/** Panels, cards, tiles. Endfield uses small rounded corners, not chamfers (DESIGN.md §6.11.1). */
+val PanelRadius = 3.dp
+val PanelShape = RoundedCornerShape(PanelRadius)
+
+/** Buttons, segmented controls, tags. */
+val PillShape = RoundedCornerShape(percent = 50)
+
 val StuntShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp),
     small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(2.dp),
-    large = RoundedCornerShape(2.dp),
-    extraLarge = RoundedCornerShape(2.dp),
+    medium = PanelShape,
+    large = PanelShape,
+    extraLarge = PanelShape,
 )
-
-/** Length of the viewfinder tick at each corner of the status card. */
-val CornerTickLength = 14.dp
 
 /** Thickness of a divider's hairline, and of the 3dp ticks at its ends. */
 val HairlineWidth = 1.dp

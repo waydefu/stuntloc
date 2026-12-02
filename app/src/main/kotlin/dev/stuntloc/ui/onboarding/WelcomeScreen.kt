@@ -65,7 +65,7 @@ fun WelcomeScreen(onAccept: () -> Unit, onTech: () -> Unit, modifier: Modifier =
                 LabelRow(stringResource(R.string.warn_label_1), "100%")
                 LabelRow(stringResource(R.string.warn_label_2), "0%")
                 LabelRow(stringResource(R.string.warn_label_3), "0%")
-                LabelRow(stringResource(R.string.warn_label_4), stringResource(R.string.warn_label_over), StuntColors.Brand)
+                LabelRow(stringResource(R.string.warn_label_4), stringResource(R.string.warn_label_over), StuntColors.Content)
             }
 
             Spacer(Modifier.height(18.dp))

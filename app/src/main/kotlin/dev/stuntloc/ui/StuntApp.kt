@@ -194,7 +194,7 @@ private fun Header(onSettings: () -> Unit) {
             ScrambleText("STUNTLOC", style = DisplayStyle, color = StuntColors.TextPrimary)
             Text("OPS-ST.01  //  替身", style = UnitStyle, color = StuntColors.TextSecondary)
         }
-        Box(Modifier.width(96.dp)) {
+        Box(Modifier.width(120.dp)) {
             EfButton(stringResource(R.string.settings), onClick = onSettings)
         }
     }

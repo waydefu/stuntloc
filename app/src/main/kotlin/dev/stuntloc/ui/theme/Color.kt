@@ -3,43 +3,50 @@ package dev.stuntloc.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Fixed industrial palette. See DESIGN.md §6.7.
+ * v3 palette (DESIGN.md §6.11.1): neutral greys with no blue cast, and yellow in two tiers sampled from Endfield
+ * screenshots — lemon for interface chrome, amber for content and the main action.
  *
- * The look comes from a lot of greyscale with exactly one accent glowing at a time. Adding a second lit accent
- * turns this into game UI, which is why the status colours are mutually exclusive by construction: [statusColor]
- * takes one state and returns one colour.
- *
- * Dynamic colour is deliberately not supported — letting the system recolour this would destroy the one-accent
- * rule the whole design rests on.
+ * The status lamp is still the only thing that lights up, which is why the status colours are mutually exclusive
+ * by construction: [statusColor] takes one state and returns one colour. Dynamic colour is deliberately not
+ * supported (§5).
  */
 object StuntColors {
-    val Background = Color(0xFF0A0C0F)
-    val Surface = Color(0xFF14181D)
-    val GridLine = Color(0xFF1E242B)
+    val Background = Color(0xFF141414)
 
-    val TextPrimary = Color(0xFFE6EDF3)
-    val TextSecondary = Color(0xFF7D8894)
+    /** Dark panels and dialog title bars. */
+    val Surface = Color(0xFF252525)
+
+    /** 1dp lines and unlit ticks on dark. */
+    val GridLine = Color(0xFF3A3A3A)
+
+    val TextPrimary = Color(0xFFE6E6E6)
+    val TextSecondary = Color(0xFF8C8C8C)
 
     /**
-     * Industrial yellow — the chrome colour of the v2 look (DESIGN.md §6.9): every interactive frame, primary
-     * button fill, tab indicator and index tag. It is constant, so it does not count as "lit"; only the status
-     * lamp lights up.
+     * Lemon: interface chrome — active segment, progress, section bars, lit ticks, press fill, index tags.
+     * Never more than ~8% of a screen; never as text on a light panel.
      */
-    val Brand = Color(0xFFFFD21F)
+    val Brand = Color(0xFFFFEC00)
 
-    /** Text on a [Brand] fill. */
-    val OnBrand = Color(0xFF0A0C0F)
+    /** Amber: content and the main action — primary buttons, map target and route, selection end blocks. */
+    val Content = Color(0xFFFAC700)
 
-    /** Pushing, verified. Green because a visible mock flag is correct operation, not a defect. */
+    /** Text on either yellow. */
+    val OnBrand = Color(0xFF141414)
+
+    /** Pushing. Green because a visible mock flag is correct operation, not a defect. */
     val Running = Color(0xFF00E5A0)
 
-    /** Waiting on the user: no location permission, or not selected as the mock location app. */
-    val Pending = Color(0xFFFFB300)
+    /**
+     * Waiting on the user (permission, location off, not the selected mock app). Orange, Endfield's "needs
+     * attention" dot — amber would sit 6–8° of hue from the lemon chrome and vanish outdoors.
+     */
+    val Pending = Color(0xFFF97300)
 
     val Failed = Color(0xFFFF3B30)
 
     /** Everything stopped. Used for the frozen border and the unlit indicator. */
-    val Idle = Color(0xFF39424D)
+    val Idle = Color(0xFF5C5C5C)
 }
 
 /** The one accent that may be lit, given the current state. */

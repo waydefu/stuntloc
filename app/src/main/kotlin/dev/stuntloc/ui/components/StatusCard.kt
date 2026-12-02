@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
@@ -16,17 +19,18 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import dev.stuntloc.ui.theme.PanelRadius
 import dev.stuntloc.ui.theme.RunningMotion
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.StuntStatus
 import dev.stuntloc.ui.theme.statusColor
 
 /**
- * The card the home screen is built around: a chamfered frame (DESIGN.md §6.9) whose border carries a sweep of
+ * The card the home screen is built around: a 3dp rounded frame (DESIGN.md §6.11; the whole card is replaced by the clock ring in slice 3) whose border carries a sweep of
  * light while the pusher runs.
  *
  * The sweep clips to the border ring and rotates an oversized rectangle filled with a sweep gradient — rotating
- * the path itself would tilt the frame. Ring, gradient and accent bar are built once per size in drawWithCache;
+ * the path itself would tilt the frame. Ring and gradient are built once per size in drawWithCache;
  * the angle is read only in onDrawBehind (§6.8).
  *
  * @param motion null when stopped: the border freezes and greys out. Movement on screen means it is running.
@@ -43,10 +47,12 @@ fun StatusCard(
     Column(
         modifier
             .drawWithCache {
-                val cutPx = PANEL_CUT.toPx()
+                val r = PanelRadius.toPx()
                 val strokePx = 1.5.dp.toPx()
-                val outer = chamferPath(size, cutPx)
-                val inner = chamferPath(size, cutPx, inset = strokePx)
+                val outer = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r))) }
+                val inner = Path().apply {
+                    addRoundRect(RoundRect(Rect(Offset(strokePx, strokePx), Size(size.width - 2 * strokePx, size.height - 2 * strokePx)), CornerRadius(r)))
+                }
                 val ring = Path().apply { op(outer, inner, PathOperation.Difference) }
 
                 // center stated explicitly: unspecified, the gradient centres on the draw area, which after the
@@ -62,7 +68,6 @@ fun StatusCard(
                 val overscan = maxOf(size.width, size.height) * 1.5f
                 val overTopLeft = Offset(size.center.x - overscan / 2, size.center.y - overscan / 2)
                 val overSize = Size(overscan, overscan)
-                val barTop = cutPx + 4.dp.toPx()
 
                 onDrawBehind {
                     drawPath(outer, StuntColors.Surface)
@@ -74,14 +79,9 @@ fun StatusCard(
                             }
                         }
                     }
-                    drawRect(
-                        StuntColors.Brand,
-                        topLeft = Offset(0f, barTop),
-                        size = Size(3.dp.toPx(), 28.dp.toPx()),
-                    )
                 }
             }
-            .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
+            .padding(16.dp),
         content = content,
     )
 }

@@ -33,7 +33,6 @@ import dev.stuntloc.ui.components.Hairline
 import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.components.StatusCard
 import dev.stuntloc.ui.components.reveal
-import dev.stuntloc.ui.components.scanlineBackground
 import dev.stuntloc.ui.theme.CoordinateStyle
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -65,7 +64,6 @@ fun HomeScreen(
     Column(
         modifier
             .fillMaxSize()
-            .scanlineBackground(motion?.scanline)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {

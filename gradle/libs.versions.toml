@@ -44,6 +44,8 @@ maplibre-compose-runtime-opengl = { module = "org.maplibre.compose:maplibre-comp
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junitJupiter" }
+# Gradle 9 no longer puts a JUnit Platform launcher on the test runtime classpath by itself.
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitJupiter" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

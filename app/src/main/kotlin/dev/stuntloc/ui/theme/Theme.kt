@@ -11,8 +11,9 @@ import androidx.compose.runtime.Composable
  * accent glowing, and both a light scheme and system-sourced colours would break that rule.
  */
 private val StuntColorScheme = darkColorScheme(
-    primary = StuntColors.Running,
-    onPrimary = StuntColors.Background,
+    // Focused fields, switches and other Material chrome take the lemon chrome colour (§6.11.1).
+    primary = StuntColors.Brand,
+    onPrimary = StuntColors.OnBrand,
     secondary = StuntColors.Pending,
     onSecondary = StuntColors.Background,
     error = StuntColors.Failed,
