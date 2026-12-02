@@ -1,0 +1,81 @@
+package dev.stuntloc.mock
+
+import android.os.SystemClock
+import android.util.Log
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.geo.distanceMetres
+
+/**
+ * Answers the one question the API will not: did that push actually land?
+ *
+ * It has to be measured rather than inferred. A refused push may throw SecurityException, or it may return
+ * normally and do nothing — AOSP checks the AppOps op with `if (!noteOp(...)) return;`. So the only honest test is
+ * to push a known coordinate, read it back out of the system, and compare.
+ *
+ * The read-back also confirms the mock flag is set, which is a feature check, not a warning: if the flag were
+ * missing, the whole point of this tool (testing your own anti-mock path) would be gone.
+ */
+class MockProbe(private val engine: MockEngine) {
+
+    sealed interface Result {
+        /** The pushed coordinate came back, flagged as mock. */
+        data object Verified : Result
+
+        /** Nothing came back, or a different coordinate did: the AppOps op is not allowed. */
+        data object NotGranted : Result
+
+        /** The coordinate came back but without the mock flag. Should be impossible; worth knowing if it happens. */
+        data object UnflaggedReadback : Result
+
+        data class Error(val cause: Throwable) : Result
+    }
+
+    /**
+     * Pushes [probePosition] and checks it comes back.
+     *
+     * Note the side effect: this leaves [probePosition] as the device's position. Callers run it with the
+     * coordinate they intend to push anyway, so the probe is the push rather than an extra one — a separate probe
+     * coordinate would briefly teleport the device somewhere it was never asked to go.
+     */
+    fun verify(probePosition: LatLng, accuracyM: Float): Result {
+        // Freshness, not just position. With a fixed point every push is the same coordinate, so a read-back of an
+        // OLD push matches perfectly — on 2026-12-02 the probe kept saying "verified" for 16 minutes in which
+        // nothing was pushed at all. The pushed Location carries elapsedRealtimeNanos = now, so a read-back older
+        // than this moment cannot be the push we just made.
+        val pushedAfter = SystemClock.elapsedRealtimeNanos()
+
+        val pushed = engine.push(probePosition, accuracyM)
+        pushed.exceptionOrNull()?.let { return Result.Error(it) }
+
+        val readBack = engine.lastKnown() ?: run {
+            Log.w(TAG, "no location read back after push")
+            return Result.NotGranted
+        }
+
+        if (readBack.elapsedRealtimeNanos < pushedAfter) {
+            Log.w(TAG, "read back a stale location (${readBack.elapsedRealtimeNanos} < $pushedAfter): push did not land")
+            return Result.NotGranted
+        }
+
+        val reported = runCatching { LatLng(readBack.latitude, readBack.longitude) }.getOrNull()
+            ?: return Result.NotGranted
+
+        if (distanceMetres(probePosition, reported) > TOLERANCE_M) {
+            Log.w(TAG, "read back a different position: $reported")
+            return Result.NotGranted
+        }
+
+        // isMock() is API 31; isFromMockProvider() is deprecated from the same level. minSdk is 31.
+        return if (readBack.isMock) Result.Verified else Result.UnflaggedReadback
+    }
+
+    private companion object {
+        const val TAG = "MockProbe"
+
+        /**
+         * The push and the read-back are the same coordinate, so any real distance between them means the push did
+         * not land. One metre is slack for the float round-trip through Location, not a positional tolerance.
+         */
+        const val TOLERANCE_M = 1.0
+    }
+}

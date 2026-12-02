@@ -1,0 +1,260 @@
+package dev.stuntloc.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import dev.stuntloc.R
+import dev.stuntloc.data.Place
+import dev.stuntloc.data.PlaceSearch
+import dev.stuntloc.data.Settings
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.ui.components.ChamferShape
+import dev.stuntloc.ui.components.EfButton
+import dev.stuntloc.ui.components.EfButtonStyle
+import dev.stuntloc.ui.components.EfPanel
+import dev.stuntloc.ui.components.PANEL_CUT
+import dev.stuntloc.ui.components.SegmentedLoader
+import dev.stuntloc.ui.components.panelChrome
+import dev.stuntloc.ui.components.reveal
+import dev.stuntloc.ui.theme.ReadoutStyle
+import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.UnitStyle
+import kotlinx.coroutines.launch
+import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.map.MapState
+import org.maplibre.compose.map.MaplibreMap
+import org.maplibre.spatialk.geojson.Position
+
+/**
+ * Choose the target: by place name first (nobody knows coordinates), then fine-tune on the map under a fixed
+ * crosshair. Coordinate entry stays, tucked behind a toggle.
+ *
+ * [mapState] is owned by the app shell, not this screen, so switching tabs does not rebuild the map; it is null
+ * while the style is still loading. This file and StuntApp are the only ones that touch the map SDK.
+ */
+@Composable
+fun PickerScreen(
+    settings: Settings,
+    mapState: MapState?,
+    placeSearch: PlaceSearch,
+    onSetTarget: (LatLng) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var showCoords by rememberSaveable { mutableStateOf(false) }
+    var coords by rememberSaveable { mutableStateOf("") }
+    var coordsError by rememberSaveable { mutableStateOf(false) }
+    var savedName by remember { mutableStateOf<String?>(null) }
+
+    val noResults = stringResource(R.string.picker_no_results, query)
+    val failed = stringResource(R.string.picker_search_failed, "%s")
+
+    fun choose(position: LatLng, name: String) {
+        mapState?.setCameraPosition(cameraAt(position)) // a function, not a setter: cameraPosition is a val in 0.20.0
+        onSetTarget(position)
+        savedName = name
+    }
+
+    fun search() {
+        if (query.isBlank() || searching) return
+        focus.clearFocus()
+        searching = true
+        status = null
+        scope.launch {
+            placeSearch.search(query).fold(
+                onSuccess = { results = it; status = if (it.isEmpty()) noResults else null },
+                onFailure = { results = emptyList(); status = failed.replace("%s", it.message ?: it.javaClass.simpleName) },
+            )
+            searching = false
+        }
+    }
+
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
+            if (!placeSearch.available) {
+                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { search() }),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.width(84.dp)) {
+                        EfButton(
+                            stringResource(if (searching) R.string.picker_searching else R.string.picker_search),
+                            onClick = ::search,
+                            style = EfButtonStyle.Primary,
+                            enabled = !searching && query.isNotBlank(),
+                        )
+                    }
+                }
+            }
+            status?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = UnitStyle, color = StuntColors.Pending)
+            }
+            results.forEachIndexed { i, place ->
+                Spacer(Modifier.height(6.dp))
+                ResultRow(i + 1, place, onClick = { choose(place.position, place.name); results = emptyList() })
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
+                style = UnitStyle,
+                color = StuntColors.TextSecondary,
+                modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
+            )
+            if (showCoords) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = coords,
+                        onValueChange = { coords = it; coordsError = false },
+                        singleLine = true,
+                        isError = coordsError,
+                        label = { Text(stringResource(R.string.picker_input), style = UnitStyle) },
+                        textStyle = ReadoutStyle.copy(color = StuntColors.TextPrimary),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.width(84.dp)) {
+                        EfButton(stringResource(R.string.picker_go), onClick = {
+                            // LatLng.parse never throws; null means it could not read the text.
+                            val parsed = LatLng.parse(coords)
+                            if (parsed == null) coordsError = true else choose(parsed, parsed.format())
+                        })
+                    }
+                }
+                if (coordsError) Text(stringResource(R.string.picker_bad_input), style = UnitStyle, color = StuntColors.Failed)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // The map, framed like a panel. Loader while the style is still being fetched and rewritten.
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .reveal(1)
+                .panelChrome(StuntColors.Brand)
+                .clip(ChamferShape(PANEL_CUT)),
+        ) {
+            if (mapState != null) {
+                MaplibreMap(Modifier.fillMaxSize(), mapState)
+                Crosshair(Modifier.align(Alignment.Center))
+            } else {
+                SegmentedLoader("LOADING MAP // ZH-TW", Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+            }
+            Text(
+                "02  MAP // FINE TUNE",
+                style = UnitStyle,
+                color = StuntColors.Brand,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp),
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Column(Modifier.reveal(2)) {
+            EfButton(
+                stringResource(R.string.picker_set),
+                style = EfButtonStyle.Primary,
+                enabled = mapState != null,
+                onClick = { mapState?.let { s -> centreOf(s)?.let { choose(it, it.format()) } } },
+            )
+            Spacer(Modifier.height(8.dp))
+            Row {
+                Text(
+                    savedName?.let { stringResource(R.string.picker_saved) + "：" + it } ?: stringResource(R.string.picker_target),
+                    style = UnitStyle,
+                    color = if (savedName != null) StuntColors.Running else StuntColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("%02d".format(n), style = UnitStyle, color = StuntColors.Brand)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(place.name, style = MaterialTheme.typography.bodyLarge, color = StuntColors.TextPrimary, maxLines = 1)
+            if (place.detail.isNotBlank()) {
+                Text(place.detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1)
+            }
+        }
+        Text("›", style = ReadoutStyle, color = StuntColors.Brand)
+    }
+}
+
+/** spatialk's Position is longitude first (GeoJSON order) — checked against the jar: getLongitude reads index 0. */
+internal fun cameraAt(target: LatLng) = CameraPosition(center = Position(target.lon, target.lat), zoom = 16.0)
+
+/** The coordinate under the crosshair, or null if the map reports something that is not a valid coordinate. */
+private fun centreOf(state: MapState): LatLng? {
+    val c = state.cameraPosition.center
+    return runCatching { LatLng(c.latitude, c.longitude) }.getOrNull()
+}
+
+/** Fixed crosshair in the chrome yellow: ring plus four ticks. */
+@Composable
+private fun Crosshair(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(44.dp)) {
+        val c = center
+        val r = size.minDimension / 2
+        val gap = r * 0.35f
+        val w = 2.dp.toPx()
+        drawCircle(StuntColors.Brand, radius = r * 0.18f, center = c, style = Stroke(w))
+        drawLine(StuntColors.Brand, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), w)
+        drawLine(StuntColors.Brand, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
+        drawLine(StuntColors.Brand, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
+        drawLine(StuntColors.Brand, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
+    }
+}

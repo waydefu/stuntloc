@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The platform theme only has to get the window to the right background before Compose takes over, so that launch
+  does not flash white against the near-black palette. Everything visible is styled in Compose by StuntLocTheme.
+-->
+<resources>
+    <style name="Theme.StuntLoc" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/stunt_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

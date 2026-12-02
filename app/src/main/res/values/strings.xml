@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">替身</string>
+
+    <!-- Foreground service notification. The title is the coordinate itself, so these are the subtitle. -->
+    <string name="push_verified">推送中 · 標記正常</string>
+    <string name="push_unverified">推送中 · 尚未驗證</string>
+    <string name="push_stop">停止</string>
+
+    <!-- Home. The flag line is plain language first, the token second. -->
+    <string name="home_start">開始推送</string>
+    <string name="home_stop">停止推送</string>
+    <string name="flag_ok">標記正常</string>
+    <string name="flag_unverified">推送中，尚未驗證</string>
+    <string name="flag_off">未推送</string>
+    <string name="token_mock_true">isMock = true</string>
+    <string name="token_mock_unknown">isMock = ?</string>
+    <string name="token_mock_idle">isMock = —</string>
+
+    <string name="label_pushes">推送</string>
+    <string name="label_elapsed">執行</string>
+    <string name="unit_times">次</string>
+    <string name="unit_seconds">s</string>
+    <string name="unit_metres">m</string>
+
+    <string name="source_fixed">固定座標</string>
+    <string name="source_route">路線</string>
+    <string name="source_joystick">搖桿</string>
+    <string name="source_scenario">情境</string>
+
+    <!-- Gate states. Each says what is wrong and offers the one action that fixes it. -->
+    <string name="need_permission">需要定位權限。前景服務的 location 類型在取得權限前無法啟動。</string>
+    <string name="need_permission_action">授予定位權限</string>
+    <string name="need_location_enabled">系統定位服務沒開，推送出去也沒有人收得到。</string>
+    <string name="need_location_enabled_action">開啟定位服務</string>
+    <string name="need_dev_options">還沒被選為模擬位置應用程式。推送會被系統靜默丟掉——這是實際推一筆讀回來驗證出來的，不是靠例外判斷。</string>
+    <string name="need_dev_options_action">開啟開發人員選項</string>
+    <string name="failed_prefix">失敗：%1$s</string>
+
+    <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
+    <string name="tab_home">首頁</string>
+    <string name="tab_picker">選點</string>
+    <string name="tab_route">路線</string>
+    <string name="tab_scenario">情境</string>
+    <string name="settings">設定</string>
+    <string name="close">關閉</string>
+
+    <!-- Onboarding warning, plain language layer (DESIGN.md §6.2). No API names, no "mock", no "flag". -->
+    <string name="warn_headline">它不會讓你隱形</string>
+    <string name="warn_short">你丟出去的每個假位置，Android 都會貼上一張「這是假的」貼紙。我撕不掉，課金撕不掉，拜拜也撕不掉。</string>
+    <string name="warn_label_title">成 分 標 示</string>
+    <string name="warn_label_1">正規管道</string>
+    <string name="warn_label_2">黑魔法</string>
+    <string name="warn_label_3">隱形效果</string>
+    <string name="warn_label_4">誠實</string>
+    <string name="warn_label_over">超標</string>
+    <string name="warn_good_for">適合：測你自己寫的定位程式</string>
+    <string name="warn_bad_for">不適合：任何會檢查那張貼紙的 App（它一眼就看到，不用找）</string>
+    <string name="warn_accept">好啦我知道了</string>
+    <string name="tech_details">技術細節 →</string>
+
+    <!-- Technical layer (DESIGN.md §6.3). Only shown when asked for. -->
+    <string name="tech_title">MOCK 標記機制</string>
+    <string name="tech_body">你推送的每一筆位置，其他 app 都能讀到 isMock() == true（API 31 前為 isFromMockProvider()，已 deprecated）。\n\n為什麼撕不掉：\n\nLocationManagerService.setTestProviderLocation()\n └─ MockLocationProvider.setProviderLocation()\n     ├─ new Location(l)              ← 複製你的物件\n     ├─ setIsFromMockProvider(true)  ← 強制標記\n     └─ reportLocation()             ← 才遞送出去\n\n你在自己 process 裡對 Location 呼叫 setMock(false) 不會有作用。那個物件不是其他 app 收到的那個物件。\n\n授權閘門\n\nAppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。由使用者在開發者選項授權，app 無法自行取得（ACCESS_MOCK_LOCATION 是 signature + @hide）。\n\nAOSP 實作是 if (!noteOp(...)) return; —— 被拒時可能靜默返回而非丟 SecurityException，所以本工具推一筆讀回來比對（座標加時間戳），不靠 try-catch 判斷授權狀態。\n\n非 root 下沒有繞過路徑。這不是未實作，是設計。\n\n本工具刻意保持標記可見 —— 否則你無法驗證你系統裡「偵測到模擬定位時拒絕」的那條程式碼路徑。</string>
+
+    <!-- Settings -->
+    <string name="settings_map_style">地圖樣式 URL</string>
+    <string name="settings_map_style_hint">預設 OpenFreeMap（免 key、捐款營運、無 SLA）。換成你自己的或有 key 的服務。</string>
+    <string name="settings_save">儲存</string>
+    <string name="settings_reset">還原預設</string>
+    <string name="settings_reread_warning">重看開場警語</string>
+    <string name="settings_tech">技術細節</string>
+
+    <!-- Picker -->
+    <string name="picker_input">座標（緯度, 經度）</string>
+    <string name="picker_go">移過去</string>
+    <string name="picker_set">設為目標</string>
+    <string name="picker_bad_input">看不懂這個座標。格式像 25.0339, 121.5645</string>
+    <string name="picker_target">目前目標</string>
+    <string name="picker_saved">已設為目標</string>
+
+    <!-- Route -->
+    <string name="route_import">匯入 GPX</string>
+    <string name="route_empty">還沒有路線。匯入一個 GPX 檔，就能讓位置沿著路線走。</string>
+    <string name="route_points">%1$d 點</string>
+    <string name="route_length">%1$s km</string>
+    <string name="route_duration">約 %1$s</string>
+    <string name="route_speed">速度</string>
+    <string name="route_loop">走完重來</string>
+    <string name="route_start">沿路線推送</string>
+    <string name="route_parse_failed">讀不了這個檔案：%1$s</string>
+    <string name="route_unnamed">未命名路線</string>
+
+    <!-- Scenario -->
+    <string name="scenario_intro">用目標當 geofence 中心，產生四個測試點。點一下就推過去，推送中也能直接切換。</string>
+    <string name="scenario_radius">geofence 半徑（公尺）</string>
+    <string name="scenario_radius_bad">半徑要大於 1 公尺</string>
+    <string name="scenario_centre">目標中心</string>
+    <string name="scenario_centre_expect">應該通過</string>
+    <string name="scenario_inside">邊界內 1 m</string>
+    <string name="scenario_inside_expect">應該通過</string>
+    <string name="scenario_outside">邊界外 1 m</string>
+    <string name="scenario_outside_expect">應該被拒</string>
+    <string name="scenario_teleport">瞬移 50 km</string>
+    <string name="scenario_teleport_expect">測你的瞬移偵測</string>
+    <!-- v2 panel titles and new controls -->
+    <string name="home_status_title">推送狀態</string>
+    <string name="home_telemetry_title">推送紀錄</string>
+    <string name="picker_search_title">搜尋地點</string>
+    <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
+    <string name="picker_search">搜尋</string>
+    <string name="picker_searching">搜尋中…</string>
+    <string name="picker_no_geocoder">這台手機沒有地名搜尋服務，請改用座標輸入</string>
+    <string name="picker_no_results">找不到「%1$s」</string>
+    <string name="picker_search_failed">搜尋失敗：%1$s</string>
+    <string name="picker_coords_toggle">改用座標輸入</string>
+    <string name="picker_map_title">微調位置</string>
+    <string name="picker_map_hint">拖動地圖，準心對準的點就是目標</string>
+    <string name="route_import_title">匯入路線</string>
+    <string name="route_playback_title">播放設定</string>
+    <string name="route_walk">步行</string>
+    <string name="route_run">跑步</string>
+    <string name="route_bike">單車</string>
+    <string name="route_car">開車</string>
+    <string name="route_fast">高速</string>
+    <string name="scenario_title">測試情境</string>
+    <string name="settings_map_title">地圖</string>
+    <string name="settings_info_title">說明</string>
+</resources>

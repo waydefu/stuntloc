@@ -1,0 +1,195 @@
+package dev.stuntloc
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import dev.stuntloc.data.SettingsStore
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.mock.MockSource
+import dev.stuntloc.mock.MockService
+import dev.stuntloc.mock.MockState
+import dev.stuntloc.mock.MockStateHolder
+import dev.stuntloc.ui.StuntActions
+import dev.stuntloc.ui.StuntApp
+import dev.stuntloc.ui.onboarding.TechDetailScreen
+import dev.stuntloc.ui.onboarding.WelcomeScreen
+import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.StuntLocTheme
+import kotlinx.coroutines.launch
+
+/** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
+private data class PushRequest(
+    val points: List<LatLng>,
+    val source: MockSource,
+    val speedMps: Double = 0.0,
+    val loop: Boolean = false,
+)
+
+class MainActivity : ComponentActivity() {
+
+    private val settingsStore by lazy { SettingsStore(applicationContext) }
+
+    /**
+     * The request waiting on a gate (permission / location services). A scenario point or a route must survive a
+     * trip to Settings: falling back to "push the target" after the user fixed a gate would push the wrong thing.
+     */
+    private var pending: PushRequest? = null
+
+    /**
+     * The service refuses to start without ACCESS_FINE_LOCATION, so this is requested from here rather than
+     * discovered inside the service: a `location` foreground service throws if the permission is not already held
+     * at `startForeground`. POST_NOTIFICATIONS rides along because without it the ongoing notification — the only
+     * place the coordinate is visible once backgrounded — never appears.
+     */
+    private val permissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) pending?.let(::push)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            StuntLocTheme {
+                val state by MockStateHolder.state.collectAsStateWithLifecycle()
+                val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
+
+                Scaffold(containerColor = StuntColors.Background) { padding ->
+                    val s = settings
+                    Box(Modifier.fillMaxSize().padding(padding).background(StuntColors.Background)) {
+                        when {
+                            // First frame, before DataStore answers: blank rather than flashing the warning at a
+                            // user who already read it.
+                            s == null -> Unit
+                            !s.warningRead -> Warning(onAccept = { save { setWarningRead(true) } })
+                            else -> StuntApp(
+                                state = state,
+                                settings = s,
+                                actions = StuntActions(
+                                    startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
+                                    startPoints = { points, source, speedMps, loop ->
+                                        push(PushRequest(points, source, speedMps, loop))
+                                    },
+                                    stop = { MockService.stop(this@MainActivity) },
+                                    requestPermission = ::requestPermissions,
+                                    openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                                    openDevOptions = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
+                                    setTarget = { save { setTarget(it) } },
+                                    setRadius = { save { setRadius(it) } },
+                                    setMapStyleUrl = { save { setMapStyleUrl(it) } },
+                                    setSpeedKmh = { save { setSpeedKmh(it) } },
+                                    setLoopRoute = { save { setLoopRoute(it) } },
+                                    rereadWarning = { save { setWarningRead(false) } },
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Re-checks a gate when the user comes back from fixing it.
+     *
+     * Gate states are written once, when "start" is pressed. Without this, a user who turned location on in
+     * Settings came back to a screen still saying it was off, whose only button sent them to Settings again —
+     * stuck until the app was restarted (found on the device, 2026-12-02). They were trying to push something, so
+     * once the gate is clear this carries on with the pending request; if it is still shut, push() re-sets it.
+     */
+    override fun onResume() {
+        super.onResume()
+        when (MockStateHolder.state.value) {
+            MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> pending?.let(::push)
+            // Clearing this one needs a probe, which only the service runs; offer "start" again instead.
+            MockState.NeedDevOptionsSelection -> MockStateHolder.set(MockState.Idle)
+            else -> Unit
+        }
+    }
+
+    /**
+     * Started from here, never from a receiver or a background task: `location` is a while-in-use foreground
+     * service type, so it has to begin while an activity is visible.
+     *
+     * The two gates are checked HERE, before the service exists, not left to the service. A service started with
+     * startForegroundService() must call startForeground() or the system kills the whole app ("did not then call
+     * Service.startForeground()") once it stops — and a `location` service cannot call startForeground() without
+     * the permission. So a service that discovers a missing permission has no safe way out; the activity has to
+     * catch it first.
+     */
+    private fun push(request: PushRequest) {
+        pending = request
+        val hasPermission = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPermission) {
+            MockStateHolder.set(MockState.NeedLocationPermission)
+            return
+        }
+        if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
+            MockStateHolder.set(MockState.NeedLocationEnabled)
+            return
+        }
+        // Clear the gate before starting. The permission dialog's result callback calls this, and onResume runs
+        // right after it; leaving the gate state in place would make onResume start the service a second time.
+        pending = null
+        MockStateHolder.set(MockState.Idle)
+        MockService.start(
+            context = this,
+            points = request.points,
+            source = request.source,
+            speedMps = request.speedMps,
+            loopRoute = request.loop,
+        )
+    }
+
+    private fun requestPermissions() {
+        val wanted = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        permissions.launch(wanted.toTypedArray())
+    }
+
+    private fun save(block: suspend SettingsStore.() -> Unit) {
+        lifecycleScope.launch { settingsStore.block() }
+    }
+
+    private fun open(action: String) = startActivity(Intent(action))
+}
+
+/** The warning page, with the technical page one tap away. Back from the technical page returns here. */
+@Composable
+private fun Warning(onAccept: () -> Unit) {
+    var showTech by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showTech) { showTech = false }
+    if (showTech) TechDetailScreen(onClose = { showTech = false })
+    else WelcomeScreen(onAccept = onAccept, onTech = { showTech = true })
+}

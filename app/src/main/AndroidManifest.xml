@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      ACCESS_MOCK_LOCATION is deliberately NOT declared. It is signature + @hide in AOSP, so an ordinary app can
+      never hold it and declaring it has no effect on API 36. The real gate is the AppOps op
+      OPSTR_MOCK_LOCATION / "android:mock_location", granted either by the user in Developer options
+      ("選擇模擬位置應用程式") or by `appops set dev.stuntloc android:mock_location allow` over adb.
+    -->
+
+    <!--
+      Required before startForeground for a `location` type service: Android 14 throws SecurityException if the
+      runtime permission is not already held when the service starts. Order matters — permission first, service
+      second. See DESIGN.md §4.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+    <!--
+      The push loop's delay() runs on uptime, which stops when the CPU suspends: without a partial wake lock the
+      pushes freeze the moment the screen goes off, which is this tool's normal use. Normal-level permission.
+    -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Map tiles, the map style (fetched and rewritten by MapStyleLoader), and place-name search. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The foreground service notification is the only notification this app posts. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:name=".StuntLocApp"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.StuntLoc">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.StuntLoc">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          `location` is a while-in-use foreground service type: it must be started from a visible activity unless
+          the app holds ACCESS_BACKGROUND_LOCATION, and no BOOT_COMPLETED receiver may start it (that throws on
+          Android 14+). It has no execution time limit, which is what allows a long test run. The push loop is a
+          coroutine inside the service, not WorkManager — Android 16 caps JobScheduler quota while an FGS runs.
+        -->
+        <service
+            android:name=".mock.MockService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- The notification's stop action. Not exported: only this app's own PendingIntent may reach it. -->
+        <receiver
+            android:name=".mock.StopReceiver"
+            android:exported="false" />
+
+    </application>
+
+</manifest>

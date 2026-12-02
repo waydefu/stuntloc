@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the launch window background lives here. The real palette is StuntColors in Kotlin; this value must be
+     kept equal to StuntColors.Background. -->
+<resources>
+    <color name="stunt_background">#FF0A0C0F</color>
+</resources>

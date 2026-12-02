@@ -1,0 +1,69 @@
+// No org.jetbrains.kotlin.android here: AGP 9.0+ compiles Kotlin itself and refuses to apply that plugin
+// (https://kotl.in/gradle/agp-built-in-kotlin). The compose plugin is still required.
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "dev.stuntloc"
+    // 37.2, not 36: the Compose 1.13 stack (material3, foundation, animation, ui) and MapLibre Compose 0.20 all
+    // refuse to be compiled against anything below 37 (checkDebugAarMetadata). This only widens the APIs visible at
+    // compile time; runtime behaviour is governed by targetSdk, which stays 36.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
+    defaultConfig {
+        applicationId = "dev.stuntloc"
+        // minSdk 31 removes three compatibility branches at once: isMock(),
+        // addTestProvider(ProviderProperties) and Modifier.blur() all land in API 31. See DESIGN.md.
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.service)
+    implementation(libs.kotlinx.coroutines.android)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+
+    // Exactly one MapLibre runtime may be present, and it must match the wrapper version.
+    implementation(libs.maplibre.compose)
+    implementation(libs.maplibre.compose.runtime.opengl)
+}

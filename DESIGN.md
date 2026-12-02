@@ -1,0 +1,952 @@
+# 替身 (StuntLoc) — 設計文件
+
+開源、免費的 Android 模擬定位測試工具。
+Kotlin + Jetpack Compose，minSdk 31，target API 36，免 root。
+
+### 為什麼 minSdk 31
+
+三個東西同時需要 API 31：
+
+- `isMock()` — API 31（前身 `isFromMockProvider()` 已 deprecated）
+- `addTestProvider(String, ProviderProperties)` — API 31（不然要用 10 參數的舊 overload）
+- `Modifier.blur()` — API 31（視覺風格需要，見 §6）
+
+設 31 一次砍掉三個相容分支。Android 12 (2021) 起支援，對一支開發者工具來說覆蓋足夠。
+
+## 命名由來
+
+替身演員不隱藏自己是替身。片尾字幕一定會列名。
+
+這支工具推送的每一筆位置都帶著 `isMock() == true`，而且我們把這件事做成畫面上最顯眼的狀態指示，不是藏在設定裡的小字。命名要承載這個設計決定。
+
+---
+
+## 1. 範圍
+
+### 做
+
+- 固定座標推送（手打 / 地圖選點）
+- GPX 路線匯入與回放（含座標插值、可調速度）
+- 搖桿式即時移動
+- 可調 accuracy（測你的 app 怎麼處理爛訊號）
+- **情境清單**：命名座標組，一鍵切換（這是跟商店那些 Fake GPS 的真正差別）
+- 狀態自我驗證（推一筆讀回來，確認真的生效）
+
+### 不做
+
+- 隱藏 mock 標記 — 技術上非 root 做不到，而且會毀掉這工具唯一的測試價值
+- 針對特定 app 的繞過
+- 任何「出勤」「簽到」「打卡」方向的功能命名或文案
+
+不做的第一項不是待辦事項，是設計。理由寫在 README 的警語裡。
+
+---
+
+## 2. 平台硬需求（已查證）
+
+| 項目 | 結論 | 依據 |
+|---|---|---|
+| `ACCESS_MOCK_LOCATION` | **不要宣告**。`signature` + `@hide`，一般 app 取不到 | AOSP `core/res/AndroidManifest.xml` |
+| 真正的閘門 | AppOps `OPSTR_MOCK_LOCATION` 必須 `MODE_ALLOWED`，由使用者在開發者選項授權 | `LocationManager` 文件 |
+| `addTestProvider` | 用 API 31 的 `ProviderProperties` overload，不用 10 參數舊版 | `LocationManager` 文件 |
+| `Location` 欄位 | 必須 `isComplete()`：provider + accuracy + `time` + `elapsedRealtimeNanos`。缺一個丟 `IllegalArgumentException` | `LocationManagerService.setTestProviderLocation` |
+| FGS 類型 | `foregroundServiceType="location"` + `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_LOCATION` | Android 14 FGS types |
+| FGS 順序 | **先拿 runtime `ACCESS_FINE_LOCATION`，再 `startForeground`**。順序錯 → SecurityException | Android 14 fgs-types-required |
+| FGS 啟動時機 | `location` 是 while-in-use，必須從可見 activity 啟動。不要 BOOT_COMPLETED 自啟 | restrictions-bg-start |
+| 執行時間上限 | `location` 類型**沒有** timeout（timeout 只針對 `dataSync` / `mediaProcessing`） | Android 15 behavior changes |
+| 推送迴圈 | 用 service 內的 coroutine，**不要用 WorkManager/JobScheduler**（Android 16 配額限制） | Android 16 behavior-changes-all |
+| mock flag | `MockLocationProvider` 會複製 Location 再強制 `setIsFromMockProvider(true)`，覆寫 app 傳入的值 | AOSP `MockLocationProvider.java` |
+
+### 兩個坑
+
+**坑 1：AppOps 被拒可能不丟 exception。**
+
+AOSP 實作是 `if (!appOpsHelper.noteOp(OP_MOCK_LOCATION, identity)) return;` — 文件說丟 `SecurityException`，但原始碼在部分 mode 下看起來是靜默返回。
+
+所以偵測「我有沒有被選為模擬位置 app」**不能只靠 try-catch**。必須主動驗證：
+
+```
+addTestProvider → setTestProviderEnabled → 推一筆已知座標
+→ getLastKnownLocation(provider) 讀回來
+→ 比對座標 + 確認 isMock()
+→ 對不上就是沒被授權
+```
+
+這個 probe 是狀態機的核心，不是額外的健檢功能。
+
+**坑 2：`Location.setMock(boolean)` 是公開 API，但沒用。**
+
+它只影響你自己 process 裡的那個物件。system_server 遞送給其他 app 的位置是重新複製並強制標記的。這個 API 的存在會誤導人以為能關掉標記 — README 要點名這件事。
+
+---
+
+## 3. 檔案架構
+
+分層原則：**純邏輯不碰 Android**。這樣 JUnit 只需要測純模組，平台邊緣交給手動驗證。
+
+```
+app/src/main/java/dev/stuntloc/
+  MainActivity.kt              Compose host，單 Activity
+  nav/
+    StuntNav.kt                bottom nav，4 個 destination
+
+  geo/                         ← 純 Kotlin，無 Android import
+    LatLng.kt
+    Haversine.kt               兩點距離（跟定位簽到專題共用）
+    Interpolator.kt            兩點間依速度插值出下一個位置
+
+  route/                       ← 純 Kotlin
+    Gpx.kt                     data class: Route, TrackPoint
+    GpxParser.kt               XmlPullParser，解析 <trkpt lat lon>（不開 DOCTYPE，見 §7）
+
+  mock/                        ← 平台邊緣
+    MockEngine.kt              addTestProvider / setTestProviderLocation 封裝
+    MockProbe.kt               坑 1 的驗證邏輯
+    MockService.kt             FGS + coroutine 推送迴圈
+    MockState.kt               sealed interface（見下）
+
+  data/
+    SettingsStore.kt           DataStore：上次座標、速度、accuracy
+    ScenarioStore.kt           DataStore：命名座標組
+
+  map/
+    MapPicker.kt               AndroidView wrapper（選型待定，見 §7）
+
+  ui/
+    HomeScreen.kt
+    PickerScreen.kt
+    RouteScreen.kt
+    ScenarioScreen.kt
+    SettingsScreen.kt          含「技術細節」常駐入口
+    onboarding/
+      WelcomeScreen.kt         白話警語，必須滑到底（§6.2）
+      TechDetailSheet.kt       技術細節，要自己點（§6.3）
+      PermissionScreen.kt      runtime 定位權限
+      DevOptionsScreen.kt      引導去開發者選項 + probe 驗證
+    components/
+      StatusCard.kt            取景框四角 + 流光邊框
+      FlagIndicator.kt         ← 綠燈，不是紅色警告（見 §5）
+      IngredientLabel.kt       成分標示
+      DigitRoll.kt             座標／計數器滾動
+      ScanlineBackground.kt    網格 + 掃描線
+    theme/
+      Color.kt                 固定色盤，不吃 dynamic color
+      Type.kt
+      Motion.kt                動畫規格集中在這（綁狀態，見 §6.7）
+
+app/src/test/java/dev/stuntloc/     ← JUnit，只測 geo/ 和 route/
+  HaversineTest.kt
+  InterpolatorTest.kt
+  GpxParserTest.kt
+```
+
+### 為什麼這樣切
+
+`geo/` 和 `route/` 完全不 import Android，所以能在 JVM 上跑 JUnit，不用模擬器。這兩個模組裝了這支 app 全部會算錯的東西（距離、插值、XML 解析），也就是全部值得測的東西。
+
+`mock/` 是平台邊緣，測它需要真機 + 使用者授權 + 開發者選項，自動化測試的投報率很低。這層靠 probe 自我驗證，不寫單元測試。
+
+這個切法同時也讓 `geo/Haversine.kt` 能直接複製到你的定位簽到專題去 — 兩邊算距離的邏輯必須一致，不然你測不出邊界行為。
+
+---
+
+## 4. 狀態機
+
+```kotlin
+sealed interface MockState {
+    object Idle : MockState
+    object NeedLocationPermission : MockState      // 沒 ACCESS_FINE_LOCATION
+    object NeedDevOptionsSelection : MockState     // AppOps 沒給（probe 測出來的）
+    data class Running(
+        val current: LatLng,
+        val source: Source,                        // Fixed / Route / Joystick / Scenario
+        val accuracy: Float,
+        val verified: Boolean                      // probe 讀回來對上了
+    ) : MockState
+    data class Failed(val reason: String) : MockState
+}
+```
+
+`verified` 這個欄位是坑 1 的產物。`Running(verified = false)` 代表「我們在推，但讀不回來」— UI 要明確顯示這個中間態，不能假裝成功。
+
+### 啟動序列
+
+```
+1. 檢查 ACCESS_FINE_LOCATION      → 沒有 → NeedLocationPermission
+2. 檢查定位服務是否開啟            → 沒開 → 引導去設定
+3. MockProbe.run()                → 失敗 → NeedDevOptionsSelection
+4. startForeground(TYPE_LOCATION)  ← 必須在 1 之後
+5. coroutine 迴圈，每 1s 推一筆
+6. 每 10s 跑一次 probe，更新 verified
+```
+
+步驟 4 必須在 1 之後，否則 SecurityException。這個順序不是風格問題，是 Android 14 起的硬規定。
+
+---
+
+## 5. UI/UX
+
+### 核心設計決定：flag 是綠燈，不是警告
+
+畫面上永遠有一個 `isMock() = true` 的指示器。它是**綠色的**。
+
+理由：這支工具正常運作時 flag 就該是 true。把它畫成紅色警告會傳達「這是個待修的缺陷」，而它不是 — 它是功能規格。使用者需要一眼確認「標記有在運作」，因為如果他在測自己系統的 anti-mock 路徑，flag 沒亮才是壞掉。
+
+這個決定把整個 UX 的敘事從「我在偷偷做壞事，希望沒人發現」翻轉成「我在測試，標記正常」。
+
+### 導航
+
+單 Activity + bottom nav，4 個 tab。不用 drawer，不用嵌套導航。
+
+```
+╔═════════════════════════════════╗
+║  替身  STUNTLOC            ⚙   ║
+╠═════════════════════════════════╣
+║                                 ║
+║  ┌─                         ─┐  ║  ← 取景框四角刻度
+║                                 ║     邊框跑流光（推送中）
+║     25.033000                   ║  ← 等寬大字，digit roll
+║     121.565400                  ║     長按複製
+║                                 ║
+║     固定座標          ±5.0 m    ║  ← 單位標籤，次要色
+║     ├───────────────────────┤   ║  ← 細線 + 端點刻度
+║                                 ║
+║     ◉  標記正常                 ║  ← 呼吸光，青綠
+║        isMock = true            ║  ← 小號等寬，給工程師
+║                                 ║
+║  └─                         ─┘  ║
+║                                 ║
+║      ┌───────────────────┐      ║
+║      │    ■  停止推送    │      ║  ← 單一主要動作
+║      └───────────────────┘      ║
+║                                 ║
+║   推送          1,247  次       ║  ← +1 時脈衝
+║   執行          20:47  s        ║
+║                                 ║
+╠═════════════════════════════════╣
+║   首頁   選點   路線   情境      ║
+╚═════════════════════════════════╝
+      ↑ 背景極淡網格 + 緩慢下移掃描線（推送中）
+```
+
+狀態燈的文字是**白話在上、技術在下**：主行寫「標記正常」，下面一行小號等寬寫 `isMock = true`。
+白話版給所有人，一行 token 給工程師，不需要切換開關。
+
+### 四個畫面
+
+**首頁** — 狀態卡 + 一個大開關。資訊密度刻意壓低，因為這個畫面的工作是「讓你一眼知道現在有沒有在騙、騙到哪裡、標記有沒有亮」。
+
+**選點** — 地圖 + 固定在中心的十字準心 + 底部座標輸入框（可手打、可貼上、可從剪貼簿偵測）。「設為目前位置」一個按鈕。準心設計比「點地圖放 pin」好，因為手指不會遮住目標。
+
+**路線** — GPX 匯入、速度滑桿（1–200 km/h）、進度條、loop 開關、暫停/繼續。進度條可拖曳跳到路線任一點。
+
+**情境** — 一組命名座標，一鍵套用。這個畫面是給開發者的，預設帶四個範例：
+
+| 名稱 | 用途 |
+|---|---|
+| 目標中心 | geofence 正中心，應該通過 |
+| 邊界內 1m | 半徑減 1 公尺，應該通過 |
+| 邊界外 1m | 半徑加 1 公尺，應該被拒 |
+| 瞬移點 | 距離 50 km，測你的瞬移偵測 |
+
+使用者可以新增自己的情境組（名稱 + 座標 + accuracy）。這是整支 app 最有用的功能，也是商店那些 Fake GPS 都沒有的 — 它們的客群不需要測試，只需要一個假座標。
+
+### 首次啟動流程
+
+權限是這類 app 最容易卡死人的地方，所以 onboarding 要做滿：
+
+```
+1. 歡迎 + 白話警語  必須滑到底才能繼續（§6.2）
+                   底部次要按鈕「技術細節 →」（§6.3）
+2. 定位權限         runtime request，說明為什麼需要（FGS 硬規定）
+3. 開發者選項引導   大按鈕 → Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+                   配示意圖：「選擇模擬位置資訊應用程式 → 替身」
+4. probe 驗證      成功才進主畫面；失敗回到 3，附診斷訊息
+```
+
+第 3 步失敗時不能只說「失敗」。要分辨：開發者選項沒開 / 開了但沒選 / 選了別的 app。這三種的解法不一樣。
+
+### 視覺
+
+完整規格見 **§6.7 動態未來科技工業風**。此處只記跟畫面結構相關的：
+
+- **不支援 dynamic color。** 工業風靠固定的單一強調色，讓系統配色進來會毀掉整個色彩邏輯
+- 不用 splash screen
+- 推送中時通知常駐（FGS 強制），通知顯示當前座標，可直接停止
+- 通知也要吃狀態色：運作中青綠、待授權琥珀
+
+---
+
+## 6. 文案與視覺
+
+### 6.1 文案分兩層
+
+**預設只看到白話版。技術細節在一個按鈕後面，使用者要自己點。**
+
+理由：99% 的人不需要知道 `MockLocationProvider` 做了什麼，他只需要知道「藏不住」。
+把 AOSP 原始碼路徑放在第一頁會讓人直接跳過整段警語 — 那就白寫了。
+
+技術層不是另一個警告，是**同一個事實加上證據**。白話版說「撕不掉」，技術版說「AOSP 的哪一行讓它撕不掉」。
+
+---
+
+### 6.2 第一層：白話版（首次啟動，必須滑到底）
+
+```
+   這支 App 會讓你的手機以為它在別的地方。
+
+
+   先講一件事，講完你再決定要不要用：
+
+
+        它 不 會 讓 你 隱 形
+
+
+   你每丟一個假位置出去，Android 就順手
+   在上面貼一張貼紙，寫著「這個是假的」。
+
+   貼紙不是我貼的。
+   我也撕不掉。
+
+   課金撕不掉。
+   換一支 App 撕不掉。
+   拜拜也撕不掉。
+
+
+   ┌───────────────────────────┐
+   │   成   分   標   示        │
+   ├───────────────────────────┤
+   │   正規管道 .......... 100% │
+   │   黑魔法 .............. 0% │
+   │   隱形效果 ............ 0% │
+   │   誠實 .............. 超標 │
+   └───────────────────────────┘
+
+
+   適合：測你自己寫的定位程式
+   不適合：任何會檢查那張貼紙的 App
+           （它一眼就看到，不用找）
+
+
+   ┌─────────────────────┐
+   │   好啦我知道了       │   ← 主要
+   └─────────────────────┘
+
+        技術細節 →             ← 次要，文字按鈕
+```
+
+文案規則：
+
+- 不出現任何 API 名稱、類別名稱、原始碼路徑
+- 不出現「mock」「flag」「provider」這些字，用「貼紙」
+- 句子短。一行一句
+- 笑點放在「撕不掉」的三連（課金／換 App／拜拜），因為那是整段最需要被記住的事實
+
+### 6.3 第二層：技術細節（要自己點）
+
+```
+  MOCK 標記機制                                    [×]
+  ────────────────────────────────────────────────
+
+  你推送的每一筆位置，其他 app 都能讀到
+  isMock() == true（API 31 前為 isFromMockProvider()，
+  已 deprecated）。
+
+  為什麼撕不掉：
+
+    LocationManagerService.setTestProviderLocation()
+      └─ MockLocationProvider.setProviderLocation()
+           ├─ new Location(l)             ← 複製你的物件
+           ├─ setIsFromMockProvider(true) ← 強制標記
+           └─ reportLocation()            ← 才遞送出去
+
+  你在自己 process 裡對 Location 呼叫 setMock(false)
+  不會有作用。那個物件不是其他 app 收到的那個物件。
+
+  ────────────────────────────────────────────────
+
+  授權閘門
+
+  AppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。
+  由使用者在開發者選項授權，app 無法自行取得
+  （ACCESS_MOCK_LOCATION 是 signature + @hide）。
+
+  AOSP 實作是 if (!noteOp(...)) return; ——
+  被拒時可能靜默返回而非丟 SecurityException，
+  所以本工具用 probe 驗證（推一筆讀回來比對），
+  不靠 try-catch 判斷授權狀態。
+
+  ────────────────────────────────────────────────
+
+  非 root 下沒有繞過路徑。這不是未實作，是設計。
+
+  本工具刻意保持標記可見 —— 否則你無法驗證你系統裡
+  「偵測到模擬定位時拒絕」的那條程式碼路徑。
+```
+
+### 6.4 技術按鈕放在哪
+
+| 位置 | 形式 | 理由 |
+|---|---|---|
+| Onboarding 警語頁底部 | 次要文字按鈕 | 第一次就給想看的人入口 |
+| 設定頁 | 常駐項目 | 工程師會想再看一次 |
+| 首頁 | **不放** | 首頁要乾淨，狀態為王 |
+
+### 6.5 README
+
+README 不分層 — 會讀 README 的人就是工程師。直接用 6.3 的內容，加上：
+
+```markdown
+## 這個工具做不到什麼
+
+它無法隱藏 mock 標記，而且我們也不想做。
+
+藏 flag 會讓這個工具失去唯一的價值：你需要 flag 可見，
+才能測試你自己系統裡「偵測到模擬定位時拒絕」的那條路徑。
+
+任何聲稱能隱藏標記的免 root 工具，要嘛什麼都沒做，
+要嘛在騙你付費。天花板在 Android 的權限邊界上，
+不在工具的功能完整度上。
+```
+
+### 6.6 不會出現在任何地方的字
+
+出勤、簽到、打卡、考勤、anti-detection、免偵測、過檢測，以及任何特定 app 或遊戲的名稱。
+
+不是因為講了會違法 — 是因為那些字會把這支工具從「測試工具」變成「造假工具」，而那是兩個不同的產品。同一份程式碼，不同的東西。
+
+---
+
+### 6.7 視覺風格：動態未來科技工業風
+
+#### 核心原則：動畫是儀表，不是裝飾
+
+**所有動畫都綁在真實狀態上。** 推送中才有流光；一停止，全部靜止。
+
+使用者能從「畫面有沒有在動」直接判斷系統有沒有在跑，不用讀文字。這讓「動態」有功能性，而不是為了好看而動。
+
+這跟「flag 做成綠燈」是同一個邏輯：**介面是儀器，不是包裝。**
+
+#### 色彩
+
+```
+背景        #0A0C0F    近黑，微帶藍
+表面        #14181D    卡片
+網格線      #1E242B    極淡，只在大面積留白處出現
+文字 主     #E6EDF3
+文字 次     #7D8894
+
+強調色（狀態色，一次只有一個在發光）
+  運作中    #00E5A0    青綠
+  待授權    #FFB300    琥珀
+  失敗      #FF3B30    紅
+```
+
+工業感來自「大量灰階 + 只有一個強調色在發光」。**不要多色**，多色會變成遊戲 UI。
+
+#### 形狀與排版
+
+- 圓角 **2dp** — 幾乎直角。工業設備不做圓角
+- 座標、數字、計數器一律**等寬字**，逐位可對照
+- 數值旁永遠有單位標籤（`m` `km/h` `s`），小一號、次要色
+- 分隔線：1dp 細實線，兩端加 3dp 刻度短線
+- 卡片四角加小刻度標記（像取景框的角），不是裝飾框
+
+#### 五個動態元素（全部綁狀態）
+
+| 元素 | 綁什麼 | 停止時 |
+|---|---|---|
+| 狀態卡邊框流光（sweep gradient 旋轉） | 推送中 | 靜止，轉灰 |
+| 狀態燈呼吸光 | `verified == true` | 不亮 |
+| 座標 digit roll | 座標值改變 | — |
+| 推送計數器脈衝 | 每次 +1 | 無 |
+| 背景掃描線緩慢下移 | 推送中 | 靜止 |
+
+實作細節與效能陷阱見 §6.8。
+
+**如果實測發現耗電或掉帧，砍的順序**（由裝飾到功能）：
+
+```
+掃描線  →  計數器脈衝  →  呼吸光  →  流光邊框
+```
+
+流光邊框最後砍，因為它是唯一「不讀文字就知道系統在跑」的訊號，功能性最強。
+
+#### 字體
+
+| 用途 | 字體 | 授權 | variable |
+|---|---|---|---|
+| 等寬（座標、數字、技術頁） | **JetBrains Mono** | OFL 1.1 | 有 `wght` |
+| 標題、狀態標籤（拉丁） | **Orbitron** | OFL 1.1 | 有 `wght` |
+
+兩個都是 variable font，一個檔涵蓋所有字重。minSdk 31 完全支援（variable font 需 Android O+）。
+
+**打包方式：bundled（`res/font`），不用 Downloadable Fonts。** 三個理由：
+
+1. Downloadable Fonts 的 provider 就是 Google Play 服務，沒有 GMS 的裝置拿不到字體，而官方不支援自訂 provider
+2. **官方明說 variable font 目前不支援 downloadable** — 我們兩個都是 variable，這條直接否決
+3. 開源 app 不該有「字體要連網才正常」的行為
+
+OFL 要求隨附授權條文：兩個 `OFL.txt` 要放進 repo，app 內也要有授權頁。
+
+#### ⚠ 中文字形的硬限制
+
+**JetBrains Mono 和 Orbitron 都不含中文字形。** 中文會 fallback 到系統字體（Noto Sans CJK）。
+
+這會讓「Orbitron 的拉丁標題」和「系統字體的中文標題」擺在一起時風格不一致 — 這是真的視覺問題，不是可以忽略的細節。
+
+**決定：techy 字體只用在拉丁字母與數字上。**
+
+| 元素 | 字體 |
+|---|---|
+| 座標、計數器、數值、單位 | JetBrains Mono |
+| `isMock = true` 這類 token | JetBrains Mono |
+| 拉丁標題（`STUNTLOC`、`MOCK 標記機制` 的英文部分） | Orbitron |
+| **所有中文文字** | 系統字體，靠字重與字距做層級 |
+
+這個限制其實跟視覺方向吻合：工業風的個性本來就在**數字和 HUD 框線**上，不在中文散文上。識別度交給座標那一大塊等寬數字去承擔。
+
+不加中文字體的理由：有 techy 感的 OFL 中文字體選擇極少，而 CJK 字體動輒數 MB，為了標題一致性讓 APK 肥好幾倍不划算。這條列為**已知取捨**，不是待辦。
+
+---
+
+### 6.8 動態效果實作規格
+
+**版本**：Compose BOM `2026.11.01`（animation / foundation 1.13.0，material3 1.5.0）。
+
+#### 兩條鐵律
+
+違反任何一條，動畫會讓畫面每帧 recompose，耗電直接翻倍。
+
+**鐵律一：動畫值不要在 composable 本體取值。**
+
+```
+✗  val a by transition.animateFloat(...)
+   Modifier.rotate(a)              ← 每帧 recompose 整個 composable
+
+✓  val a = transition.animateFloat(...)   // 保持 State<Float>
+   Modifier.graphicsLayer { rotationZ = a.value }   ← 只有 draw 失效
+```
+
+**鐵律二：`drawWithCache` 的 build 區塊不要讀動畫 state。**
+
+讀了就每帧讓快取失效，等於白做。角度、offset 一律在 `onDrawBehind` 內才讀。
+
+**所有無限動畫共用一個 `rememberInfiniteTransition`**，不要各建一個。
+
+#### 逐項寫法
+
+| 元素 | 規格 |
+|---|---|
+| 流光邊框 | `drawWithCache` 建 sweepGradient 與邊框 Path，**`center = size.center` 必須明寫**（不指定時矩形裁切後視覺中心會偏）；在 `onDrawBehind` 內讀角度，`rotate(angle) { drawPath(...) }` |
+| 呼吸光 | `graphicsLayer { alpha = glow.value }` + `compositingStrategy = ModulateAlpha`。發光本體用 `dropShadow` 或**預先畫好的 radial 漸層**，**不要在動畫中改 `Modifier.blur` 半徑** |
+| digit roll | 每個位數各一個 `AnimatedContent`，`slideInVertically` / `slideOutVertically` + `SizeTransform(clip = false)`。content lambda 必須用傳入的 target 值（它是 key） |
+| 計數器脈衝 | 同上，官方 `AnimatedContent` 範例就是計數器 |
+| 掃描線 + 網格 | 網格 Path 放進 `drawWithCache` 快取；掃描線 offset 在 draw lambda 內讀 |
+
+#### blur 的邊界條件
+
+- `Modifier.blur` **API 31+**，低版本靜默忽略（不 crash）。minSdk 31 無影響
+- ui 1.13.0 新增 `Modifier.blur { blurRadiusSpec = ... }`，官方範例明示半徑在 draw 階段讀 — 這是官方背書的做法
+- 但**空間變化半徑**（漸層／shader）需 **API 33+**，低於此靜默忽略 → 不要拿它做核心視覺
+- `Modifier.blur` 會把內容渲染到獨立 layer 並**裁在內容邊界**，外發光要 `edgeTreatment = Unbounded`，或在外圍預留 blur 半徑的空間
+- 設了 `RenderEffect` 一律離屏渲染，成本較高
+
+#### 進背景時會不會繼續燒電
+
+AOSP 有一條 commit 顯示：視窗收到 `ON_STOP` 時 frame clock 停止廣播，`withFrameNanos` 阻塞，動畫不再前進（composition 仍繼續）。
+
+**這是間接證據，不是官方文件，也沒實機驗證。** 想要確定性，就用 lifecycle 條件在非 `RESUMED` 時把動畫元件移出 composition。
+
+這件事對這支 app 特別重要，因為它的正常使用情境就是**長時間背景推送**。螢幕關著還在跑三條無限動畫是不可接受的。
+
+#### 要自己量的（官方沒數字）
+
+- 三條無限動畫同時跑的實際成本
+- `dropShadow` / `LayerOutsets` 的最低 API level（代理未查到）
+- 螢幕關閉但 activity 未 `ON_STOP` 的情況
+- 系統「動畫時長縮放 = 0」對 `InfiniteTransition` 的影響
+- 掃描線用多條 `drawLine` vs 單一 shader 的成本差
+
+工具：Macrobenchmark 或 Perfetto。這些進 §8 手動測試。
+
+### 6.9 第二版視覺：明日方舟／終末地式面板與動效（2026-12-02 改版）
+
+第一版實機看過後被判定「過於陽春」。改走明日方舟與終末地的**設計語言**——只取語言，不取素材、字型、標誌。
+
+> 依據：公開資料只找到泛泛的介紹（開發者訪談提到終末地 UI 想比明日方舟「更好讀也更好看」），沒有逐項拆解。以下規格是依對兩款遊戲公開畫面的理解整理，實機看過後可再修正。
+
+#### 色彩（修訂 §6.7）
+
+| 角色 | 色 | 用途 |
+|---|---|---|
+| 底 | `#0A0C0F` | 不變 |
+| 面板 | `#14181D` | 不變 |
+| **工業黃** | `#FFD21F` | **新增**。所有可互動的外框、主按鈕底色、分頁指示、索引標籤 |
+| 黃上文字 | `#0A0C0F` | 黃底按鈕上的字 |
+| 狀態燈 | 青綠／琥珀／紅 | 只用在狀態燈與推送狀態，不再拿來當一般強調色 |
+
+「一次只有一個強調色在亮」的規則改成：**工業黃是常駐的外框色，不算「亮」；會亮的只有狀態燈。**
+
+#### 形狀
+
+- **切角**：面板與按鈕切掉左上、右下兩角（45°，面板 10dp、按鈕 8dp）。不對稱的切角是這個語言最可辨識的特徵
+- 面板左緣一條 3dp 的工業黃短條（高度約為標題列）
+- 面板角落加細小的十字刻度
+
+#### 面板結構
+
+```
+ ▌01  STATUS // MOCK FEED          ← 索引（黃）＋英文大寫代碼（等寬、寬字距）
+ ▌    推送狀態                      ← 中文標題（粗）
+ ──────────────────────────────╮   ← 細線
+   內容                          │
+                                ╲   ← 右下切角
+```
+
+#### 動效
+
+全部是**有限長度**的轉場，或**綁在推送狀態上**的常駐動畫（§6.7 的原則不變）。讀值一律在 draw 階段（§6.8 兩條鐵律不變）。
+
+| 動效 | 規格 |
+|---|---|
+| 面板展開 | 從左往右「擦開」（clip 0→100%，280ms，FastOutSlowIn）＋ 往右位移 12dp→0；同一畫面的面板依序延遲 60ms |
+| 代碼解碼 | 英文大寫代碼出現時，每個字先閃隨機字元再定格，約 350ms |
+| 分頁切換 | 黃色指示塊滑到新分頁（彈簧動畫）；內容以 16dp 水平位移＋淡入切換 |
+| 按鈕按下 | 黃色由左往右掃滿（160ms），字反白成深色 |
+| 推送中 | 保留流光邊框、呼吸燈、掃描線，外框改成切角 |
+| 載入中 | 分段式進度條（8 格依序亮起循環），只在載入期間存在 |
+
+#### 開場警語（修訂 §6.2）
+
+改成**一屏內讀完、按鈕一開始就能按**。只保留：標題「它不會讓你隱形」、一句貼紙比喻、成分標示、適合／不適合各一行。拿掉「滑到底才能繼續」——第一版被指出太長，強迫滑動只會讓人更想跳過。
+
+#### 選點（修訂 §5）
+
+- **主要輸入改成地名搜尋**：Android 內建 `Geocoder`（GMS 裝置由 Google 地理編碼處理，中文地名支援好；不需 API key、不加依賴）。點結果 → 地圖移過去並設為目標
+- 座標輸入保留，收在次要位置
+- 地圖維持中文標籤；載入速度的處理見 §7「載入速度」
+
+### 6.10 第三版：環形控制台（終末地主選單 × HALOFLUX）
+
+使用者提供兩份參考：終末地主選單截圖（3 張，存於手機「下載」）與 [HALOFLUX](https://github.com/Ryder191/haloflux)。
+
+> **HALOFLUX 授權是「仅限非商业使用，严禁商用」**（GitHub 判為 NOASSERTION）。只學做法與視覺語言，**不複製任何程式碼**——替身是開源專案，混入非商業限制的程式碼會把限制一併帶進來。
+
+#### 兩份參考各取什麼
+
+| 來源 | 取 |
+|---|---|
+| 終末地主選單 | 畫面中央的**圓形地圖**＋刻度環；地點用**光柱**標示；選單磚沿圓弧排列（淺色、微透視、角落橘點）；圓下緣的**黃色弧帶**放主操作與「最新座標」；散落的細十字 |
+| HALOFLUX | 環上排滿**微型資料面板**；向外噴的**多層光束**；高密度等寬字儀表板（全大寫小標、標籤、熱度矩陣）；**不均勻節拍：沒有東西等速移動** |
+| HALOFLUX 效能手法 | 微型面板**預先畫好只貼圖**；發光用**加法混色**（不用 blur）；切背景即暫停 |
+
+#### 核心構想：讓節拍等於推送
+
+HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 = 一拍。
+
+- **刻度環每推送一筆就跳一格**，用「停頓 → 衝刺 → 回彈」的緩動，不等速旋轉
+- **每一拍從位置光柱噴一次光束**，加法混色、短暫衰減
+- 推送卡住時，環就**真的停住**——第 3 個 bug（迴圈靜默卡死）在這個介面上會一眼看出來
+
+這延續 §6.7 的原則：動畫是儀表。第三版把它推到極致——**動畫就是資料本身**。
+
+#### 首頁版面（直式）
+
+```
+ STUNTLOC                 1,247 次   20:47     ← 頂部數字＋細底線條
+        ╭──── 刻度環（每拍跳一格）────╮
+       ╱  微型資料面板沿環排列          ╲     ← 緯度／經度／精度／provider／probe／秒數
+      │      圓形地圖（深底黃路）         │
+      │         ▲ 光柱＋每拍光束          │
+       ╲                                 ╱
+        ╰══ 黃色弧帶：最新座標 [25.0339 121.5645] ══╯
+                 ▶ 開始推送 / ■ 停止
+   [選點]  [路線]  [情境]  [設定]          ← 淺色斜角磚，沿弧排列，取代底部分頁
+   ▌PUSH TIMELINE  ████▌██████ ▌████       ← 最近 60 秒，每格一秒，有推送就亮
+```
+
+- **地圖搬到首頁中央**，裁成圓形。深色質感在 MapStyleLoader 改寫時一併換色（深底、黃色道路、淡等高線色系），不另找服務
+- **推送時間軸**：60 格，每格 = 1 秒，該秒有推送進去就亮。取代原本的「推送次數／執行秒數」兩行數字，資訊量更大，而且卡住會直接變成一段暗格
+- 選點、路線、情境、設定改由選單磚進入，底部分頁移除
+
+#### 效能約束
+
+- 微型面板、刻度、環框全部 `drawWithCache` 預先建好；每幀只更新旋轉角與光束透明度
+- 光束用 `BlendMode.Plus` 疊加，不用 blur
+- 所有常駐動畫仍綁在推送狀態與 RESUMED 上（§6.8 兩條鐵律不變）
+- 圓形地圖只有一個 MapLibre 實例，選點頁與首頁共用
+
+---
+
+## 7. 地圖與 tile
+
+### 選定
+
+| 項目 | 選擇 | 版本 |
+|---|---|---|
+| 地圖 | MapLibre 官方 Compose wrapper | `org.maplibre.compose:maplibre-compose:0.20.0` |
+| Runtime | OpenGL（二選一，必須同版號） | `org.maplibre.compose:maplibre-compose-runtime-opengl-android:0.20.0` |
+| Tile | OpenFreeMap | `https://tiles.openfreemap.org/styles/liberty` |
+| GPX | 自己用 `XmlPullParser` 解 | 不加依賴 |
+
+License：wrapper BSD-3，MapLibre Native BSD-2。wrapper minSdk 24、Native 23，都低於本專案的 **31**，無衝突。
+
+### 載入速度（2026-12-02 實測後修訂）
+
+第一版選點地圖被反映「載入太慢」。量測結果：
+
+| 項目 | 實測 |
+|---|---|
+| liberty style JSON | 0.33 s、43 KB |
+| 每個中文字形檔（256 字一檔） | **0.35–0.5 s、約 200 KB** |
+| liberty 標籤圖層 | 23 個，其中 20 個顯示 `name:latin` + 換行 + `name:nonlatin` |
+
+台北的街道標籤會讓中文字分散到幾十個 Unicode 範圍，第一次開地圖就是好幾 MB 的字形下載。MapLibre 原生 SDK 的解法 `localIdeographFontFamily`（中日韓字用系統字型畫）**在 maplibre-compose 0.20 沒有開放**（它用自己的 mlnffi 引擎，`RenderOptions` 只有 fps / LOD / debug / projection）。
+
+替代方案評估：CARTO `dark_all` 點陣底圖現在**強制 API key**，無 key 時回 2.5 KB 浮水印、每張 5.3 s，出局。
+
+**採用**（使用者決定保留中文標籤）：app 下載 liberty style JSON 後在本地改寫，以 `BaseStyle.Json` 交給 MapLibre：
+
+- **移除 `poi_r1` / `poi_r7` / `poi_r20`**：選點的 zoom 下三層 POI（商店、餐廳…）全部可見，是中文字種類最雜、字形範圍最分散的來源。保留 `poi_transit`（捷運站等，台灣最好認的地標）、道路名、地名
+- **標籤只顯示中文**：原本 `name:latin` + 換行 + `name:nonlatin`，改為 `coalesce(name:nonlatin, name)`。對台灣使用者拼音那行沒有資訊量
+- **移除 `natural_earth` 地形陰影點陣層**：少一批 tile 請求
+- **地圖狀態提到 app 外層保留**：切分頁不重建，只有第一次載入要付代價
+- 載入期間顯示分段進度條
+
+曾評估過「標籤只用 `name:latin`」（字形降到一兩個檔，最快），因使用者要中文而放棄。
+
+### 為什麼不是 osmdroid
+
+**已封存。** repo 轉 read-only，最後 release 6.1.20 是 2024-08，公告明寫不再更新。而且沒有 Compose 支援、只支援 raster、預設指向 OSM 官方 tile server（下面說為什麼不行）。
+
+### 為什麼 Compose wrapper 而不是自己包 AndroidView
+
+wrapper 是官方 org 維護、今天還有 push、原生就有點擊座標回呼和 GeoJSON 線圖層 — 剛好就是我們要的「選點 + 畫線」兩件事，不多不少。
+
+代價是 **Android 平台標 Beta**，README 明講 minor release 可能 breaking。
+
+接受這個風險的理由：版本釘死就不會被動升級，而且 `map/MapPicker.kt` 是唯一碰地圖 SDK 的檔案。真的被 API 變動咬到，退路是改這一個檔，換成 `org.maplibre.gl:android-sdk:13.8.0` + `AndroidView` 包 `MapView`（底層同一個引擎，tile 設定完全不變）。
+
+為一個檔案的風險預先付出 40 行 lifecycle boilerplate 不划算 — 那筆錢可以之後再付。
+
+> **依賴陷阱**：`android-sdk` 的 maven-metadata 裡 `<latest>` 是 `2026.11.2-globe`，那是另一條 globe preview 線，不是 stable。不要讓任何工具自動抓 latest。
+
+### 為什麼 tile 不預設指向 OSM 官方
+
+OSM 的 [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) 禁止 bulk download 與 prefetch、**明文不允許離線使用**、要求自訂 User-Agent（不能用 library 預設）、而且 best-effort 無 SLA。開源 app 一旦有流量就會被封。
+
+OpenFreeMap 是唯一確認「免註冊、免 key、無請求上限、允許商用」的選項，向量 style 與 MapLibre 原生相容，attribution 自動帶入。
+
+但它靠捐款、沒有 SLA ——所以 **style URL 做成設定值**，放在設定頁，使用者可以換成自己的或 MapTiler 之類有 key 的服務。預設值不該是單點故障。
+
+### AndroidView 退路的注意事項（備而不用）
+
+若日後換回自己包 `MapView`：
+
+- `MapView` 必須在 `AndroidView` 的 `factory` 裡建立（只呼叫一次），不要用 `remember` 存在外面
+- 七個 lifecycle callback 全部要轉接：`onStart` `onResume` `onPause` `onStop` `onLowMemory` `onDestroy` `onSaveInstanceState`
+- 用 `DisposableEffect` + `LifecycleEventObserver`，`onDispose` 裡呼叫 `onDestroy`
+- 漏掉 `onDestroy` / `onLowMemory` 是這個 SDK 最常見的 leak 與 GL 資源流失來源
+
+### GPX 為什麼自己解
+
+`ticofab/android-gpx-parser` 作者公告停止維護；`io.jenetics:jpx` 活躍但**需要 Java 25**，Android 這邊要自訂 XML provider，不合適。
+
+而我們需要的只有 `trkpt` 的 `lat` / `lon`（GPX 1.1 規格裡其他欄位全是 optional）加上可選的 `ele`。數十行的事，不值得為此加依賴。
+
+### 用 DOM 而不是 XmlPullParser（實作時改的）
+
+原本規劃用 `XmlPullParser`。實作時改成 `javax.xml.parsers`（DOM），理由是**可測試性**：
+
+DOM 在 Android 和純 JVM 上都內建，所以 parser 不需要注入 parser 實例、不需要測試專用的 XML 依賴，在開發機上就能直接跑 JUnit 驗證。`XmlPullParser` 要在 JVM 上測得先拉 kxml2，或把 parser 當參數注入——那是為了繞過測試障礙而扭曲 API。
+
+代價是 DOM 把整份文件放進記憶體。所以有 `MAX_BYTES = 16 MB` 上限：十萬點的軌跡遠低於 10 MB，超過這個數的不是路線，就是想用 DOM 樹耗盡記憶體。
+
+> **安全（已測）**：`DocumentBuilderFactory` 要明確關掉 DOCTYPE —
+> `disallow-doctype-decl = true` 直接拒絕任何 DOCTYPE，一次關掉 XXE 和 billion-laughs。
+> 外部實體兩個 feature 也關、`isExpandEntityReferences = false`。
+> jpx 4.0.2 剛修過一個 XXE，就是這個類別的問題。
+> `GpxParserTest` 有一個測試餵進 `<!ENTITY xxe SYSTEM "file:///etc/passwd">`，斷言它被拒絕。
+>
+> 另外 `isNamespaceAware = true` + `getElementsByTagNameNS("*", name)`：
+> 讓有前綴（`gpx:trkpt`）和沒前綴的檔案走同一條路徑，兩種都有測試。
+
+---
+
+## 8. 測試
+
+### 實作狀態（2026-12-02）
+
+`core` 模組已實作並驗證：**54 個測試全綠**，Kotlin 2.4.21 + JUnit 6.1.3，JVM 上跑，不需要模擬器或 Android SDK。
+
+> 其中兩個測試是寫 UI 時才補的。`LatLng.format` 原本用 `"%.6f".format()`，走的是預設 locale——在逗號小數點的語系下會輸出 `25,033000`，而 `parse` 會對著那個逗號切開並拒絕，往返直接壞掉。原本的測試沒抓到，因為 JVM 預設 locale 剛好是 ROOT。已改用 `Locale.ROOT`，並補了一個把 locale 設成 `GERMANY` 的測試——那正是原本實作會失敗的那一條。座標是資料不是散文。
+
+```
+core/src/main/kotlin/dev/stuntloc/
+  geo/LatLng.kt          座標 + 寬鬆的 parse（吃使用者貼上的各種格式，不丟例外）
+  geo/Haversine.kt       球面距離
+  geo/Interpolator.kt    slerp + RouteWalker（依距離取樣）
+  route/Gpx.kt           GpxPoint / GpxTrack
+  route/GpxParser.kt     DOM 解析，XXE 關閉，大小上限
+
+./gradlew :core:test            編譯 + 跑 core 單元測試
+```
+
+`app` 模組**在本機用 Gradle 建置並裝上實機驗證**（2026-12-02）：`tools/build-apk.sh`，Gradle 9.7.0 + AGP 9.5.3，經 `f8-heavy` 排隊。
+
+建置環境的三個坑（細節在 `build-apk.sh` 註解）：
+
+- **aapt2**：AGP 從 Maven 抓的是 x86-64。Debian 的 aapt2 2.19 讀不了 API 37 資源表；Termux 的 aapt2 2.20 讀得了，但要比裝置上新的 libprotobuf / abseil / libc++，而升級它們會危及 android-tools（原生 adb）。解法是把 aapt2 和那幾個函式庫**只解壓不安裝**到 `~/.local/share/stuntloc-aapt2/`，用 wrapper 設 `LD_LIBRARY_PATH`。
+- **compileSdk 37.2**：Compose 1.13 整串與 MapLibre Compose 都要求 ≥37。targetSdk 維持 36。
+- **AGP 9 內建 Kotlin**：不能再套 `org.jetbrains.kotlin.android`。
+
+安裝要開啟開發人員選項的「**透過 USB 安裝**」，否則 HyperOS 回 `INSTALL_FAILED_USER_RESTRICTED`。
+
+### 實機驗證結果
+
+| 項目 | 結果 |
+|---|---|
+| 模擬位置授權（F8 開發模式 widget，`appops`） | `deny → allow`，不需要「安全設定」 |
+| 前景服務 | `isForeground=true`，`types=0x8`（location） |
+| gps / network test provider | 皆 `[mock]`，座標 `25.033900, 121.564500`，`hAcc=5.0` |
+| 推送節奏（60 秒、20 次取樣） | 最大空檔 972 ms，0 次超過 1.5 秒 |
+| 螢幕關閉時 | 照樣每秒推送（wakelock `ACQ ... LONG`） |
+| 按通知上的「停止」 | 服務 0、通知 0、wakelock 0、test provider override 移除；`onDestroy` 之後無任何通知貼出 |
+
+### 實機抓到並修掉的 bug
+
+1. **首次點「開始」閃退**：`startForegroundService()` 啟動的服務必須呼叫 `startForeground()`，但沒權限時又不能呼叫。閘門改到 Activity 先檢查。
+2. **從設定回來仍卡在閘門畫面**：閘門狀態只在按下時寫一次。`onResume` 重新檢查，閘門已解除就接著開始推送。
+3. **推送一筆後停住，服務和通知卻還在**：迴圈移出主執行緒，加 `PARTIAL_WAKE_LOCK`，迴圈的每一種結束方式都記 log。**根因未完全查明**：trace 顯示一次 `delay(1000)` 實際睡了 20 秒，代表整個行程被 HyperOS 暫停過；兩項修改同時上，無法分辨是哪一個讓它恢復穩定。建議把 app 省電策略設為「無限制」。
+4. **probe 對固定座標失明**：只比座標不比新鮮度，讀回舊資料也判「已驗證」。改為要求讀回的 `elapsedRealtimeNanos` 不早於這次推送。
+5. **停止後留下滑不掉的通知**：迴圈移到 `Dispatchers.Default` 後與 `onDestroy` 平行執行，迴圈在 `onDestroy` 之後 215 ms 又貼了一則（`ONGOING` 但非前景服務）。協程取消只在暫停點生效，`notify()` 不是暫停點。改為「發布狀態＋通知」與「標記停止」共用一把鎖，`onDestroy` 另外主動撤掉通知。
+
+### 未驗證
+
+- 長時間（30 分鐘以上）螢幕關閉的推送穩定性，目前只量了 60 秒
+- 行程被直接殺掉（不經 `onDestroy`）時 test provider 會不會殘留
+- Google 地圖會不會跟著跳：它用 Play 服務的融合定位，實測時 Wi-Fi / 基地台仍在報真實位置
+
+```
+app/src/main/kotlin/dev/stuntloc/
+  MainActivity.kt / StuntLocApp.kt   骨架畫面 + 通知頻道
+  ui/theme/                          Color / Type / Shape / Motion / Theme
+  mock/MockState.kt                  狀態機 + MockStateHolder
+  mock/MockEngine.kt                 addTestProvider / push / stop
+  mock/MockProbe.kt                  推一筆讀回來驗證
+  mock/MockService.kt                FGS + coroutine 推送迴圈
+  ui/HomeScreen.kt                   狀態畫面，閘門狀態各自帶一個修復動作
+  ui/components/StatusCard.kt        環形裁切 + 旋轉漸層 + 取景框角刻度
+  ui/components/FlagIndicator.kt     呼吸光，綠燈
+  ui/components/DigitRoll.kt         逐位數字滾動
+  ui/components/ScanlineBackground.kt 網格快取 + 掃描線
+  ui/components/Hairline.kt          細線 + 端點刻度
+```
+
+### 流光邊框的做法
+
+不能旋轉邊框路徑——圓角矩形轉起來會整個歪掉。做法是**裁切成環形區域，再在裡面旋轉一個超大的 sweep gradient 矩形**：
+
+```
+outer 圓角矩形 Path
+inner 圓角矩形 Path（內縮一個筆寬）
+ring = Path().op(outer, inner, Difference)   ← 環形，可當 clip
+
+onDrawBehind {
+    clipPath(ring) { rotate(angle) { drawRect(sweepBrush, 超大尺寸) } }
+}
+```
+
+框架不動，只有光在跑。`sweepGradient` 的 `center` 必須明寫成 `size.center`——不指定時它以繪製區為中心，而裁切之後那不是卡片的視覺中心。
+
+兩條鐵律在三個元件上都成立，可以用 grep 驗：所有動畫值讀取點（`sweep.value`、`glow?.value`、`scanline?.value`）都在 draw lambda 內，`drawWithCache` 的 build 區塊只放 Path 與 Brush 的建構。
+
+已做的靜態檢查：XML 全部 well-formed、`R.string` 引用與定義完全對應、manifest 宣告的三個類別都存在、字體檔名符合官方要求、所有 Maven 座標都打過 HTTP 確認 200。
+
+### 實作時定下的三件事
+
+**固定座標與路線回放是同一條路徑。** 固定點就是「單點路線、速度 0」——`RouteWalker` 單點時永遠回傳那個點，所以服務裡沒有 if/else 分支，而且走的是已經有測試的那段程式。
+
+**probe 就是那次推送，不是額外一次。** `MockProbe.verify()` 推的是呼叫端本來就要推的座標。用獨立的探測座標會讓裝置瞬間跳到一個沒人要求的地方。
+
+**`MockEngine.stop()` 必須在每條離開路徑上執行。** test provider 留著沒移除會把裝置的 GPS 凍在最後那個假座標上，其他 app 全部跟著讀到——這是這支工具能造成的最嚴重後果，而且完全看不見。
+
+**`core` 是獨立的純 Kotlin 模組，不是 `app/` 底下的套件。** 這是實作時的偏離：分成獨立模組才能在沒有 Android SDK 的機器上編譯和測試，否則「純邏輯可在 JVM 測試」只是紙上承諾。`app/` 之後依賴 `core`。
+
+兩個實作決定值得記：
+
+- **`RouteWalker` 不碰時間。** 介面是 `positionAt(metres)`，呼叫端自己算 `elapsedSeconds * speedMps`，loop 用 `% totalMetres`。把時間留在外面，整個類別就是純函數。
+- **用 slerp 而不是線性內插 lat/lon。** 線性內插跨 180 度經線時會往反方向繞地球，要特別處理；slerp 走 3D 單位向量，不需要特例。測試有一條就是測這個（`(0,179)` 到 `(0,-179)` 的中點必須落在 ±180，不是 0）。
+
+### JUnit（JVM，不用模擬器）
+
+```
+HaversineTest
+  - 已知兩點距離（台北車站 → 台北 101，約 2.1 km）
+  - 同點 = 0
+  - 跨 180 度經線
+  - 南北極附近
+
+InterpolatorTest
+  - 兩點間依速度插值，步數正確
+  - 速度 0 不會無限迴圈
+  - 終點不超過目標點
+
+GpxParserTest
+  - 標準 GPX 1.1
+  - 缺 lat/lon 的 trkpt（應該跳過，不是炸掉）
+  - 空檔案
+  - 不是 GPX 的 XML
+```
+
+### 手動（真機）
+
+```
+- probe 在「沒選為 mock app」時正確回報
+- probe 在「選了別的 app」時正確回報
+- FGS 在螢幕關閉 30 分鐘後仍在推送（HyperOS 電池優化驗證）
+- 停止推送後 remove-test-provider 確實清掉（導航不會卡在假座標）
+- 其他 app 讀到的位置 isMock() == true
+```
+
+### 效能（Macrobenchmark / Perfetto）
+
+```
+- 三條無限動畫同時跑的 frame timing 與耗電
+- 螢幕關閉後動畫是否真的停止前進（§6.8 的間接證據要實測）
+- 系統「動畫時長縮放 = 0」時 InfiniteTransition 的行為
+- 掃描線多條 drawLine vs 單一 shader 的成本差
+```
+
+這一組測完才決定 §6.7 那個砍除順序要不要動手。
+
+最後一項用一支 20 行的驗證 app 測，或直接用你的定位簽到專題當測試對象 —
+兩邊剛好互為測試治具。
+
+---
+
+## 9. 未驗證項目
+
+- HyperOS OS3.0 對 mock location app 有沒有額外限制（要等 app 裝起來才測得到）
+- OS3.0 的電池優化會不會殺掉長跑的 FGS
+- AppOps 被拒時實際是丟 exception 還是靜默返回（所以 probe 設計成同時處理兩種）
+- MapLibre Compose wrapper 0.20.0 在 API 36 的實際行為（標 Beta，未實測）
+- OpenFreeMap 的長期可用性（捐款營運、無 SLA，所以 style URL 做成設定值）
+- 三條無限動畫同時跑的耗電成本（官方無數字，§6.8）
+- 背景時無限動畫是否真的暫停（只有 AOSP commit 的間接證據）
+- `dropShadow` / `LayerOutsets` 的最低 API level
+
+## 10. 已知的環境限制
+
+`cmd location` 的 script 路線在 Termux/PRoot 裡**不可用**。
+
+實測：`/proc/self/status` 的 `Uid` 是 10365（Termux 的 app UID），
+`cmd location` 回 exit 255 無輸出，`cmd appops` 直接丟
+`SecurityException: Permission Denial: from uid=10365`。
+
+binder 本身是通的（`cmd -l` 列出 558 個服務），所以不是環境問題，
+是 `cmd` 要求 shell UID (2000) 或真 root。PRoot 的 root 是假的。
+
+這也是為什麼要做 app 而不是 script：app 走 `addTestProvider`，
+閘門是使用者在開發者選項授權的 AppOps，不需要 shell UID。
