@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +41,14 @@ import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.Segment
 import dev.stuntloc.ui.components.EfPanel
+import dev.stuntloc.ui.components.inkSwitchColors
+import dev.stuntloc.ui.theme.LocalInk
+import dev.stuntloc.mock.MockState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
@@ -67,6 +74,7 @@ private val PRESETS = listOf(
  */
 @Composable
 fun RouteScreen(
+    state: MockState,
     settings: Settings,
     onSpeedChange: (Double) -> Unit,
     onLoopChange: (Boolean) -> Unit,
@@ -97,28 +105,30 @@ fun RouteScreen(
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         EfPanel(index = "01", code = "ROUTE // GPX IMPORT", title = stringResource(R.string.route_import_title), order = 0) {
-            // GPX has no reliable MIME type across file managers: accept anything and let the parser decide.
-            EfButton(stringResource(R.string.route_import), onClick = { picker.launch(arrayOf("*/*")) })
-            error?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.route_parse_failed, it), style = UnitStyle, color = StuntColors.Failed)
-            }
-            Spacer(Modifier.height(10.dp))
+            val ink = LocalInk.current
             if (tracks.isEmpty()) {
-                Text(stringResource(R.string.route_empty), style = MaterialTheme.typography.bodyMedium, color = StuntColors.TextSecondary)
+                Text(stringResource(R.string.route_empty), style = MaterialTheme.typography.bodyMedium, color = ink.text2)
             } else {
                 tracks.forEachIndexed { i, track ->
                     TrackRow(i + 1, track, settings.speedKmh, selected = i == selected, onClick = { selected = i })
                 }
             }
+            error?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.route_parse_failed, it), style = UnitStyle, color = StuntColors.Failed)
+            }
+            Spacer(Modifier.height(12.dp))
+            // GPX has no reliable MIME type across file managers: accept anything and let the parser decide.
+            EfButton(stringResource(R.string.route_import), onClick = { picker.launch(arrayOf("*/*")) })
         }
 
         Spacer(Modifier.height(14.dp))
 
         EfPanel(index = "02", code = "PLAYBACK // RATE", title = stringResource(R.string.route_playback_title), order = 1) {
+            val ink = LocalInk.current
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.route_speed), style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
-                Text(String.format(Locale.ROOT, "%.0f km/h", settings.speedKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = StuntColors.Brand)
+                Text(stringResource(R.string.route_speed), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
+                Text(String.format(Locale.ROOT, "%.0f km/h", settings.speedKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = ink.text)
             }
             Spacer(Modifier.height(10.dp))
             val labels = PRESETS.map { (label, kmh) -> Segment(stringResource(label), String.format(Locale.ROOT, "%.0f", kmh)) }
@@ -129,18 +139,15 @@ fun RouteScreen(
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.route_loop), style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = settings.loopRoute,
-                    onCheckedChange = onLoopChange,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = StuntColors.Brand,
-                        checkedThumbColor = StuntColors.OnBrand,
-                    ),
-                )
+                Text(stringResource(R.string.route_loop), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
+                Switch(checked = settings.loopRoute, onCheckedChange = onLoopChange, colors = inkSwitchColors())
             }
         }
 
+        (state as? MockState.Running)?.routeFraction?.let { fraction ->
+            Spacer(Modifier.height(14.dp))
+            RouteProgress(fraction)
+        }
         Spacer(Modifier.height(14.dp))
         EfButton(
             stringResource(R.string.route_start),
@@ -151,30 +158,49 @@ fun RouteScreen(
     }
 }
 
+/** "■ 進度 ▇▇▇░░░ 58%": lemon, on the page background, only while a route plays. Same value as Home's SOURCE tile. */
+@Composable
+private fun RouteProgress(fraction: Float) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("■ " + stringResource(R.string.route_progress), style = UnitStyle, color = StuntColors.TextSecondary)
+        Spacer(Modifier.width(10.dp))
+        Spacer(
+            Modifier.weight(1f).height(6.dp).drawBehind {
+                drawRect(StuntColors.GridLine)
+                drawRect(StuntColors.Brand, size = Size(size.width * fraction, size.height))
+            },
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(String.format(Locale.ROOT, "%d%%", (fraction * 100).toInt()), style = ReadoutStyle, color = StuntColors.TextPrimary)
+    }
+}
+
 @Composable
 private fun TrackRow(n: Int, track: GpxTrack, speedKmh: Double, selected: Boolean, onClick: () -> Unit) {
     val metres = remember(track) { RouteWalker(track.positions).totalMetres }
+    val ink = LocalInk.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("%02d".format(n), style = UnitStyle, color = if (selected) StuntColors.Brand else StuntColors.TextSecondary)
+        Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = if (selected) ink.text else ink.text2)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 track.name ?: stringResource(R.string.route_unnamed),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) StuntColors.Content else StuntColors.TextPrimary,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                color = ink.text,
             )
             Text(
                 stringResource(R.string.route_points, track.points.size) + "  ·  " +
                     stringResource(R.string.route_length, String.format(Locale.ROOT, "%.2f", metres / 1000)) + "  ·  " +
                     stringResource(R.string.route_duration, duration(metres, speedKmh)),
                 style = UnitStyle,
-                color = StuntColors.TextSecondary,
+                color = ink.text2,
             )
         }
-        if (selected) Text("◆", style = UnitStyle, color = StuntColors.Content)
+        // Selected = amber end block (ref. 07), not amber text: amber on a light panel is unreadable.
+        if (selected) Spacer(Modifier.width(6.dp).fillMaxHeight().background(StuntColors.Content))
     }
 }
 

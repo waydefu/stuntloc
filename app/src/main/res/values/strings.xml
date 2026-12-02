@@ -70,7 +70,19 @@
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_reread_warning">重看開場警語</string>
-    <string name="settings_tech">技術細節</string>
+    <string name="settings_tech">技術細節（含字體授權）</string>
+    <string name="settings_look_title">外觀</string>
+    <string name="settings_panel">面板顏色</string>
+    <string name="panel_system">跟隨系統</string>
+    <string name="panel_light">淺色面板</string>
+    <string name="panel_dark">全深色</string>
+    <string name="source_route_pct">路線 · %1$d%%</string>
+    <string name="route_progress">進度</string>
+    <string name="tech_fonts_title">字體授權</string>
+    <string name="tech_fonts_intro">內附兩款字體，皆以 SIL Open Font License 1.1 授權。</string>
+    <string name="tech_font_show">展開 OFL 全文</string>
+    <string name="tech_font_hide">收起</string>
+    <string name="warn_brief">開場須知</string>
 
     <!-- Picker -->
     <string name="picker_input">座標（緯度, 經度）</string>

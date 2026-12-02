@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
@@ -35,6 +36,7 @@ data class Segment(val label: String, val value: String)
  */
 @Composable
 fun EfSegmented(options: List<Segment>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val ink = LocalInk.current
     val pos = animateFloatAsState(
         selected.coerceAtLeast(0).toFloat(),
         tween(200, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
@@ -53,7 +55,7 @@ fun EfSegmented(options: List<Segment>, selected: Int, onSelect: (Int) -> Unit, 
                         drawRoundRect(StuntColors.Brand, topLeft = Offset(pos.value * w, 0f), size = Size(w, size.height), cornerRadius = r)
                     }
                     drawRoundRect(
-                        StuntColors.GridLine,
+                        ink.line,
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = Size(size.width - stroke, size.height - stroke),
                         cornerRadius = r,
@@ -68,8 +70,10 @@ fun EfSegmented(options: List<Segment>, selected: Int, onSelect: (Int) -> Unit, 
                 Modifier.weight(1f).clickable(role = Role.RadioButton) { onSelect(i) }.padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(option.label, style = UnitStyle, color = if (on) StuntColors.OnBrand else StuntColors.TextPrimary)
-                Text(option.value, style = UnitStyle, color = if (on) StuntColors.OnBrand else StuntColors.TextSecondary)
+                Text(option.label, style = UnitStyle, color = if (on) StuntColors.OnBrand else ink.text)
+                if (option.value.isNotEmpty()) {
+                    Text(option.value, style = UnitStyle, color = if (on) StuntColors.OnBrand else ink.text2)
+                }
             }
         }
     }

@@ -42,6 +42,7 @@ import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.components.TopStrip
 import dev.stuntloc.ui.onboarding.TechDetailScreen
+import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntColors
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.rememberMapState
@@ -59,6 +60,7 @@ data class StuntActions(
     val setTarget: (LatLng) -> Unit,
     val setRadius: (Double) -> Unit,
     val setMapStyleUrl: (String) -> Unit,
+    val setPanelMode: (PanelMode) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
     val rereadWarning: () -> Unit,
@@ -197,6 +199,7 @@ fun StuntApp(
                             onSetTarget = actions.setTarget,
                         )
                         Dest.Route -> RouteScreen(
+                            state = state,
                             settings = settings,
                             onSpeedChange = actions.setSpeedKmh,
                             onLoopChange = actions.setLoopRoute,
@@ -207,6 +210,7 @@ fun StuntApp(
                             },
                         )
                         Dest.Scenario -> ScenarioScreen(
+                            state = state,
                             settings = settings,
                             onRadiusChange = actions.setRadius,
                             onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
@@ -214,6 +218,7 @@ fun StuntApp(
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
                             onSaveMapStyle = actions.setMapStyleUrl,
+                            onPanelMode = actions.setPanelMode,
                             onTech = { showTech = true },
                             onRereadWarning = {
                                 go(Dest.Home)

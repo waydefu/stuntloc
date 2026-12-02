@@ -67,6 +67,10 @@ class RouteWalker(points: List<LatLng>) {
 
     val totalMetres: Double get() = cumulative.last()
 
+    /** Share of the route covered at [metres], 0..1. A zero-length route counts as done. */
+    fun fractionAt(metres: Double): Double =
+        if (totalMetres == 0.0) 1.0 else (metres / totalMetres).coerceIn(0.0, 1.0)
+
     /**
      * Position at [metres] along the route, clamped to both ends.
      *

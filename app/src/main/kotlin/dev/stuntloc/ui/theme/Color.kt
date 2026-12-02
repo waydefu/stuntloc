@@ -1,5 +1,7 @@
 package dev.stuntloc.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -16,10 +18,8 @@ object StuntColors {
     /** Dark panels and dialog title bars. */
     val Surface = Color(0xFF252525)
 
-    /** Light panels and readout tiles (`surface.light`), and the text on them. */
-    val PanelLight = Color(0xFFE6E5E3)
-    val TextOnLight = Color(0xFF141414)
-    val TextOnLight2 = Color(0xFF5C5C5C)
+    /** Settings rows (`surface.row`), and panel bodies in the all-dark mode. */
+    val Row = Color(0xFF2B2C2E)
 
     /** 1dp lines and unlit ticks on dark. */
     val GridLine = Color(0xFF3A3A3A)
@@ -63,3 +63,27 @@ fun statusColor(status: StuntStatus): Color = when (status) {
     StuntStatus.Running -> StuntColors.Running
     StuntStatus.Failed -> StuntColors.Failed
 }
+
+/**
+ * The colours of whatever surface content is drawn on: its fill, 1dp lines, and primary/secondary text.
+ *
+ * Panels come in two switchable looks (DESIGN.md §6.11.6 item 4): Endfield's light document panels, or all-dark.
+ * Yellows, state colours and the map never change with it. Lemon is never used as text on a [light] surface.
+ */
+@Immutable
+data class Ink(val fill: Color, val line: Color, val text: Color, val text2: Color, val light: Boolean)
+
+/** On the page background and dark title bars. */
+val OnDark = Ink(StuntColors.Surface, StuntColors.GridLine, StuntColors.TextPrimary, StuntColors.TextSecondary, light = false)
+
+/** `surface.light` panels, cards and readout tiles. */
+val OnLight = Ink(Color(0xFFE6E5E3), Color(0xFFBDBCBA), Color(0xFF141414), Color(0xFF5C5C5C), light = true)
+
+/** Panel bodies in the all-dark mode: one step up from the dark title bar so the two still read as separate. */
+val OnDarkPanel = OnDark.copy(fill = StuntColors.Row)
+
+/** The panel look chosen in Settings (provided by the theme). */
+val LocalPanelInk = staticCompositionLocalOf { OnLight }
+
+/** The surface being drawn on right now; panels provide [LocalPanelInk] to their bodies. */
+val LocalInk = staticCompositionLocalOf { OnDark }

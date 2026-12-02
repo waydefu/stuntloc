@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -40,7 +41,10 @@ enum class EfButtonStyle {
     /** Solid amber, dark label. One per screen: the action the screen exists for. */
     Primary,
 
-    /** 1dp outline; lemon fills it on press. Everything else. */
+    /**
+     * Everything else; lemon fills it on press. On dark a 1dp outline; on a light panel ([LocalInk]) solid
+     * `#252525` with a light label — the spec's `Dark` pill, since an outline barely shows on light grey.
+     */
     Secondary,
 }
 
@@ -67,6 +71,7 @@ fun EfButton(
     val press = animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(120, easing = EnterEasing), label = "press")
 
     val primary = style == EfButtonStyle.Primary
+    val solid = !primary && LocalInk.current.light
     val fg = when {
         !enabled -> StuntColors.TextSecondary
         primary || pressed -> StuntColors.OnBrand
@@ -87,6 +92,9 @@ fun EfButton(
                     if (primary) {
                         drawRect(if (enabled) StuntColors.Content else StuntColors.Idle)
                         drawRect(Color.White.copy(alpha = 0.28f), size = Size(size.width * press.value, size.height))
+                    } else if (solid) {
+                        drawRect(if (enabled) StuntColors.Surface else StuntColors.Idle)
+                        drawRect(StuntColors.Brand, size = Size(size.width * press.value, size.height))
                     } else {
                         drawRect(StuntColors.Brand, size = Size(size.width * press.value, size.height))
                         drawRoundRect(

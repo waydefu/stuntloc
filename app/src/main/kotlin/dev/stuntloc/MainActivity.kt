@@ -42,6 +42,7 @@ import dev.stuntloc.ui.StuntApp
 import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.WelcomeScreen
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntLocTheme
 import kotlinx.coroutines.launch
 
@@ -79,9 +80,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            StuntLocTheme {
+            val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
+            StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
-                val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
                     val s = settings
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
                                     setTarget = { save { setTarget(it) } },
                                     setRadius = { save { setRadius(it) } },
                                     setMapStyleUrl = { save { setMapStyleUrl(it) } },
+                                    setPanelMode = { save { setPanelMode(it) } },
                                     setSpeedKmh = { save { setSpeedKmh(it) } },
                                     setLoopRoute = { save { setLoopRoute(it) } },
                                     rereadWarning = { save { setWarningRead(false) } },

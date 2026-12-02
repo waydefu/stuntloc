@@ -13,38 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
-
-/**
- * Diagonal hazard stripes, used sparingly: the warning headline band, nothing else. Built once per size.
- */
-fun Modifier.hazardStripes(stripe: Color = StuntColors.Brand, gap: Color = StuntColors.OnBrand): Modifier =
-    this.clipToBounds().drawWithCache {
-        val w = 10.dp.toPx()
-        val stripes = Path().apply {
-            var x = -size.height
-            while (x < size.width) {
-                moveTo(x, size.height)
-                lineTo(x + size.height, 0f)
-                lineTo(x + size.height + w, 0f)
-                lineTo(x + w, size.height)
-                close()
-                x += w * 2
-            }
-        }
-        onDrawBehind {
-            drawRect(gap)
-            drawPath(stripes, stripe)
-        }
-    }
 
 /**
  * Eight segments lighting up in turn — the loading indicator. It exists only while something is loading, so its

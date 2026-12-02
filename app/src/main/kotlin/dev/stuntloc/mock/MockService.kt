@@ -192,13 +192,12 @@ class MockService : LifecycleService() {
             }
             val elapsedMs = SystemClock.elapsedRealtime() - startedAt
             val travelled = request.speedMps * (elapsedMs / 1000.0)
-            val target = request.walker.positionAt(
-                if (request.loopRoute && request.walker.totalMetres > 0.0) {
-                    travelled % request.walker.totalMetres
-                } else {
-                    travelled
-                },
-            )
+            val along = if (request.loopRoute && request.walker.totalMetres > 0.0) {
+                travelled % request.walker.totalMetres
+            } else {
+                travelled
+            }
+            val target = request.walker.positionAt(along)
 
             if (pushes % PROBE_EVERY == 0L) {
                 val result = probe.verify(target, request.accuracyM)
@@ -241,6 +240,8 @@ class MockService : LifecycleService() {
                         verified = verified,
                         pushCount = pushes,
                         startedAtElapsedMs = startedAt,
+                        routeFraction = request.walker.fractionAt(along).toFloat()
+                            .takeIf { request.source == MockSource.Route },
                     ),
                 )
                 notify(notification)

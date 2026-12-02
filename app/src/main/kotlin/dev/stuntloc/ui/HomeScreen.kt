@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,7 @@ import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.theme.BigNumberStyle
 import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.PanelShape
+import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.StuntStatus
@@ -404,7 +406,11 @@ private fun Cables(modifier: Modifier) {
 private fun Readouts(running: MockState.Running?, now: State<Long>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val metres = stringResource(R.string.unit_metres)
-        ReadoutTile("SOURCE", running?.let { stringResource(it.source.labelRes()) } ?: "—", Modifier.weight(1f))
+        val source = running?.let { r ->
+            r.routeFraction?.let { stringResource(R.string.source_route_pct, (it * 100).toInt()) }
+                ?: stringResource(r.source.labelRes())
+        }
+        ReadoutTile("SOURCE", source ?: "—", Modifier.weight(1f))
         ReadoutTile("ACC", running?.let { String.format(Locale.ROOT, "±%.1f %s", it.accuracyM, metres) } ?: "—", Modifier.weight(1f))
         ReadoutTile("UP", running?.let { uptime(it, now) } ?: "—", Modifier.weight(1f))
     }
@@ -420,9 +426,10 @@ private fun uptime(running: MockState.Running, now: State<Long>): String {
 
 @Composable
 private fun ReadoutTile(head: String, value: String, modifier: Modifier) {
-    Column(modifier.background(StuntColors.PanelLight, PanelShape).padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Text("■ $head", style = UnitStyle.copy(fontSize = 10.sp), color = StuntColors.TextOnLight2)
-        Text(value, style = ReadoutStyle, color = StuntColors.TextOnLight, maxLines = 1)
+    val ink = LocalPanelInk.current
+    Column(modifier.background(ink.fill, PanelShape).border(1.dp, ink.line, PanelShape).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Text("■ $head", style = UnitStyle.copy(fontSize = 10.sp), color = ink.text2)
+        Text(value, style = ReadoutStyle, color = ink.text, maxLines = 1)
     }
 }
 

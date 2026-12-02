@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.data.Place
@@ -42,7 +43,9 @@ import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
 import dev.stuntloc.ui.components.SegmentedLoader
+import dev.stuntloc.ui.components.inkFieldColors
 import dev.stuntloc.ui.components.panelChrome
+import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.components.reveal
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
@@ -105,8 +108,9 @@ fun PickerScreen(
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
+            val ink = LocalInk.current
             if (!placeSearch.available) {
-                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -116,6 +120,7 @@ fun PickerScreen(
                         placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
+                        colors = inkFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -131,7 +136,7 @@ fun PickerScreen(
             }
             status?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, style = UnitStyle, color = StuntColors.Pending)
+                Text(it, style = UnitStyle, color = ink.text)
             }
             results.forEachIndexed { i, place ->
                 Spacer(Modifier.height(6.dp))
@@ -142,7 +147,7 @@ fun PickerScreen(
             Text(
                 stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
                 style = UnitStyle,
-                color = StuntColors.TextSecondary,
+                color = ink.text2,
                 modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
             )
             if (showCoords) {
@@ -153,7 +158,8 @@ fun PickerScreen(
                         singleLine = true,
                         isError = coordsError,
                         label = { Text(stringResource(R.string.picker_input), style = UnitStyle) },
-                        textStyle = ReadoutStyle.copy(color = StuntColors.TextPrimary),
+                        textStyle = ReadoutStyle,
+                        colors = inkFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -217,19 +223,20 @@ fun PickerScreen(
 
 @Composable
 private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
+    val ink = LocalInk.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("%02d".format(n), style = UnitStyle, color = StuntColors.Brand)
+        Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = ink.text2)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(place.name, style = MaterialTheme.typography.bodyLarge, color = StuntColors.TextPrimary, maxLines = 1)
+            Text(place.name, style = MaterialTheme.typography.bodyLarge, color = ink.text, maxLines = 1)
             if (place.detail.isNotBlank()) {
-                Text(place.detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1)
+                Text(place.detail, style = MaterialTheme.typography.bodySmall, color = ink.text2, maxLines = 1)
             }
         }
-        Text("›", style = ReadoutStyle, color = StuntColors.Content)
+        Text("›", style = ReadoutStyle, color = ink.text2)
     }
 }
 

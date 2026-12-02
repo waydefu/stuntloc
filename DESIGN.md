@@ -1159,6 +1159,7 @@ core/src/main/kotlin/dev/stuntloc/
 | 推送節奏（60 秒、20 次取樣） | 最大空檔 972 ms，0 次超過 1.5 秒 |
 | 螢幕關閉時 | 照樣每秒推送（wakelock `ACQ ... LONG`） |
 | 按通知上的「停止」 | 服務 0、通知 0、wakelock 0、test provider override 移除；`onDestroy` 之後無任何通知貼出 |
+| STL-01～04 修正後（244e06e，2026-12-03） | 使用者按開始：probe 第 0、10 次都 `Verified`，每秒一筆；約 12 秒後按停止，`push loop cancelled` 後 gps／network override 都移除，沒有 `Failed`。本輪沒有切到其他 App（背景推送已在 §8 bug 6 驗證）。logcat 裡的 `ForegroundServiceDidNotStartInTimeException` 都早於這版安裝 |
 
 ### 實機抓到並修掉的 bug
 

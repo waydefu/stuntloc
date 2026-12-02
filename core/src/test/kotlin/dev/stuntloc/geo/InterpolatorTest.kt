@@ -91,6 +91,17 @@ class RouteWalkerTest {
     }
 
     @Test
+    fun `fraction runs from 0 to 1 and clamps past either end`() {
+        val walker = RouteWalker(equatorLeg)
+        val total = walker.totalMetres
+        assertEquals(0.0, walker.fractionAt(0.0))
+        assertEquals(0.58, walker.fractionAt(total * 0.58), 1e-9)
+        assertEquals(1.0, walker.fractionAt(total * 3))
+        assertEquals(0.0, walker.fractionAt(-1.0))
+        assertEquals(1.0, RouteWalker(listOf(LatLng(1.0, 1.0))).fractionAt(0.0))
+    }
+
+    @Test
     fun `repeated identical points do not divide by zero`() {
         val p = LatLng(25.033, 121.5654)
         val walker = RouteWalker(listOf(p, p, p))

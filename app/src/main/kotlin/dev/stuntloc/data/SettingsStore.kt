@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.ui.theme.PanelMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -19,6 +20,7 @@ data class Settings(
     val mapStyleUrl: String,
     val speedKmh: Double,
     val loopRoute: Boolean,
+    val panelMode: PanelMode,
 )
 
 object SettingsDefaults {
@@ -52,6 +54,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setMapStyleUrl(url: String) = context.dataStore.edit { it[MAP_STYLE] = url }
     suspend fun setSpeedKmh(kmh: Double) = context.dataStore.edit { it[SPEED] = kmh }
     suspend fun setLoopRoute(loop: Boolean) = context.dataStore.edit { it[LOOP] = loop }
+    suspend fun setPanelMode(mode: PanelMode) = context.dataStore.edit { it[PANEL_MODE] = mode.name }
 
     private fun Preferences.toSettings(): Settings {
         // A stored coordinate that no longer validates (hand-edited file, older build) falls back rather than
@@ -67,6 +70,7 @@ class SettingsStore(private val context: Context) {
             mapStyleUrl = this[MAP_STYLE] ?: SettingsDefaults.MAP_STYLE_URL,
             speedKmh = this[SPEED] ?: SettingsDefaults.SPEED_KMH,
             loopRoute = this[LOOP] ?: false,
+            panelMode = PanelMode.entries.firstOrNull { it.name == this[PANEL_MODE] } ?: PanelMode.System,
         )
     }
 
@@ -78,5 +82,6 @@ class SettingsStore(private val context: Context) {
         val MAP_STYLE = stringPreferencesKey("map_style_url")
         val SPEED = doublePreferencesKey("speed_kmh")
         val LOOP = booleanPreferencesKey("loop_route")
+        val PANEL_MODE = stringPreferencesKey("panel_mode")
     }
 }
