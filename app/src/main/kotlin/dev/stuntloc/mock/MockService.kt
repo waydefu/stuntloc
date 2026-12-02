@@ -22,6 +22,7 @@ import dev.stuntloc.R
 import dev.stuntloc.StuntLocApp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.RouteWalker
+import dev.stuntloc.session.SessionGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,14 +55,13 @@ class MockService : LifecycleService() {
     @Volatile private var stallUntil = 0L
 
     /**
-     * Orders "stop" against "publish". The loop runs on Dispatchers.Default, so onDestroy and the loop really run
-     * in parallel: on 2026-12-02 the loop posted its notification 215 ms after onDestroy, leaving an ONGOING,
-     * non-foreground notification the user could not swipe away. Cancelling the job is not enough — cancellation is
-     * only observed at the next suspension point, and notify() is not one. Under this lock, once [stopping] is set,
-     * no state or notification can be published afterwards.
+     * Orders "stop" and "restart" against "publish". The loop runs on Dispatchers.Default, so onDestroy and the loop
+     * really run in parallel: on 2026-12-02 the loop posted its notification 215 ms after onDestroy, leaving an
+     * ONGOING, non-foreground notification the user could not swipe away. Cancelling the job is not enough —
+     * cancellation is only observed at the next suspension point, and notify() is not one. Once the gate is stopped,
+     * or a newer start has begun, an old loop can publish no state, no notification, and cannot stopSelf().
      */
-    private val publishLock = Any()
-    private var stopping = false
+    private val gate = SessionGate()
 
     /**
      * Keeps the CPU running (not the screen) while pushing. delay() is driven by uptime, which stops when the CPU
@@ -98,6 +98,8 @@ class MockService : LifecycleService() {
             fail("沒有收到推送參數")
             return START_NOT_STICKY
         }
+        // From here the old loop (if any) is superseded: it may finish its current call but publishes nothing.
+        val session = gate.begin()
 
         // 1. Permission, before startForeground. Getting this order wrong is a crash, not a warning.
         if (!hasLocationPermission()) {
@@ -140,7 +142,8 @@ class MockService : LifecycleService() {
         @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
         wakeLock.acquire()
 
-        loop?.cancel()
+        val previous = loop
+        previous?.cancel()
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
         // service stayed foreground with its notification up — and logged nothing, because a coroutine ended by
         // cancellation is silent. A tool whose failure mode is "looks fine, does nothing" must not be quiet.
@@ -151,24 +154,31 @@ class MockService : LifecycleService() {
         // established). On Default, delay() is timed by kotlinx's own scheduler thread and never touches the Looper.
         loop = lifecycleScope.launch(Dispatchers.Default) {
             try {
-                run(request)
-                // Returning is the normal exit once onDestroy has set `stopping`; anything else is a bug.
-                if (!synchronized(publishLock) { stopping }) {
-                    Log.w(TAG, "push loop returned without stopping the service")
-                }
+                // Never two loops pushing at once: the old one must be out of its binder call before this one starts.
+                previous?.join()
+                run(request, session)
+                // Returning is the normal exit once the session ended (stop, restart or end()); anything else is a bug.
+                gate.ifCurrent(session) { Log.w(TAG, "push loop returned without stopping the service") }
             } catch (e: CancellationException) {
                 Log.w(TAG, "push loop cancelled: ${e.message}", e)
                 throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "push loop failed", t)
-                fail("推送迴圈中斷：${t.javaClass.simpleName}")
-                stopSelf()
+                end(session, MockState.Failed("推送迴圈中斷：${t.javaClass.simpleName}"))
             }
         }
         return START_NOT_STICKY
     }
 
-    private suspend fun run(request: Request) {
+    /** Ends [session] with [state] — only if it is still the current one, so a superseded loop cannot stop a newer run. */
+    private fun end(session: Long, state: MockState) {
+        gate.ifCurrent(session) {
+            MockStateHolder.set(state)
+            stopSelf()
+        }
+    }
+
+    private suspend fun run(request: Request, session: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         var pushes = 0L
         var verified = false
@@ -196,27 +206,33 @@ class MockService : LifecycleService() {
                 when (result) {
                     MockProbe.Result.Verified -> verified = true
                     MockProbe.Result.NotGranted -> {
-                        MockStateHolder.set(MockState.NeedDevOptionsSelection)
-                        stopSelf()
+                        end(session, MockState.NeedDevOptionsSelection)
                         return
                     }
-                    MockProbe.Result.UnflaggedReadback -> verified = true
+                    // Never reported as verified: a location without the mock flag is the one thing this tool must
+                    // not produce, so the run stops and says so instead of carrying on.
+                    MockProbe.Result.UnflaggedReadback -> {
+                        end(session, MockState.Failed("讀回的位置沒有模擬標記（isMock = false），已停止"))
+                        return
+                    }
                     is MockProbe.Result.Error -> {
-                        fail("推送被拒：${result.cause.javaClass.simpleName}")
-                        stopSelf()
+                        end(session, MockState.Failed("推送被拒：${result.cause.javaClass.simpleName}"))
                         return
                     }
                 }
             } else {
-                engine.push(target, request.accuracyM)
+                // A failed push is not counted: pushCount drives the clock ring's lit cells.
+                engine.push(target, request.accuracyM).exceptionOrNull()?.let {
+                    end(session, MockState.Failed("推送被拒：${it.javaClass.simpleName}"))
+                    return
+                }
             }
             pushes++
             trace(pushes, "pushed")
 
             val notification = buildNotification(target, verified)
             trace(pushes, "notification built")
-            synchronized(publishLock) {
-                if (stopping) return
+            val published = gate.ifCurrent(session) {
                 MockStateHolder.set(
                     MockState.Running(
                         current = target,
@@ -229,6 +245,7 @@ class MockService : LifecycleService() {
                 )
                 notify(notification)
             }
+            if (!published) return
             trace(pushes, "published")
 
             delay(PUSH_INTERVAL_MS)
@@ -237,8 +254,8 @@ class MockService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        // First, under the lock: from here on the loop can publish nothing (see publishLock).
-        synchronized(publishLock) { stopping = true }
+        // First: from here on no loop can publish anything (see gate).
+        gate.stop()
         loop?.cancel()
         // Belt and braces: removes a notification the loop posted just before the flag was set, which would
         // otherwise outlive the foreground service as a plain ongoing notification.

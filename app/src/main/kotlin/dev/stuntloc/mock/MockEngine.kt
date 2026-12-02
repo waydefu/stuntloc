@@ -25,9 +25,6 @@ class MockEngine(context: Context) {
     private val locationManager: LocationManager =
         context.getSystemService(LocationManager::class.java)
 
-    /** True once [start] has added the providers, so [stop] knows there is something to remove. */
-    private var started = false
-
     /**
      * Both platform providers apps actually ask for by name. The fused provider that Google Maps reads is Play
      * services' own and is not a platform test provider — it blends these, which is why pushes have to keep
@@ -62,7 +59,6 @@ class MockEngine(context: Context) {
             )
             locationManager.setTestProviderEnabled(provider, true)
         }
-        started = true
     }.onFailure { Log.w(TAG, "start failed", it) }
 
     /**
@@ -92,15 +88,12 @@ class MockEngine(context: Context) {
      * This must run on every exit path. Leaving a test provider registered freezes the device's GPS on the last
      * fake coordinate, so navigation and every other app keep reading it long after this app is gone — the worst
      * failure this tool can cause, and an invisible one.
+     *
+     * Always attempts removal, with no "did start succeed" guard: a start that failed on the second provider has
+     * already registered the first, and a guard would skip exactly that one. Removing what is not registered throws
+     * and is ignored.
      */
-    fun stop() {
-        if (!started) return
-        for (provider in providers) {
-            runCatching { locationManager.setTestProviderEnabled(provider, false) }
-            runCatching { locationManager.removeTestProvider(provider) }
-        }
-        started = false
-    }
+    fun stop() = removeLeftovers()
 
     /**
      * Removes test providers left by an earlier process of this app.
