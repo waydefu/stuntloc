@@ -3,6 +3,7 @@ package dev.stuntloc.route
 import dev.stuntloc.geo.LatLng
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -123,6 +124,23 @@ class GpxParserTest {
             """.trimIndent(),
         )
         assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun `finds a DOCTYPE in UTF-8 and in UTF-16 of either byte order, any case`() {
+        val decl = "<?xml version=\"1.0\"?><!doctype gpx><gpx/>"
+        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_8)))
+        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_16LE)))
+        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_16BE)))
+        assertTrue(GpxParser.parse(decl.toByteArray(Charsets.UTF_16)).isFailure)
+        assertFalse(GpxParser.containsDoctype("<gpx><trk/></gpx>".toByteArray()))
+    }
+
+    @Test
+    fun `stream input reads to the end and still caps size`() {
+        val gpx = "<gpx><trk><trkseg><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>"
+        assertEquals(1, GpxParser.parse(gpx.byteInputStream()).getOrThrow().size)
+        assertTrue(GpxParser.parse(ByteArray(GpxParser.MAX_BYTES + 1) { ' '.code.toByte() }.inputStream()).isFailure)
     }
 
     @Test

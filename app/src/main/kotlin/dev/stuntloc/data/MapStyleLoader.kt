@@ -1,5 +1,6 @@
 package dev.stuntloc.data
 
+import dev.stuntloc.io.readAtMost
 import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
@@ -58,7 +59,7 @@ object MapStyleLoader {
             conn.readTimeout = 15_000
             conn.setRequestProperty("User-Agent", "StuntLoc/0.1 (Android)")
             check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
-            val bytes = conn.inputStream.use { it.readNBytes(MAX_BYTES + 1) }
+            val bytes = conn.inputStream.use { it.readAtMost(MAX_BYTES + 1) }
             check(bytes.size <= MAX_BYTES) { "style larger than $MAX_BYTES bytes" }
             return String(bytes, Charsets.UTF_8)
         } finally {
