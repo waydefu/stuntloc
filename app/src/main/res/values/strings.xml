@@ -9,7 +9,6 @@
 
     <!-- Home. The flag line is plain language first, the token second. -->
     <string name="home_start">開始推送</string>
-    <string name="home_stop">停止推送</string>
     <string name="flag_ok">標記正常</string>
     <string name="flag_unverified">推送中，尚未驗證</string>
     <string name="flag_off">未推送</string>
@@ -17,10 +16,6 @@
     <string name="token_mock_unknown">isMock = ?</string>
     <string name="token_mock_idle">isMock = —</string>
 
-    <string name="label_pushes">推送</string>
-    <string name="label_elapsed">執行</string>
-    <string name="unit_times">次</string>
-    <string name="unit_seconds">s</string>
     <string name="unit_metres">m</string>
 
     <string name="source_fixed">固定座標</string>
@@ -110,8 +105,10 @@
     <string name="scenario_teleport">瞬移 50 km</string>
     <string name="scenario_teleport_expect">測你的瞬移偵測</string>
     <!-- v2 panel titles and new controls -->
-    <string name="home_status_title">推送狀態</string>
-    <string name="home_telemetry_title">推送紀錄</string>
+    <string name="band_latest">最新座標</string>
+    <string name="band_target">目標</string>
+    <string name="band_start">▶ 開始</string>
+    <string name="band_stop">■ 停止</string>
     <string name="picker_search_title">搜尋地點</string>
     <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
     <string name="picker_search">搜尋</string>

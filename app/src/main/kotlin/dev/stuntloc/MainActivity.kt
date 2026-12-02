@@ -1,5 +1,7 @@
 package dev.stuntloc
 
+import kotlinx.coroutines.flow.first
+import android.content.pm.ApplicationInfo
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -115,6 +117,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Debug builds only: lets adb drive what HyperOS will not let it tap, for the on-device checks in DESIGN.md
+     * §6.11.6 item 3. `am start -n dev.stuntloc/.MainActivity -f 0x20000000 --es debug start|stop|stall`.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        when (intent.getStringExtra("debug")) {
+            "start" -> lifecycleScope.launch { push(PushRequest(listOf(settingsStore.settings.first().target), MockSource.Fixed)) }
+            "stop" -> MockService.stop(this)
+            "stall" -> MockService.debugStall(this)
         }
     }
 

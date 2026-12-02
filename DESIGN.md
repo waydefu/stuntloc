@@ -988,6 +988,25 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
    **狀態（2026-12-03）**：完成。首頁選單磚（副板、外側下沉 6dp、四個自繪圖示）與 `TopStrip` 已上機；設定從疊加層改成子頁，技術細節仍是疊加層。換頁用 120ms 淡出＋200ms 淡入橫移 12dp。HyperOS 擋程式模擬點擊，子頁截圖由使用者手動提供（2026-12-03）：四個子頁的 `TopStrip` 都正確，推送中顯示綠燈「推送中 · 標記正常」與次數；Pending／Failed 兩種狀態未截到。「需注意」橘點沒有觸發規則，未實作。
 3. **地圖樣式、遮罩、刻度環、弧帶、讀數格**：`MapStyleLoader` 重新著色；琥珀 GeoJSON 圖層；首頁完整版面；首頁 → 選點遮罩轉場。
    驗收：log 顯示刪除與重新著色的圖層數；刻度環每秒一格、推送時亮格；人為停掉推送迴圈後出現 ≥ 2 格空缺；螢幕關閉或 `ON_STOP` 時 `dumpsys gfxinfo` 幀數不再增加；360dp 寬下環縮小仍完整。
+   **狀態（2026-12-03）**：完成，實機（POCO F8 Ultra，400dp 寬、系統字級 1.25）已安裝並截圖。驗收逐項：
+   - PASS：log `style rewritten: 111 -> 99 layers, 17 labels native-only, 8 sprite/pattern layers dropped, 99 recoloured`（liberty）。
+   - PASS：刻度環每秒一格、推送時亮格（相隔 4 秒的兩張推送中截圖：掃描頭前進，身後亮成檸檬色，UP 讀數同步走）。
+   - PASS：人為停掉推送迴圈 5 秒（debug 版 `MainActivity` 的 `--es debug stall`，見下），掃描頭照走，身後留下一段沒有刻度的空缺。「≥ 2 秒才算空缺」另有 `core` 的 `PushRingTest` 8 項單元測試。
+   - PASS：鎖屏熄螢幕、推送照常（probe 第 10、20 次都 Verified）時，`dumpsys gfxinfo` 的 Total frames rendered 隔 10 秒仍是 6，沒有增加。
+   - NOT_RUN：360dp 寬。要暫時改 `wm density`，使用者沒有明確同意，所以沒跑。版面上直徑取 min(寬 − 32dp, 剩餘高度 − 84dp)，弧帶寬度用的是 360dp 下推算的數字，但沒有截圖。
+   - NOT_RUN：首頁 → 選點的遮罩放大轉場與返回時縮回。HyperOS 擋程式點擊，要使用者手動操作確認。
+
+   與規格的差異：
+   - 弧帶高 64dp × 系統字級（上限 1.6）。字級 1.25 時，64dp 的弓形區放不下標籤＋兩行 15sp 座標，經度會被弧邊切掉。標籤（9sp）併到緯度那一行；2dp 縫在中心右側 44dp，因為左邊要放 10 個字的經度，右邊只有一個動作。
+   - 待授權與失敗時，整條弧帶都是那個動作（例如「▶ 授予定位權限」），不保留左側座標：右半塞不下六到八個中文字。原因文字顯示在燈號下方。
+   - 環、線纜、讀數格整組在剩餘高度裡垂直置中。高度扣 84dp 給線纜與讀數格，所以 915dp 高的畫面上直徑由寬度決定。
+   - 讀數格直接用淺色 `surface.light`，新增 `StuntColors.PanelLight`／`TextOnLight`／`TextOnLight2`。第 4 片換成可切換的 token。
+   - 線纜是每格上緣中央 3 股 14dp 的直線；外側兩格的線碰不到環（平面一列放不出 12–16dp 長又都接到環的線）。
+   - 地圖：沒有明確對應的 fill 一律 `#1D1D1D`，line 一律 `#474747`；raster 設 `raster-saturation: -1`；`fill-extrusion` 與帶 `fill-pattern`／`line-pattern` 的圖層依型別刪除，自訂樣式也適用。
+   - 首頁與選點各有一個地圖，各自載入同一份改寫後的樣式；琥珀圖層（`MapLayers.kt`）兩邊都畫：首頁畫目前位置或目標，選點畫目標加目前位置；路線只在 `source == Route` 時畫，取自最後一次從路線頁開始的點列。
+   - 選單磚「選點」與點地圖都走遮罩放大轉場。
+   - 為了驗收加的 debug 入口：`am start -n dev.stuntloc/.MainActivity -f 0x20000000 --es debug start|stop|stall`。只在 `FLAG_DEBUGGABLE` 時生效；`stall` 讓推送迴圈跳過 5 秒，服務不停。HyperOS 會擋 `run-as` 發出的 `am`，所以由前景 Activity 代發。
+   - 已知：首頁遮罩蓋住了地圖的 OSM 版權標示，選點頁仍有。`pushCount` 位數改變時（9→10），逐位滾動的截圖會殘留前一個數字的影子（`DigitRoll` 不處理長度變化）。
 4. **`routeFraction`、子頁內容、開場頁、技術細節**：服務算 `routeFraction`；路線進度條與首頁「路線 · NN%」；情境卡；設定深色列；開場頁新版面；字體授權節。
    **使用者追加（2026-12-03）**：顏色要能切深色模式。淺色面板層（`surface.light`＋`text.onLight*`）做成一組可換的 token：「淺色面板」（預設，終末地式）與「全深色」兩種，設定頁加切換，預設跟隨系統深色模式。黃色、狀態色、地圖不隨模式改變。
    驗收：跑路線兩處百分比同步；開場頁字級 1.0 一屏放得下、1.3 時主按鈕仍可按；OFL 全文可展開。

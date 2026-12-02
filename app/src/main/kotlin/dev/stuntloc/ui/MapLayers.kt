@@ -1,0 +1,47 @@
+package dev.stuntloc.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.ui.theme.StuntColors
+import java.util.Locale
+import org.maplibre.compose.expressions.dsl.const
+import org.maplibre.compose.layers.CircleLayer
+import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.sources.GeoJsonData
+import org.maplibre.compose.sources.rememberGeoJsonSource
+
+/**
+ * Our own content on the map, in amber (DESIGN.md §6.11.2): the route as a line, and points (target or current
+ * position) as dots with a dark rim. Drawn as GeoJSON layers over whatever base style is loaded, so a custom style
+ * URL keeps them, and the greyscale rewrite in MapStyleLoader never has to know about them.
+ *
+ * Goes in rememberMapState's content block.
+ */
+@Composable
+internal fun AmberLayers(points: List<LatLng>, route: List<LatLng>?) {
+    if (route != null && route.size >= 2) {
+        val source = rememberGeoJsonSource(GeoJsonData.JsonString(lineJson(route)))
+        LineLayer(id = "stuntloc-route", source = source, color = const(StuntColors.Content), width = const(3.dp))
+    }
+    if (points.isNotEmpty()) {
+        val source = rememberGeoJsonSource(GeoJsonData.JsonString(pointsJson(points)))
+        CircleLayer(
+            id = "stuntloc-points",
+            source = source,
+            color = const(StuntColors.Content),
+            radius = const(6.dp),
+            strokeColor = const(StuntColors.Background),
+            strokeWidth = const(2.dp),
+        )
+    }
+}
+
+/** GeoJSON is longitude first. */
+private fun LatLng.json() = String.format(Locale.ROOT, "[%.7f,%.7f]", lon, lat)
+
+private fun lineJson(route: List<LatLng>) =
+    """{"type":"LineString","coordinates":[${route.joinToString(",") { it.json() }}]}"""
+
+private fun pointsJson(points: List<LatLng>) =
+    """{"type":"MultiPoint","coordinates":[${points.joinToString(",") { it.json() }}]}"""

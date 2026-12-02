@@ -16,6 +16,11 @@ object StuntColors {
     /** Dark panels and dialog title bars. */
     val Surface = Color(0xFF252525)
 
+    /** Light panels and readout tiles (`surface.light`), and the text on them. */
+    val PanelLight = Color(0xFFE6E5E3)
+    val TextOnLight = Color(0xFF141414)
+    val TextOnLight2 = Color(0xFF5C5C5C)
+
     /** 1dp lines and unlit ticks on dark. */
     val GridLine = Color(0xFF3A3A3A)
 

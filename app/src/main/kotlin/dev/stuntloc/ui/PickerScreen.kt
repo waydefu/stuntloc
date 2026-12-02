@@ -59,7 +59,7 @@ import org.maplibre.spatialk.geojson.Position
  * crosshair. Coordinate entry stays, tucked behind a toggle.
  *
  * [mapState] is owned by the app shell, not this screen, so switching tabs does not rebuild the map; it is null
- * while the style is still loading. This file and StuntApp are the only ones that touch the map SDK.
+ * while the style is still loading. The map SDK is touched only here, in HomeScreen, MapLayers and StuntApp.
  */
 @Composable
 fun PickerScreen(

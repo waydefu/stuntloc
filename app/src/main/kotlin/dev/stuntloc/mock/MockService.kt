@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
@@ -49,6 +50,9 @@ class MockService : LifecycleService() {
     private lateinit var probe: MockProbe
     private var loop: Job? = null
 
+    /** elapsedRealtime until which the loop skips pushing (debug stall, see onStartCommand). */
+    @Volatile private var stallUntil = 0L
+
     /**
      * Orders "stop" against "publish". The loop runs on Dispatchers.Default, so onDestroy and the loop really run
      * in parallel: on 2026-12-02 the loop posted its notification 215 ms after onDestroy, leaving an ONGOING,
@@ -80,6 +84,15 @@ class MockService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+
+        // Debug builds only: hold the push loop for a few seconds without stopping it, so the clock ring's gap
+        // drawing can be checked on a device (DESIGN.md §6.11.6 item 3). Sent via MainActivity's debug intent.
+        if (intent?.action == ACTION_DEBUG_STALL && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            stallUntil = SystemClock.elapsedRealtime() + DEBUG_STALL_MS
+            Log.i(TAG, "debug stall for $DEBUG_STALL_MS ms")
+            if (loop == null) stopSelf()
+            return START_NOT_STICKY
+        }
 
         val request = intent?.let(Request::from) ?: run {
             fail("沒有收到推送參數")
@@ -163,6 +176,10 @@ class MockService : LifecycleService() {
         // The first iteration probes rather than pushes blind, so a missing AppOps grant surfaces immediately
         // instead of after ten seconds of apparent success.
         while (currentCoroutineContext().isActive) {
+            if (SystemClock.elapsedRealtime() < stallUntil) {
+                delay(PUSH_INTERVAL_MS)
+                continue
+            }
             val elapsedMs = SystemClock.elapsedRealtime() - startedAt
             val travelled = request.speedMps * (elapsedMs / 1000.0)
             val target = request.walker.positionAt(
@@ -326,6 +343,8 @@ class MockService : LifecycleService() {
         private const val TAG = "MockService"
         private const val NOTIFICATION_ID = 1
         private const val PUSH_INTERVAL_MS = 1_000L
+        private const val ACTION_DEBUG_STALL = "dev.stuntloc.DEBUG_STALL"
+        private const val DEBUG_STALL_MS = 5_000L
 
         /** Probe on the first push and every tenth after it. */
         private const val PROBE_EVERY = 10L
@@ -355,6 +374,11 @@ class MockService : LifecycleService() {
                 .putExtra(EXTRA_SOURCE, source.name)
                 .putExtra(EXTRA_LOOP, loopRoute)
             context.startForegroundService(intent)
+        }
+
+        /** Debug builds only (checked in onStartCommand): hold the push loop for a few seconds. */
+        fun debugStall(context: Context) {
+            context.startService(Intent(context, MockService::class.java).setAction(ACTION_DEBUG_STALL))
         }
 
         /** stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why). */
