@@ -985,6 +985,7 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
    - 順手修復：Gradle 9 不再自動提供 JUnit Platform launcher，`:core:test` 原本跑不起來；補上後 65/65 通過。
 2. **中樞放射導航與 `TopStrip`**：刪 `TabBar`；首頁選單磚（副板、下沉）；四個子頁加 `TopStrip`。
    驗收：實機造出 5 種狀態並截圖（撤銷權限、關定位、取消模擬位置 app、推送中、失敗）；點 `TopStrip` 與系統返回都回首頁。
+   **狀態（2026-12-03）**：完成。首頁選單磚（副板、外側下沉 6dp、四個自繪圖示）與 `TopStrip` 已上機；設定從疊加層改成子頁，技術細節仍是疊加層。換頁用 120ms 淡出＋200ms 淡入橫移 12dp。HyperOS 擋程式模擬點擊，子頁與五種狀態的截圖由使用者手動驗收。「需注意」橘點沒有觸發規則，未實作。
 3. **地圖樣式、遮罩、刻度環、弧帶、讀數格**：`MapStyleLoader` 重新著色；琥珀 GeoJSON 圖層；首頁完整版面；首頁 → 選點遮罩轉場。
    驗收：log 顯示刪除與重新著色的圖層數；刻度環每秒一格、推送時亮格；人為停掉推送迴圈後出現 ≥ 2 格空缺；螢幕關閉或 `ON_STOP` 時 `dumpsys gfxinfo` 幀數不再增加；360dp 寬下環縮小仍完整。
 4. **`routeFraction`、子頁內容、開場頁、技術細節**：服務算 `routeFraction`；路線進度條與首頁「路線 · NN%」；情境卡；設定深色列；開場頁新版面；字體授權節。
@@ -1279,3 +1280,11 @@ binder 本身是通的（`cmd -l` 列出 558 個服務），所以不是環境�
 
 這也是為什麼要做 app 而不是 script：app 走 `addTestProvider`，
 閘門是使用者在開發者選項授權的 AppOps，不需要 shell UID。
+
+### Google 地圖在真實與模擬位置之間來回跳（2026-12-03，不修）
+
+推送中切到 Google 地圖：先顯示模擬位置 7–10 秒，跳回真實位置，再跳回模擬，重複約三次後停在模擬位置；30–40 秒後再來一輪。`dumpsys location` 顯示 gps／network 兩個 provider 都是本工具的 mock、每秒更新；Google 地圖約每 57 秒重新註冊一次定位請求，與週期吻合。
+
+推測（未證實）：真實位置來自 Google Play 服務融合定位自己的 Wi-Fi／基地台定位（「Google 定位精確度」），它不經過 LocationManager 的 network provider，test provider 蓋不到。驗證方法是關掉「Google 定位精確度」再看；在使用者的裝置上關掉後 Google 地圖不給用，所以沒有驗證。
+
+不修的理由：要讓融合定位只吃模擬位置，得加 Google Play 服務定位程式庫並呼叫 `FusedLocationProviderClient.setMockMode`。那是閉源依賴，與「開源、只走 Android 公開 API」的定位衝突，使用者決定維持現狀。只用 `LocationManager` 讀位置的 App 不受影響。

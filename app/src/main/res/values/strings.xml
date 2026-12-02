@@ -39,6 +39,10 @@
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
     <string name="tab_home">首頁</string>
+    <string name="strip_running_ok">推送中 · 標記正常</string>
+    <string name="strip_running_unverified">推送中 · 尚未驗證</string>
+    <string name="strip_pending">需要授權</string>
+    <string name="strip_failed">失敗 · 點此查看</string>
     <string name="tab_picker">選點</string>
     <string name="tab_route">路線</string>
     <string name="tab_scenario">情境</string>

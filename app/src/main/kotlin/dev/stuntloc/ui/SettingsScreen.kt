@@ -36,7 +36,7 @@ import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
- * Settings overlay: the map style URL, and the standing way back to the technical page and the warning.
+ * Settings page: the map style URL, and the standing way back to the technical page and the warning.
  * The style URL is a setting because the default tile host is donation-funded with no SLA (DESIGN.md §7).
  */
 @Composable
@@ -45,14 +45,11 @@ fun SettingsScreen(
     onSaveMapStyle: (String) -> Unit,
     onTech: () -> Unit,
     onRereadWarning: () -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
 
     Column(modifier.fillMaxSize().background(StuntColors.Background)) {
-        OverlayHeader(code = "CONFIG // LOCAL", title = stringResource(R.string.settings), onClose = onClose)
-
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
             EfPanel(index = "01", code = "MAP // STYLE SOURCE", title = stringResource(R.string.settings_map_title), order = 0) {
                 Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
