@@ -65,6 +65,7 @@ data class StuntActions(
     val requestPermission: () -> Unit,
     val openLocationSettings: () -> Unit,
     val openDevOptions: () -> Unit,
+    val allowBackground: () -> Unit,
     val setTarget: (LatLng) -> Unit,
     val setRadius: (Double) -> Unit,
     val setMapStyleUrl: (String) -> Unit,
@@ -91,7 +92,13 @@ private enum class Tab(val label: Int) {
  * does not rebuild the map.
  */
 @Composable
-fun StuntApp(state: MockState, settings: Settings, actions: StuntActions, modifier: Modifier = Modifier) {
+fun StuntApp(
+    state: MockState,
+    settings: Settings,
+    backgroundRestricted: Boolean,
+    actions: StuntActions,
+    modifier: Modifier = Modifier,
+) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showTech by rememberSaveable { mutableStateOf(false) }
@@ -141,6 +148,8 @@ fun StuntApp(state: MockState, settings: Settings, actions: StuntActions, modifi
                         onRequestPermission = actions.requestPermission,
                         onOpenLocationSettings = actions.openLocationSettings,
                         onOpenDevOptions = actions.openDevOptions,
+                        backgroundRestricted = backgroundRestricted,
+                        onAllowBackground = actions.allowBackground,
                     )
                     Tab.Picker -> PickerScreen(
                         settings = settings,

@@ -3,12 +3,14 @@ package dev.stuntloc
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.stuntloc.mock.MockEngine
 
 class StuntLocApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
         createPushChannel()
+        MockEngine(this).removeLeftovers()
     }
 
     /**

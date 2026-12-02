@@ -102,6 +102,22 @@ class MockEngine(context: Context) {
         started = false
     }
 
+    /**
+     * Removes test providers left by an earlier process of this app.
+     *
+     * onDestroy never runs when the process is killed (reinstall, force stop, low-memory kill), and the system
+     * does not remove the providers then: after a reinstall on 2026-12-03, `dumpsys location` still showed
+     * `gps provider [mock]` owned by dev.stuntloc, holding every app's GPS on the last fake fix. Called from
+     * Application.onCreate, where no push can be running yet in this process, so anything registered is residue.
+     * Without the mock-location grant the calls throw and are ignored — then there was nothing of ours to remove.
+     */
+    fun removeLeftovers() {
+        for (provider in providers) {
+            runCatching { locationManager.setTestProviderEnabled(provider, false) }
+            runCatching { locationManager.removeTestProvider(provider) }
+        }
+    }
+
     private fun buildLocation(
         provider: String,
         position: LatLng,

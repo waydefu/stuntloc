@@ -1,11 +1,14 @@
 package dev.stuntloc
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -89,6 +92,7 @@ class MainActivity : ComponentActivity() {
                             else -> StuntApp(
                                 state = state,
                                 settings = s,
+                                backgroundRestricted = backgroundRestricted,
                                 actions = StuntActions(
                                     startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                     startPoints = { points, source, speedMps, loop ->
@@ -98,6 +102,7 @@ class MainActivity : ComponentActivity() {
                                     requestPermission = ::requestPermissions,
                                     openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                                     openDevOptions = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
+                                    allowBackground = ::requestBackgroundExemption,
                                     setTarget = { save { setTarget(it) } },
                                     setRadius = { save { setRadius(it) } },
                                     setMapStyleUrl = { save { setMapStyleUrl(it) } },
@@ -123,6 +128,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         when (MockStateHolder.state.value) {
             MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> pending?.let(::push)
             // Clearing this one needs a probe, which only the service runs; offer "start" again instead.
@@ -183,6 +189,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(action: String) = startActivity(Intent(action))
+
+    /**
+     * True while the system may stop the push loop once the app is backgrounded (no battery-optimisation exemption).
+     * Re-read in onResume, so coming back from the dialog or from Settings updates the warning.
+     */
+    private var backgroundRestricted by mutableStateOf(false)
+
+    /** The system's one-tap dialog; the app's own settings page if a vendor ROM does not offer it. */
+    private fun requestBackgroundExemption() {
+        val dialog = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        try {
+            startActivity(dialog)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
 }
 
 /** The warning page, with the technical page one tap away. Back from the technical page returns here. */

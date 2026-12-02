@@ -55,6 +55,8 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenDevOptions: () -> Unit,
+    backgroundRestricted: Boolean,
+    onAllowBackground: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val running = state as? MockState.Running
@@ -125,6 +127,14 @@ fun HomeScreen(
         Spacer(Modifier.height(14.dp))
 
         Column(Modifier.reveal(1)) {
+            // Not a gate — pushing works while this app is on screen — but the tool's whole use is another app in
+            // front, so the warning stays up until the exemption is granted.
+            if (backgroundRestricted) {
+                Text(stringResource(R.string.need_background), style = MaterialTheme.typography.bodyMedium, color = StuntColors.Pending)
+                Spacer(Modifier.height(10.dp))
+                EfButton(stringResource(R.string.need_background_action), onAllowBackground)
+                Spacer(Modifier.height(14.dp))
+            }
             when (state) {
                 is MockState.NeedLocationPermission -> Gate(
                     stringResource(R.string.need_permission), stringResource(R.string.need_permission_action), onRequestPermission,

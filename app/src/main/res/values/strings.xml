@@ -56,6 +56,8 @@
     <string name="warn_label_over">超標</string>
     <string name="warn_good_for">適合：測你自己寫的定位程式</string>
     <string name="warn_bad_for">不適合：任何會檢查那張貼紙的 App（它一眼就看到，不用找）</string>
+    <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
+    <string name="need_background_action">允許背景執行</string>
     <string name="warn_accept">好啦我知道了</string>
     <string name="tech_details">技術細節 →</string>
 

@@ -1146,6 +1146,8 @@ core/src/main/kotlin/dev/stuntloc/
 3. **推送一筆後停住，服務和通知卻還在**：迴圈移出主執行緒，加 `PARTIAL_WAKE_LOCK`，迴圈的每一種結束方式都記 log。**根因未完全查明**：trace 顯示一次 `delay(1000)` 實際睡了 20 秒，代表整個行程被 HyperOS 暫停過；兩項修改同時上，無法分辨是哪一個讓它恢復穩定。建議把 app 省電策略設為「無限制」。
 4. **probe 對固定座標失明**：只比座標不比新鮮度，讀回舊資料也判「已驗證」。改為要求讀回的 `elapsedRealtimeNanos` 不早於這次推送。
 5. **停止後留下滑不掉的通知**：迴圈移到 `Dispatchers.Default` 後與 `onDestroy` 平行執行，迴圈在 `onDestroy` 之後 215 ms 又貼了一則（`ONGOING` 但非前景服務）。協程取消只在暫停點生效，`notify()` 不是暫停點。改為「發布狀態＋通知」與「標記停止」共用一把鎖，`onDestroy` 另外主動撤掉通知。
+6. **切到其他 App 後推送停止，其他 App 收不到位置**（2026-12-03，使用者回報「所有 app 都沒偵測到位置」）：`dumpsys power` 顯示 `'stuntloc:push' DISABLED`，最後一筆模擬位置停在 App 退到背景那一刻（00:49:58），服務仍是前景服務、行程沒被凍結（`isFrozen=false`）。HyperOS 對沒有電池最佳化豁免的 App 停用 wake lock，迴圈的 `delay()` 不再醒來。修正：申請 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，首頁在 `isIgnoringBatteryOptimizations == false` 時常駐警告與「允許背景執行」按鈕（系統對話框）。**待驗證**：系統對話框的豁免是否足以讓 HyperOS 不停用 wake lock，或還需要手動把「省電策略」設成「無限制」。
+7. **行程被殺後模擬 provider 殘留**：重裝 App 殺掉舊行程，`onDestroy` 沒跑，`dumpsys location` 仍顯示 `gps provider [mock]`／`network provider [mock]` 屬於 dev.stuntloc，所有 App 的 GPS 卡在最後一個假座標。系統不會自動移除。修正：`Application.onCreate` 呼叫 `MockEngine.removeLeftovers()`。已驗證：安裝後殘留 2 個，開 App 後恢復成真實 provider。限制：要等使用者下次打開 App 才會清掉。
 
 ### 未驗證
 
@@ -1231,6 +1233,7 @@ GpxParserTest
 - probe 在「沒選為 mock app」時正確回報
 - probe 在「選了別的 app」時正確回報
 - FGS 在螢幕關閉 30 分鐘後仍在推送（HyperOS 電池優化驗證）
+- 推送中切到 Google 地圖等其他 App，`dumpsys location` 的 last mock location 持續每秒更新
 - 停止推送後 remove-test-provider 確實清掉（導航不會卡在假座標）
 - 其他 app 讀到的位置 isMock() == true
 ```
