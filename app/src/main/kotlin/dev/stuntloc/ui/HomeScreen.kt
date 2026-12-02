@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -429,7 +430,7 @@ private fun ReadoutTile(head: String, value: String, modifier: Modifier) {
     val ink = LocalPanelInk.current
     Column(modifier.background(ink.fill, PanelShape).border(1.dp, ink.line, PanelShape).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text("■ $head", style = UnitStyle.copy(fontSize = 10.sp), color = ink.text2)
-        Text(value, style = ReadoutStyle, color = ink.text, maxLines = 1)
+        Text(value, style = ReadoutStyle, color = ink.text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 
