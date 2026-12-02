@@ -74,11 +74,14 @@ object GpxParser {
     private fun parseDocument(input: InputStream): List<GpxTrack> {
         val factory = DocumentBuilderFactory.newInstance().apply {
             // Second line of defence behind containsDoctype(). Xerces (JVM) knows these;
-            // Android's factory throws on any of them, so each is best-effort.
+            // Android's factory throws on any of them, so each is best-effort. Android's
+            // parser (KXml) never fetches external entities, and containsDoctype() keeps
+            // internal entity expansion (billion laughs) out.
             runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-            isXIncludeAware = false
+            // Off by default; Android's factory throws UnsupportedOperationException on the setter.
+            runCatching { isXIncludeAware = false }
             isExpandEntityReferences = false
             // Wildcard namespace lookups below need this; it also makes files
             // that use a prefix (gpx:trkpt) parse the same as those that don't.
