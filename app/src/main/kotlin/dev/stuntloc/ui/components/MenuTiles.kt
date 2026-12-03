@@ -20,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -83,7 +85,25 @@ private fun Tile(tile: MenuTile, modifier: Modifier) {
                 drawRoundRect(TileSlab, topLeft = Offset(off, off), size = size, cornerRadius = CornerRadius(PanelRadius.toPx()))
             }
             .clip(PanelShape)
-            .drawBehind { drawRect(TileFace) }
+            .drawWithCache {
+                val metal = Brush.linearGradient(
+                    0f to Color(0xFFF0F1EF),
+                    0.24f to Color(0xFFB6B8BA),
+                    0.54f to TileFace,
+                    0.76f to Color(0xFFD9DBDB),
+                    1f to Color(0xFFA1A4A6),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                val edge = 1.dp.toPx()
+                val seam = 3.dp.toPx()
+                onDrawBehind {
+                    drawRect(metal)
+                    drawLine(Color(0xFFFAFAFA), Offset(edge, edge), Offset(size.width - edge, edge), edge)
+                    drawLine(Color(0xFF73777A), Offset(edge, size.height - seam), Offset(size.width - edge, size.height - seam), edge)
+                    drawRoundRect(Color(0xFF929598), cornerRadius = CornerRadius(PanelRadius.toPx()), style = Stroke(edge))
+                }
+            }
             .clickable(role = Role.Button, onClick = tile.onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
