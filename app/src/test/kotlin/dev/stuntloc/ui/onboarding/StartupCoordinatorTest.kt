@@ -9,6 +9,12 @@ import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
 import java.io.IOException
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -109,7 +115,7 @@ class StartupCoordinatorTest {
         controller.dismiss()
 
         // Persistence fails; in-memory bag must still be preserved and UI remains unblocked.
-        controller.onPersistResult(Result.failure(IOException("disk full")))
+        controller.onPersistResult(initial.serializedBag, Result.failure(IOException("disk full")))
         assertTrue(controller.lastPersistFailed)
 
         // Manual open uses in-memory bag (not stale persistedBagRaw) and draws a different 7-line combo.
@@ -119,7 +125,7 @@ class StartupCoordinatorTest {
         assertNotEquals(initial.draw.lines.map { it.id }, secondDraw.lines.map { it.id })
         assertEquals(secondDraw.nextState, SevenPoolBagCodec.decode(manualSerialized))
 
-        controller.onPersistResult(Result.success(Unit))
+        controller.onPersistResult(manualSerialized, Result.success(Unit))
         assertFalse(controller.lastPersistFailed)
     }
 
@@ -128,7 +134,7 @@ class StartupCoordinatorTest {
         val controller = AboutSessionController(SevenPoolDrawer(random = Random(88)))
         controller.bindOwner(1L)
         val draw1 = controller.onConsoleReady(MockState.Idle, persistedBagRaw = null)!!
-        controller.onPersistResult(Result.failure(IOException("disk full")))
+        controller.onPersistResult(draw1.serializedBag, Result.failure(IOException("disk full")))
         assertTrue(controller.lastPersistFailed)
 
         // Newer Activity binds before older Activity's onDestroy runs.
@@ -150,5 +156,51 @@ class StartupCoordinatorTest {
         controller.bindOwner(3L)
         val draw2 = controller.onConsoleReady(MockState.Idle, persistedBagRaw = null)!!
         assertNotEquals(draw1.draw.lines.map { it.id }, draw2.draw.lines.map { it.id })
+    }
+
+    @Test
+    fun `stale persist results cannot replace the current draw status or revive a closed session`() {
+        val controller = AboutSessionController(SevenPoolDrawer(random = Random(42)))
+        val first = controller.onConsoleReady(MockState.Idle, null)!!
+        val second = controller.openManual(null)
+        controller.onPersistResult(second, Result.failure(IOException("write failed")))
+        assertTrue(controller.lastPersistFailed)
+        controller.onPersistResult(first.serializedBag, Result.success(Unit))
+        assertTrue(controller.lastPersistFailed)
+        controller.resetSession()
+        controller.onPersistResult(second, Result.failure(IOException("late failure")))
+        assertFalse(controller.lastPersistFailed)
+    }
+
+    @Test
+    fun `bag writer serializes writes and coalesces pending snapshots to the newest`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + Job(coroutineContext[Job]))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val writes = mutableListOf<String>()
+        val writer = AboutBagWriter(scope) { bag, result ->
+            assertTrue(result.isSuccess)
+            if (bag == "third") finished.complete(Unit)
+        }
+        val write: suspend (String) -> Result<Unit> = { bag ->
+            writes.add(bag)
+            if (bag == "first") {
+                entered.complete(Unit)
+                release.await()
+            }
+            Result.success(Unit)
+        }
+        try {
+            writer.submit("first", write)
+            withTimeout(2_000) { entered.await() }
+            writer.submit("second", write)
+            writer.submit("third", write)
+            release.complete(Unit)
+            withTimeout(2_000) { finished.await() }
+            assertEquals(listOf("first", "third"), writes)
+        } finally {
+            scope.cancel()
+        }
     }
 }
