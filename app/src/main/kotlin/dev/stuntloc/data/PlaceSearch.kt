@@ -125,6 +125,9 @@ internal suspend fun <T> runBlockingCancellable(
             }
         }
         val task = Runnable {
+            var completed = false
+            var resultValue: T? = null
+            var failure: Throwable? = null
             try {
                 val shouldSkip = synchronized(threadLock) {
                     if (cancelled || !cont.isActive) {
@@ -136,18 +139,28 @@ internal suspend fun <T> runBlockingCancellable(
                 }
                 if (shouldSkip) return@Runnable
                 try {
-                    val result = block()
-                    if (cont.isActive) cont.resume(result)
+                    resultValue = block()
+                    completed = true
+                } catch (t: Throwable) {
+                    failure = t
+                    completed = true
                 } finally {
                     synchronized(threadLock) {
                         workerThread = null
                         Thread.interrupted()
                     }
                 }
-            } catch (t: Throwable) {
-                if (cont.isActive) cont.resumeWithException(t)
             } finally {
                 releasePermitOnce()
+            }
+            if (completed && cont.isActive) {
+                val err = failure
+                if (err != null) {
+                    cont.resumeWithException(err)
+                } else {
+                    @Suppress("UNCHECKED_CAST")
+                    cont.resume(resultValue as T)
+                }
             }
         }
         try {
