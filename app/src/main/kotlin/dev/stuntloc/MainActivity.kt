@@ -21,21 +21,33 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
+import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
@@ -44,11 +56,18 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.MockStateHolder
 import dev.stuntloc.ui.StuntActions
 import dev.stuntloc.ui.StuntApp
+import dev.stuntloc.ui.components.SegmentedLoader
+import dev.stuntloc.ui.onboarding.AboutSessionStore
+import dev.stuntloc.ui.onboarding.FullNoticeScreen
+import dev.stuntloc.ui.onboarding.LicenseScreen
+import dev.stuntloc.ui.onboarding.StartupPhase
 import dev.stuntloc.ui.onboarding.TechDetailScreen
-import dev.stuntloc.ui.onboarding.WelcomeScreen
+import dev.stuntloc.ui.onboarding.UsageNoticeScreen
+import dev.stuntloc.ui.onboarding.resolveStartupPhase
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntLocTheme
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 
 /** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
@@ -70,6 +89,7 @@ class MainActivity : ComponentActivity() {
     private var pending: PushRequest? = null
     private var awaitingDevOptions = false
     private var settingsWriteError by mutableStateOf(false)
+    private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
      * The service refuses to start without ACCESS_FINE_LOCATION, so this is requested from here rather than
@@ -94,6 +114,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AboutSessionStore.controller.bindOwner(ownerToken)
         refreshCapabilities()
         if (savedInstanceState != null) {
             awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
@@ -138,51 +159,67 @@ class MainActivity : ComponentActivity() {
                             .consumeWindowInsets(padding)
                             .background(StuntColors.Background),
                     ) {
-                        when {
-                            // First frame, before DataStore answers: blank rather than flashing the warning at a
-                            // user who already read it.
-                            s == null -> Unit
-                            !s.warningRead -> Warning(
-                                state = state,
-                                onAccept = { save { setWarningRead(true) } },
-                                onStop = ::cancelPendingAndStop,
-                                writeError = settingsWriteError,
-                            )
-                            else -> StuntApp(
-                                state = state,
-                                settings = s,
-                                settingsWriteError = settingsWriteError,
-                                backgroundRestricted = backgroundRestricted,
-                                notificationMissing = notificationMissing,
-                                actions = StuntActions(
-                                    startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
-                                    startPoints = { points, source, speedMps, loop ->
-                                        push(PushRequest(points, source, speedMps, loop))
-                                    },
-                                    stop = ::cancelPendingAndStop,
-                                    requestPermission = ::requestPermissions,
-                                    openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                                    openDevOptions = {
-                                        if (open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) {
-                                            awaitingDevOptions = true
-                                        }
-                                    },
-                                    allowBackground = ::requestBackgroundExemption,
-                                    allowNotifications = ::allowNotifications,
-                                    setTarget = { save { setTarget(it) } },
-                                    setRadius = { save { setRadius(it) } },
-                                    setMapStyleUrl = { save { setMapStyleUrl(it) } },
-                                    setPanelMode = { save { setPanelMode(it) } },
-                                    setSpeedKmh = { save { setSpeedKmh(it) } },
-                                    setLoopRoute = { save { setLoopRoute(it) } },
-                                    rereadWarning = { save { setWarningRead(false) } },
-                                ),
-                            )
+                        when (val phase = resolveStartupPhase(s)) {
+                            StartupPhase.Loading -> StartupLoadingView(Modifier.fillMaxSize())
+                            is StartupPhase.NoticeRequired -> if (s != null) {
+                                NoticeGateHost(
+                                    phase = phase,
+                                    state = state,
+                                    readIoError = s.loadIssue == SettingsIssue.ReadIoError,
+                                    onRetryRead = { settingsStore.retryRead() },
+                                    onAccept = { save { acceptNotice() } },
+                                    onStop = ::cancelPendingAndStop,
+                                    writeError = settingsWriteError,
+                                )
+                            }
+                            StartupPhase.ConsoleReady -> if (s != null) {
+                                StuntApp(
+                                    state = state,
+                                    settings = s,
+                                    settingsWriteError = settingsWriteError,
+                                    backgroundRestricted = backgroundRestricted,
+                                    notificationMissing = notificationMissing,
+                                    actions = StuntActions(
+                                        startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
+                                        startPoints = { points, source, speedMps, loop ->
+                                            push(PushRequest(points, source, speedMps, loop))
+                                        },
+                                        stop = ::cancelPendingAndStop,
+                                        requestPermission = ::requestPermissions,
+                                        openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                                        openDevOptions = {
+                                            if (open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) {
+                                                awaitingDevOptions = true
+                                            }
+                                        },
+                                        allowBackground = ::requestBackgroundExemption,
+                                        allowNotifications = ::allowNotifications,
+                                        setTarget = { save { setTarget(it) } },
+                                        setRadius = { save { setRadius(it) } },
+                                        setMapStyleUrl = { url, onResult -> save(onResult) { setMapStyleUrl(url) } },
+                                        setPanelMode = { save { setPanelMode(it) } },
+                                        setSpeedKmh = { save { setSpeedKmh(it) } },
+                                        setLoopRoute = { save { setLoopRoute(it) } },
+                                        saveAboutCopyBag = { serialized, onResult ->
+                                            lifecycleScope.launch {
+                                                onResult(settingsStore.saveAboutCopyBag(serialized))
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && !isChangingConfigurations) {
+            AboutSessionStore.controller.resetSessionIfOwner(ownerToken)
+        }
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -331,11 +368,20 @@ class MainActivity : ComponentActivity() {
         permissions.launch(wanted.toTypedArray())
     }
 
-    private fun save(block: suspend SettingsStore.() -> Result<Unit>) {
+    private fun save(
+        onResult: (Boolean) -> Unit = {},
+        block: suspend SettingsStore.() -> Result<Unit>,
+    ) {
         lifecycleScope.launch {
             settingsStore.block()
-                .onSuccess { settingsWriteError = false }
-                .onFailure { settingsWriteError = true }
+                .onSuccess {
+                    settingsWriteError = false
+                    onResult(true)
+                }
+                .onFailure {
+                    settingsWriteError = true
+                    onResult(false)
+                }
         }
     }
 
@@ -400,6 +446,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
         private const val STATE_PENDING_LAT = "pending_lat"
@@ -412,22 +459,75 @@ private fun MockState.isGateState(): Boolean =
         this == MockState.NeedLocationEnabled ||
         this == MockState.NeedDevOptionsSelection
 
-/** The warning page, with the technical page one tap away. Back from the technical page returns here. */
+private enum class NoticeGateOverlay {
+    FullNotice,
+    TechDetail,
+    License,
+}
+
 @Composable
-private fun Warning(
+private fun StartupLoadingView(modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(horizontal = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        SegmentedLoader("INIT // STUNTLOC", Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        Text(
+            CopyCatalog.quip(QuipContext.INITIALIZING).text,
+            style = MaterialTheme.typography.bodySmall,
+            color = StuntColors.TextSecondary,
+        )
+    }
+}
+
+/** Formal notice gate with nested full-notice, technical, and license overlays. */
+@Composable
+private fun NoticeGateHost(
+    phase: StartupPhase.NoticeRequired,
     state: MockState,
+    readIoError: Boolean,
+    onRetryRead: () -> Unit,
     onAccept: () -> Unit,
     onStop: () -> Unit,
-    writeError: Boolean = false,
+    writeError: Boolean,
 ) {
-    var showTech by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = showTech) { showTech = false }
-    if (showTech) TechDetailScreen(onClose = { showTech = false }, state = state, onStop = onStop)
-    else WelcomeScreen(
-        onAccept = onAccept,
-        onTech = { showTech = true },
-        writeError = writeError,
-        state = state,
-        onStop = onStop,
-    )
+    var stack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val top = stack.lastOrNull()?.let { name -> NoticeGateOverlay.entries.firstOrNull { it.name == name } }
+    val push: (NoticeGateOverlay) -> Unit = { overlay -> stack = stack + overlay.name }
+    val pop: () -> Unit = { if (stack.isNotEmpty()) stack = stack.dropLast(1) }
+
+    BackHandler(enabled = top != null) { pop() }
+
+    when (top) {
+        null -> UsageNoticeScreen(
+            onAccept = onAccept,
+            onOpenFullNotice = { push(NoticeGateOverlay.FullNotice) },
+            onOpenTech = { push(NoticeGateOverlay.TechDetail) },
+            isVersionUpgrade = phase.isVersionUpgrade,
+            isLegacyMigration = phase.isLegacyMigration,
+            readIoError = readIoError,
+            onRetryRead = onRetryRead,
+            writeError = writeError,
+            state = state,
+            onStop = onStop,
+        )
+        NoticeGateOverlay.FullNotice -> FullNoticeScreen(
+            onClose = pop,
+            state = state,
+            onStop = onStop,
+        )
+        NoticeGateOverlay.TechDetail -> TechDetailScreen(
+            onClose = pop,
+            state = state,
+            onStop = onStop,
+            onOpenLicense = { push(NoticeGateOverlay.License) },
+        )
+        NoticeGateOverlay.License -> LicenseScreen(
+            onClose = pop,
+            state = state,
+            onStop = onStop,
+        )
+    }
 }

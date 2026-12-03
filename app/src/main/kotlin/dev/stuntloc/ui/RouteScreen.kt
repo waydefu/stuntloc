@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stuntloc.R
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockService
@@ -131,6 +133,12 @@ fun RouteScreen(
                     stringResource(R.string.route_parse_failed_file, failedFile, reason),
                     style = UnitStyle,
                     color = StuntColors.Failed,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    CopyCatalog.quip(QuipContext.GPX_PARSE_FAILED).text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ink.text2,
                 )
                 if (tracks.isNotEmpty()) {
                     Text(

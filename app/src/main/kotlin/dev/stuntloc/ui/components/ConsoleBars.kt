@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -25,14 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
 import dev.stuntloc.mock.evaluatePushFreshness
@@ -51,8 +59,24 @@ fun shouldSuppressAutoAbout(state: MockState): Boolean =
     state !is MockState.Idle
 
 /**
- * Always-visible stop banner for overlays ([WelcomeScreen], [TechDetailScreen]) whenever a push run is active,
- * starting, or stopping (STL-33). Zero animation delay so stopping is always immediate.
+ * Blocks unconsumed taps/drags from leaking through a full-screen overlay to obscured siblings in a [Box],
+ * while keeping child clickables and scrollables working normally, and isolates TalkBack traversal.
+ */
+fun Modifier.blockOverlayTouch(): Modifier = this
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                event.changes.forEach { if (!it.isConsumed) it.consume() }
+            }
+        }
+    }
+    .semantics { isTraversalGroup = true }
+
+/**
+ * Always-visible stop banner for overlays ([UsageNoticeScreen], [AboutOverlay], [FullNoticeScreen],
+ * [TechDetailScreen], [LicenseScreen]) whenever a push run is active, starting, or stopping (STL-33).
+ * Zero animation delay so stopping is always immediate.
  */
 @Composable
 fun ActiveRunStopBanner(
@@ -171,13 +195,13 @@ fun SubpageBottomBar(
     val homeLabel = stringResource(R.string.console_back_home)
     val stopLabel = stringResource(if (stopping) R.string.console_stopping else R.string.console_stop_short)
 
-    Box(
+    Column(
         modifier
             .fillMaxWidth()
             .background(StuntColors.Background)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             Modifier
@@ -229,6 +253,16 @@ fun SubpageBottomBar(
                     )
                 }
             }
+        }
+        if (state is MockState.Idle) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                CopyCatalog.quip(QuipContext.RETURN_HOME).text,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = StuntColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

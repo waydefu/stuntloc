@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsDefaults
@@ -51,17 +54,25 @@ import dev.stuntloc.ui.theme.UnitStyle
  * setting because the default tile host is donation-funded with no SLA (DESIGN.md §7). The panel look is here too:
  * light document panels or all-dark, following the system by default.
  */
+private enum class StyleFeedback {
+    Saved,
+    Reset,
+}
+
 @Composable
 fun SettingsScreen(
     settings: Settings,
-    onSaveMapStyle: (String) -> Unit,
+    onSaveMapStyle: (String, (Boolean) -> Unit) -> Unit,
     onPanelMode: (PanelMode) -> Unit,
-    onTech: () -> Unit,
+    onAbout: () -> Unit,
     onRereadWarning: () -> Unit,
+    onTech: () -> Unit,
+    onLicense: () -> Unit,
     modifier: Modifier = Modifier,
     settingsWriteError: Boolean = false,
 ) {
     var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
+    var styleFeedback by rememberSaveable { mutableStateOf<StyleFeedback?>(null) }
     val urlValidation = MapStyleLoader.validateUrl(styleUrl)
     val urlErrorText = when (urlValidation) {
         is MapStyleLoader.UrlValidation.Valid -> null
@@ -101,7 +112,10 @@ fun SettingsScreen(
         DarkRow {
             OutlinedTextField(
                 value = styleUrl,
-                onValueChange = { styleUrl = it },
+                onValueChange = {
+                    styleUrl = it
+                    styleFeedback = null
+                },
                 singleLine = true,
                 isError = urlErrorText != null,
                 label = { Text(stringResource(R.string.settings_map_style), style = UnitStyle) },
@@ -124,7 +138,9 @@ fun SettingsScreen(
                     enabled = urlValidation is MapStyleLoader.UrlValidation.Valid,
                     onClick = {
                         if (urlValidation is MapStyleLoader.UrlValidation.Valid) {
-                            onSaveMapStyle(urlValidation.url)
+                            onSaveMapStyle(urlValidation.url) { ok ->
+                                styleFeedback = if (ok) StyleFeedback.Saved else null
+                            }
                         }
                     },
                 )
@@ -133,9 +149,28 @@ fun SettingsScreen(
             Box(Modifier.weight(1f)) {
                 EfButton(stringResource(R.string.settings_reset), onClick = {
                     styleUrl = SettingsDefaults.MAP_STYLE_URL
-                    onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL)
+                    onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL) { ok ->
+                        styleFeedback = if (ok) StyleFeedback.Reset else null
+                    }
                 })
             }
+        }
+        if (!settingsWriteError && styleFeedback != null) {
+            Spacer(Modifier.height(8.dp))
+            val (statusRes, quipContext) = when (styleFeedback!!) {
+                StyleFeedback.Saved -> R.string.settings_saved_status to QuipContext.SETTINGS_SAVED
+                StyleFeedback.Reset -> R.string.settings_reset_status to QuipContext.SETTINGS_RESET
+            }
+            Text(
+                stringResource(statusRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = StuntColors.Running,
+            )
+            Text(
+                CopyCatalog.quip(quipContext).text,
+                style = MaterialTheme.typography.bodySmall,
+                color = StuntColors.TextSecondary,
+            )
         }
 
         SectionHeading(stringResource(R.string.settings_look_title))
@@ -151,9 +186,13 @@ fun SettingsScreen(
         }
 
         SectionHeading(stringResource(R.string.settings_info_title))
+        LinkRow(stringResource(R.string.settings_about), onAbout)
+        Spacer(Modifier.height(2.dp))
         LinkRow(stringResource(R.string.settings_reread_warning), onRereadWarning)
         Spacer(Modifier.height(2.dp))
         LinkRow(stringResource(R.string.settings_tech), onTech)
+        Spacer(Modifier.height(2.dp))
+        LinkRow(stringResource(R.string.settings_license), onLicense)
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -187,11 +226,11 @@ internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
             ScrambleText(code, style = UnitStyle, color = StuntColors.Brand)
             Text(title, style = DisplayStyle, color = StuntColors.TextPrimary)
         }
-        Box(Modifier.width(120.dp)) {
+        Box(Modifier.widthIn(min = 104.dp, max = 148.dp)) {
             EfButton(stringResource(R.string.close), onClose)
         }
     }

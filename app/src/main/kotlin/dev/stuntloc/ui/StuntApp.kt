@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stuntloc.R
@@ -45,7 +47,13 @@ import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.components.TopStrip
+import dev.stuntloc.ui.onboarding.AboutOverlay
+import dev.stuntloc.ui.onboarding.AboutSessionController
+import dev.stuntloc.ui.onboarding.AboutSessionStore
+import dev.stuntloc.ui.onboarding.FullNoticeScreen
+import dev.stuntloc.ui.onboarding.LicenseScreen
 import dev.stuntloc.ui.onboarding.TechDetailScreen
+import dev.stuntloc.ui.onboarding.UsageNoticeScreen
 import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.rememberReducedMotion
@@ -65,12 +73,19 @@ data class StuntActions(
     val allowNotifications: () -> Unit,
     val setTarget: (LatLng) -> Unit,
     val setRadius: (Double) -> Unit,
-    val setMapStyleUrl: (String) -> Unit,
+    val setMapStyleUrl: (String, (Boolean) -> Unit) -> Unit,
     val setPanelMode: (PanelMode) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
-    val rereadWarning: () -> Unit,
+    val saveAboutCopyBag: (serialized: String, onResult: (Result<Unit>) -> Unit) -> Unit,
 )
+
+private enum class ConsoleSubOverlay {
+    NoticeReadOnly,
+    FullNotice,
+    TechDetail,
+    License,
+}
 
 /** Home is the hub; every other page is one step away from it and goes back to it (DESIGN.md §6.11). */
 private enum class Dest(val label: Int) {
@@ -108,11 +123,28 @@ fun StuntApp(
     actions: StuntActions,
     modifier: Modifier = Modifier,
     settingsWriteError: Boolean = false,
+    aboutController: AboutSessionController = AboutSessionStore.controller,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
     var lastDest by remember { mutableStateOf(Dest.Home) }
     val go = { to: Dest -> lastDest = dest; dest = to }
-    var showTech by rememberSaveable { mutableStateOf(false) }
+    var overlayStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val topSubOverlay = overlayStack.lastOrNull()?.let { name ->
+        ConsoleSubOverlay.entries.firstOrNull { it.name == name }
+    }
+    val pushOverlay = { overlay: ConsoleSubOverlay -> overlayStack = overlayStack + overlay.name }
+    val popOverlay = { if (overlayStack.isNotEmpty()) overlayStack = overlayStack.dropLast(1) }
+
+    val aboutSnapshot by aboutController.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        val action = aboutController.onConsoleReady(state, settings.aboutCopyBagRaw)
+        if (action != null) {
+            actions.saveAboutCopyBag(action.serializedBag) { result ->
+                aboutController.onPersistResult(result)
+            }
+        }
+    }
+
     var pickerVisited by rememberSaveable { mutableStateOf(false) }
     var lastImportedRouteFile by rememberSaveable { mutableStateOf<String?>(null) }
     val routeDraft by RouteDraftStore.state.collectAsStateWithLifecycle()
@@ -161,10 +193,15 @@ fun StuntApp(
         }
     }
 
-    BackHandler(enabled = showTech || dest != Dest.Home) {
-        if (showTech) showTech = false else go(Dest.Home)
+    BackHandler(enabled = topSubOverlay != null || aboutSnapshot.isVisible || dest != Dest.Home) {
+        when {
+            topSubOverlay != null -> popOverlay()
+            aboutSnapshot.isVisible -> aboutController.dismiss()
+            else -> go(Dest.Home)
+        }
     }
     val home = { go(Dest.Home) }
+    val anyOverlayOpen = topSubOverlay != null || aboutSnapshot.isVisible
     val slidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
     val risePx = with(LocalDensity.current) { 8.dp.roundToPx() }
 
@@ -191,7 +228,9 @@ fun StuntApp(
                     }
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (anyOverlayOpen) Modifier.semantics { hideFromAccessibility() } else Modifier),
             label = "page",
         ) { d ->
             if (d == Dest.Home) {
@@ -264,11 +303,15 @@ fun StuntApp(
                             settings = settings,
                             onSaveMapStyle = actions.setMapStyleUrl,
                             onPanelMode = actions.setPanelMode,
-                            onTech = { showTech = true },
-                            onRereadWarning = {
-                                go(Dest.Home)
-                                actions.rereadWarning()
+                            onAbout = {
+                                val serialized = aboutController.openManual(settings.aboutCopyBagRaw)
+                                actions.saveAboutCopyBag(serialized) { result ->
+                                    aboutController.onPersistResult(result)
+                                }
                             },
+                            onRereadWarning = { pushOverlay(ConsoleSubOverlay.NoticeReadOnly) },
+                            onTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
+                            onLicense = { pushOverlay(ConsoleSubOverlay.License) },
                             settingsWriteError = settingsWriteError,
                         )
                     }
@@ -277,6 +320,47 @@ fun StuntApp(
             }
         }
 
-        if (showTech) TechDetailScreen(onClose = { showTech = false }, state = state, onStop = actions.stop)
+        if (aboutSnapshot.isVisible) {
+            AboutOverlay(
+                draw = aboutSnapshot.activeDraw,
+                persistFailed = aboutSnapshot.lastPersistFailed,
+                onDismiss = { aboutController.dismiss() },
+                onOpenFullNotice = { pushOverlay(ConsoleSubOverlay.FullNotice) },
+                onOpenTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
+                onOpenLicense = { pushOverlay(ConsoleSubOverlay.License) },
+                modifier = if (topSubOverlay != null) Modifier.semantics { hideFromAccessibility() } else Modifier,
+                state = state,
+                onStop = actions.stop,
+            )
+        }
+
+        when (topSubOverlay) {
+            ConsoleSubOverlay.NoticeReadOnly -> UsageNoticeScreen(
+                onAccept = popOverlay,
+                onOpenFullNotice = { pushOverlay(ConsoleSubOverlay.FullNotice) },
+                onOpenTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
+                readOnlyMode = true,
+                state = state,
+                onStop = actions.stop,
+                onCloseReadOnly = popOverlay,
+            )
+            ConsoleSubOverlay.FullNotice -> FullNoticeScreen(
+                onClose = popOverlay,
+                state = state,
+                onStop = actions.stop,
+            )
+            ConsoleSubOverlay.TechDetail -> TechDetailScreen(
+                onClose = popOverlay,
+                state = state,
+                onStop = actions.stop,
+                onOpenLicense = { pushOverlay(ConsoleSubOverlay.License) },
+            )
+            ConsoleSubOverlay.License -> LicenseScreen(
+                onClose = popOverlay,
+                state = state,
+                onStop = actions.stop,
+            )
+            null -> Unit
+        }
     }
 }

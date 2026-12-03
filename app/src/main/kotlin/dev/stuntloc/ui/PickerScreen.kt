@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.SearchOutcome
@@ -91,6 +93,7 @@ fun PickerScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
+    var searchQuip by remember { mutableStateOf<QuipContext?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
     var cancelledByUser by remember { mutableStateOf(false) }
     val searching = searchJob != null
@@ -124,6 +127,7 @@ fun PickerScreen(
         active.cancel()
         searchJob = null
         status = cancelledMsg
+        searchQuip = null
     }
 
     fun search() {
@@ -133,6 +137,7 @@ fun PickerScreen(
         searchJob?.cancel()
         cancelledByUser = false
         status = searchingMsg
+        searchQuip = QuipContext.SEARCHING
         lateinit var job: Job
         job = scope.launch {
             try {
@@ -140,22 +145,29 @@ fun PickerScreen(
                     is SearchOutcome.Found -> {
                         results = outcome.places
                         status = null
+                        searchQuip = null
                     }
                     SearchOutcome.Empty -> {
                         results = emptyList()
                         status = noResults.replace("%s", q)
+                        searchQuip = QuipContext.SEARCH_NO_RESULTS
                     }
                     SearchOutcome.TimedOut -> {
                         results = emptyList()
                         status = timeoutMsg
+                        searchQuip = QuipContext.NETWORK_TIMEOUT
                     }
                     is SearchOutcome.Error -> {
                         results = emptyList()
                         status = failed.replace("%s", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
+                        searchQuip = QuipContext.UNKNOWN_ERROR
                     }
                 }
             } catch (e: CancellationException) {
-                if (cancelledByUser) status = cancelledMsg
+                if (cancelledByUser) {
+                    status = cancelledMsg
+                    searchQuip = null
+                }
                 throw e
             } finally {
                 if (searchJob === job) {
@@ -214,6 +226,10 @@ fun PickerScreen(
                 status?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, style = UnitStyle, color = ink.text)
+                    searchQuip?.let { quip ->
+                        Spacer(Modifier.height(2.dp))
+                        Text(CopyCatalog.quip(quip).text, style = MaterialTheme.typography.bodySmall, color = ink.text2)
+                    }
                 }
                 results.forEachIndexed { i, place ->
                     Spacer(Modifier.height(6.dp))
@@ -248,7 +264,15 @@ fun PickerScreen(
                             })
                         }
                     }
-                    if (coordsError) Text(stringResource(R.string.picker_bad_input), style = UnitStyle, color = StuntColors.Failed)
+                    if (coordsError) {
+                        Text(stringResource(R.string.picker_bad_input), style = UnitStyle, color = StuntColors.Failed)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            CopyCatalog.quip(QuipContext.COORDINATE_ERROR).text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink.text2,
+                        )
+                    }
                 }
             }
 
@@ -276,6 +300,12 @@ fun PickerScreen(
                             color = StuntColors.Failed,
                             maxLines = 3,
                         )
+                        Text(
+                            CopyCatalog.quip(QuipContext.MAP_LOAD_FAILED).text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StuntColors.TextSecondary,
+                            maxLines = 2,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.weight(1f)) {
                                 EfButton(
@@ -293,7 +323,19 @@ fun PickerScreen(
                         }
                     }
                 } else {
-                    SegmentedLoader("LOADING MAP // ZH-TW", Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                    Column(
+                        Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            CopyCatalog.quip(QuipContext.MAP_LOADING).text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StuntColors.TextSecondary,
+                            maxLines = 2,
+                        )
+                    }
                 }
                 Text(
                     "02  MAP // FINE TUNE",
