@@ -48,6 +48,8 @@ import androidx.lifecycle.lifecycleScope
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
+import dev.stuntloc.data.SettingsField
+import dev.stuntloc.data.SettingsWriteStatus
 import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
@@ -88,7 +90,7 @@ class MainActivity : ComponentActivity() {
      */
     private var pending: PushRequest? = null
     private var awaitingDevOptions = false
-    private var settingsWriteError by mutableStateOf(false)
+    private var settingsWriteStatus by mutableStateOf(SettingsWriteStatus())
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
@@ -167,16 +169,16 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     readIoError = s.loadIssue == SettingsIssue.ReadIoError,
                                     onRetryRead = { settingsStore.retryRead() },
-                                    onAccept = { save { acceptNotice() } },
+                                    onAccept = { save(SettingsField.Notice) { acceptNotice() } },
                                     onStop = ::cancelPendingAndStop,
-                                    writeError = settingsWriteError,
+                                    writeError = SettingsField.Notice in settingsWriteStatus.failures,
                                 )
                             }
                             StartupPhase.ConsoleReady -> if (s != null) {
                                 StuntApp(
                                     state = state,
                                     settings = s,
-                                    settingsWriteError = settingsWriteError,
+                                    settingsWriteErrors = settingsWriteStatus.failures,
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
                                     actions = StuntActions(
@@ -194,12 +196,12 @@ class MainActivity : ComponentActivity() {
                                         },
                                         allowBackground = ::requestBackgroundExemption,
                                         allowNotifications = ::allowNotifications,
-                                        setTarget = { save { setTarget(it) } },
-                                        setRadius = { save { setRadius(it) } },
-                                        setMapStyleUrl = { url, onResult -> save(onResult) { setMapStyleUrl(url) } },
-                                        setPanelMode = { save { setPanelMode(it) } },
-                                        setSpeedKmh = { save { setSpeedKmh(it) } },
-                                        setLoopRoute = { save { setLoopRoute(it) } },
+                                        setTarget = { save(SettingsField.Target) { setTarget(it) } },
+                                        setRadius = { save(SettingsField.Radius) { setRadius(it) } },
+                                        setMapStyleUrl = { url, onResult -> save(SettingsField.MapStyle, onResult) { setMapStyleUrl(url) } },
+                                        setPanelMode = { save(SettingsField.PanelMode) { setPanelMode(it) } },
+                                        setSpeedKmh = { save(SettingsField.Speed) { setSpeedKmh(it) } },
+                                        setLoopRoute = { save(SettingsField.Loop) { setLoopRoute(it) } },
                                         saveAboutCopyBag = { serialized ->
                                             AboutSessionStore.persist(settingsStore, serialized)
                                         },
@@ -367,19 +369,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun save(
+        field: SettingsField,
         onResult: (Boolean) -> Unit = {},
         block: suspend SettingsStore.() -> Result<Unit>,
     ) {
+        settingsWriteStatus = settingsWriteStatus.begin(field)
+        val generation = settingsWriteStatus.generation(field)
         lifecycleScope.launch {
-            settingsStore.block()
-                .onSuccess {
-                    settingsWriteError = false
-                    onResult(true)
-                }
-                .onFailure {
-                    settingsWriteError = true
-                    onResult(false)
-                }
+            val ok = settingsStore.block().isSuccess
+            if (settingsWriteStatus.generation(field) == generation) {
+                settingsWriteStatus = settingsWriteStatus.complete(field, generation, ok)
+                onResult(ok)
+            }
         }
     }
 
