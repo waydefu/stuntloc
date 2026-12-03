@@ -49,16 +49,18 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
 
 每項只能在有證據時從 PLANNED → IMPLEMENTED → VERIFIED；無實測標 NOT_RUN，部分完成標 PARTIAL，阻擋標 BLOCKED。PR 合併與功能驗收分開。新增問題先關聯原 STL/D/R/T/U/C，避免重複計數。未獨立重跑 PR #2 所述實機或本輪所有 App 測試。此路線是後續實作入口，不直接發布 APK。
 
-## 6. W0–W3 工程基準、檔案歸屬契約與狀態追蹤
+## 6. W0–W3 工程基準、檔案歸屬契約與狀態追蹤（2026-12-03 收尾更新）
 
-| 工作包 | 狀態 | 負責與分支 | 鎖定檔案範圍（禁止跨包無協調重疊） | 狀態摘要 |
-|---|---|---|---|---|
-| W0 基準與 CI | IMPLEMENTED（待 CI） | Neon / `chore/w0-baseline-ci` | `README.md`、`.github/workflows/ci.yml`、`app/build.gradle.kts`、`docs/reviews/2026-12-03-v3-delivery-roadmap.md` | 補齊 JDK 21 文件（STL-38）、規格入口（STL-40）、`:app:testDebugUnitTest` 與 `:app:assembleRelease` CI 跑道 |
-| W1 核心補充驗收 | PLANNED | Hydrogen 01 / `fix/w1-core-verification` | `app/src/main/kotlin/dev/stuntloc/mock/MockEngine.kt`（最小介面抽離）、`app/src/test/kotlin/dev/stuntloc/mock/*`、`core/src/test/kotlin/dev/stuntloc/route/*` | 補齊部分初始化失敗、清理失敗診斷、probe 分類、狀態轉移與 API 31 讀取上限之可重現 JVM 單元測試；實機項目（API 31/32、權限撤銷）標 `NOT_RUN` |
-| W2 GPX 與資料運算 | PLANNED | Hydrogen 01 / `fix/w2-gpx-geo` | `core/src/main/kotlin/dev/stuntloc/{route,geo}/*`、`core/src/test/kotlin/dev/stuntloc/{route,geo}/*`、`app/src/main/kotlin/dev/stuntloc/mock/{MockService,MockState}.kt`、`app/src/main/kotlin/dev/stuntloc/ui/RouteScreen.kt` | 修復 STL-13–21（T02–04/T12）：進程內路線傳遞、多段/根元素/命名空間/非有限高度、對跖點插值、半徑上限、匯入狀態、RouteWalker 快取、終點完成語意 |
-| W3 平台／設定／地圖 | PLANNED | Hydrogen 02 / `fix/w3-platform-settings-map` | `app/src/main/kotlin/dev/stuntloc/MainActivity.kt`、`app/src/main/kotlin/dev/stuntloc/data/*`、`app/src/main/kotlin/dev/stuntloc/ui/{StuntApp,SettingsScreen}.kt`、`app/src/main/kotlin/dev/stuntloc/mock/MockProbe.kt`、`app/src/test/kotlin/dev/stuntloc/data/*` | 修復 STL-23–30（T06–09/T11）：請求上下文保存、DataStore 恢復驗證、有界地圖快取與 HTTPS/受限備援、搜尋逾時與取消修復、Release 日誌最小化 |
+| 工作包 | 狀態 | PR / 合併 Commit | 驗證證據與待測（NOT_RUN） |
+|---|---|---|---|
+| W0 基準與 CI（STL-38/40、M3） | **VERIFIED（CI）** | [PR #6](https://github.com/waydefu/stuntloc/pull/6) / `9e4166d` | `core-test` 與 `android-build`（`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug`、`:app:assembleRelease`）CI 全綠；JDK 21 與交付入口已補齊。實機：`NOT_RUN`（純建置／文件基準）。 |
+| W1 核心補充驗收（STL-01–12、22） | **PARTIAL（JVM VERIFIED / 實機 PARTIAL）** | [PR #7](https://github.com/waydefu/stuntloc/pull/7) / `d2641f7` | 新增 `MockEngineTest`、`MockProbeTest`、`MockStateHolderTest`、`BoundedReadTest`，本地與 CI 全綠；F8 Ultra 先前已驗證正常啟停、快速重啟與 `force-stop` 重開清理（PR #2 / `7201842`）。**`NOT_RUN`**：API 31/32 實機匯入與下載、實機撤銷 `appops`／`POST_NOTIFICATIONS`。 |
+| W2 GPX 與資料運算（STL-13–21、T02–04/T12） | **IMPLEMENTED / JVM VERIFIED** | [PR #9](https://github.com/waydefu/stuntloc/pull/9) / `0f2b700` | `RoutePayloadStore` 進程內傳遞、`Dispatchers.Default` 建 `RouteWalker`、GPX 根元素與命名空間白名單、非有限 `<ele>` 忽略、多段 `<trkseg>` 拆段、混合 `<trk>`/`<rte>` 保留、對跖點插值、半徑上限 1,000 km、匯入互斥與失敗檔名分離、非循環終點 `routeCompleted`。含 Round 5 §4 全 6 組 JVM fixture 與 100k 點 GPX 測試，CI 全綠。**`NOT_RUN`**：實機 100k 點匯入流暢度與終點橫幅肉眼驗證。 |
+| W3 平台／設定／地圖（STL-23–30、T06–09/T11） | **IMPLEMENTED / JVM VERIFIED** | [PR #8](https://github.com/waydefu/stuntloc/pull/8) / `c58a9d2` | 單點上下文保存與多點重建取消、DataStore IO 復原與欄位驗證、HTTPS-only 與 4 筆 LRU 樣式快取、移除無界 `BaseStyle.Uri` 後備改顯式錯誤重試（保留道路／地標／`poi_transit`／OSM 署名）、`PlaceSearch` 10s 超時與取消重拋、URL／座標日誌脫敏。新增 `MapStyleUrlAndCacheTest`、`SettingsStoreValidationTest`、`PlaceSearchTest`，CI 全綠。**`NOT_RUN`**：實機離線重試畫面、真機 OEM `Geocoder` 逾時與 DataStore 損壞復原。 |
+| W4–W7（介面導航、U16/U17、高精度 V3、發布驗收） | **PLANNED（尚未啟動）** | — | 依本輪要求停於 W3，未進入 W4–W7。 |
 
-- **共享介面契約（W1/W2/W3 凍結）**：
-  - `MockState.Running` 保持既有欄位不破壞呼叫端；W2 僅可追加具預設值欄位（`val routeCompleted: Boolean = false`）。
-  - `MockService.start(...)` 簽名不破壞 `MainActivity` 呼叫端；STL-13 路線點改由 `MockService` 內部/同包進程內暫存表以 token 傳遞，不改變 `MainActivity` 的 `MockService.start(...)` 參數列。
+- **主追蹤 40 項最新口徑**：34 項已有合併修復涵蓋（`STL-01–30`、`STL-37–40`），其餘 6 項（`STL-31–36`）歸屬 W4；**涵蓋 ≠ 全部實機驗收**，各項實機矩陣（API 31/32、F8 Ultra 權限撤銷／離線／長時耗電）留待後續實機驗證與 W7 發布閘門。
+- **共享介面契約（已凍結並落地）**：
+  - `MockState.Running` 保持既有欄位並僅追加 `val routeCompleted: Boolean = false`。
+  - `MockService.start(...)` 簽名不變，路線點經同進程 `RoutePayloadStore` token 傳遞。
   - `StuntApp` 保持地圖道路、地標、`poi_transit` 與 OSM 版權署名可見。
