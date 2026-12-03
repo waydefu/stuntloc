@@ -39,6 +39,8 @@ import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsField
+import dev.stuntloc.data.SettingsWriteStatus
+import dev.stuntloc.data.WritePhase
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
@@ -72,9 +74,9 @@ data class StuntActions(
     val openDevOptions: () -> Unit,
     val allowBackground: () -> Unit,
     val allowNotifications: () -> Unit,
-    val setTarget: (LatLng) -> Unit,
-    val setRadius: (Double) -> Unit,
-    val setMapStyleUrl: (String, (Boolean) -> Unit) -> Unit,
+    val setTarget: (LatLng) -> String,
+    val setRadius: (Double) -> String,
+    val setMapStyleUrl: (String) -> String,
     val setPanelMode: (PanelMode) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
@@ -123,7 +125,7 @@ fun StuntApp(
     notificationMissing: Boolean,
     actions: StuntActions,
     modifier: Modifier = Modifier,
-    settingsWriteErrors: Set<SettingsField> = emptySet(),
+    settingsWriteStatus: SettingsWriteStatus = SettingsWriteStatus(),
     aboutController: AboutSessionController = AboutSessionStore.controller,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
@@ -275,6 +277,7 @@ fun StuntApp(
                             mapState = mapState,
                             placeSearch = placeSearch,
                             onSetTarget = actions.setTarget,
+                            targetWrite = settingsWriteStatus[SettingsField.Target],
                             styleState = styleState,
                             onRetryStyle = { retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
@@ -293,13 +296,15 @@ fun StuntApp(
                             },
                             onStop = actions.stop,
                             lastImportedRouteFile = lastImportedRouteFile,
+                            playbackWriteError = SettingsField.Speed in settingsWriteStatus.failures || SettingsField.Loop in settingsWriteStatus.failures,
+                            playbackWritePending = settingsWriteStatus[SettingsField.Speed]?.phase == WritePhase.Pending || settingsWriteStatus[SettingsField.Loop]?.phase == WritePhase.Pending,
                         )
                         Dest.Scenario -> ScenarioScreen(
                             state = state,
                             settings = settings,
                             onRadiusChange = actions.setRadius,
                             onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
-                            settingsWriteError = SettingsField.Radius in settingsWriteErrors,
+                            radiusWrite = settingsWriteStatus[SettingsField.Radius],
                         )
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
@@ -312,8 +317,8 @@ fun StuntApp(
                             onRereadWarning = { pushOverlay(ConsoleSubOverlay.NoticeReadOnly) },
                             onTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
                             onLicense = { pushOverlay(ConsoleSubOverlay.License) },
-                            settingsWriteError = settingsWriteErrors.isNotEmpty(),
-                            mapStyleWriteError = SettingsField.MapStyle in settingsWriteErrors,
+                            mapStyleWrite = settingsWriteStatus[SettingsField.MapStyle],
+                            panelWrite = settingsWriteStatus[SettingsField.PanelMode],
                         )
                     }
                 }
