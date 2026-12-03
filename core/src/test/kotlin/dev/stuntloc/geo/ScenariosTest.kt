@@ -42,4 +42,16 @@ class ScenariosTest {
             assertThrows(IllegalArgumentException::class.java, { scenarios(centre, r) }, "r=$r")
         }
     }
+
+    @Test
+    fun `accepts MAX_RADIUS_METRES and rejects anything larger`() {
+        val maxScenarios = scenarios(centre, MAX_RADIUS_METRES).associateBy { it.kind }
+        assertEquals(4, maxScenarios.size)
+        assertTrue(distanceMetres(centre, maxScenarios.getValue(ScenarioKind.InsideEdge).position) < MAX_RADIUS_METRES)
+        assertTrue(distanceMetres(centre, maxScenarios.getValue(ScenarioKind.OutsideEdge).position) > MAX_RADIUS_METRES)
+
+        for (r in listOf(MAX_RADIUS_METRES + 1.0, 10_000_000.0, Double.MAX_VALUE)) {
+            assertThrows(IllegalArgumentException::class.java, { scenarios(centre, r) }, "r=$r")
+        }
+    }
 }

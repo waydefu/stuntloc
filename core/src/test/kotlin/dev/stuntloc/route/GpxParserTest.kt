@@ -1,9 +1,11 @@
 package dev.stuntloc.route
 
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.geo.RouteWalker
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -192,5 +194,166 @@ class GpxParserTest {
         val track = parse(twoPointTrack).getOrThrow().first()
         assertEquals(2, track.positions.size)
         assertEquals(LatLng(25.0339, 121.5645), track.positions.last())
+    }
+
+    // Round 5 §4 JVM fixtures & T02/T03/T04 regressions
+
+    @Test
+    fun `round5 fixture 1 accepts namespace-less valid gpx`() {
+        val tracks = parse("<gpx><trk><trkseg><trkpt lat='1' lon='2'/></trkseg></trk></gpx>").getOrThrow()
+        assertEquals(1, tracks.size)
+        assertEquals(listOf(LatLng(1.0, 2.0)), tracks[0].positions)
+    }
+
+    @Test
+    fun `round5 fixture 3 rejects non-gpx root even when trk and trkpt exist`() {
+        assertTrue(parse("<html><trk><trkpt lat='1' lon='2'/></trk></html>").isFailure)
+        assertTrue(parse("<html><trk><trkseg><trkpt lat='1' lon='2'/></trkseg></trk></html>").isFailure)
+    }
+
+    @Test
+    fun `round5 fixture 4 rejects unrelated namespace`() {
+        assertTrue(parse("<gpx xmlns='urn:unrelated'><trk><trkpt lat='1' lon='2'/></trk></gpx>").isFailure)
+        assertTrue(parse("<gpx xmlns='urn:unrelated'><trk><trkseg><trkpt lat='1' lon='2'/></trkseg></trk></gpx>").isFailure)
+    }
+
+    @Test
+    fun `round5 fixture 5 strips non-finite elevation and GpxPoint rejects it`() {
+        val tracks = parse(
+            "<gpx><trk><trkseg>" +
+                "<trkpt lat='1' lon='2'><ele>NaN</ele></trkpt>" +
+                "<trkpt lat='1.1' lon='2.1'><ele>Infinity</ele></trkpt>" +
+                "<trkpt lat='1.2' lon='2.2'><ele>-Infinity</ele></trkpt>" +
+                "</trkseg></trk></gpx>",
+        ).getOrThrow()
+        assertEquals(3, tracks[0].points.size)
+        assertNull(tracks[0].points[0].elevationM)
+        assertNull(tracks[0].points[1].elevationM)
+        assertNull(tracks[0].points[2].elevationM)
+
+        assertThrows(IllegalArgumentException::class.java) { GpxPoint(LatLng(1.0, 2.0), Double.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { GpxPoint(LatLng(1.0, 2.0), Double.POSITIVE_INFINITY) }
+        assertThrows(IllegalArgumentException::class.java) { GpxPoint(LatLng(1.0, 2.0), Double.NEGATIVE_INFINITY) }
+    }
+
+    @Test
+    fun `round5 fixture 6 rejects doctype gpx`() {
+        assertTrue(parse("<!DOCTYPE gpx><gpx><trk><trkpt lat='1' lon='2'/></trk></gpx>").isFailure)
+    }
+
+    @Test
+    fun `accepts GPX 1_0 namespace and ignores foreign child namespaces`() {
+        val gpx10 = parse(
+            """
+            <gpx version="1.0" creator="t" xmlns="http://www.topografix.com/GPX/1/0">
+              <trk><name>Legacy</name><trkseg><trkpt lat="1.0" lon="2.0"/></trkseg></trk>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals("Legacy", gpx10.single().name)
+
+        val foreignChild = parse(
+            """
+            <gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1" xmlns:ext="urn:other">
+              <trk>
+                <ext:name>Wrong</ext:name>
+                <name>Right</name>
+                <trkseg>
+                  <trkpt lat="1.0" lon="2.0"><ext:ele>999</ext:ele></trkpt>
+                  <ext:trkpt lat="3.0" lon="4.0"/>
+                </trkseg>
+              </trk>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals("Right", foreignChild.single().name)
+        assertEquals(1, foreignChild.single().points.size)
+        assertNull(foreignChild.single().points.single().elevationM)
+    }
+
+    @Test
+    fun `splits multiple non-empty track segments with index suffix and keeps single segment name`() {
+        val multi = parse(
+            """
+            <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk>
+                <name>Loop</name>
+                <trkseg><trkpt lat="1.0" lon="2.0"/></trkseg>
+                <trkseg/>
+                <trkseg><trkpt lat="3.0" lon="4.0"/></trkseg>
+              </trk>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals(2, multi.size)
+        assertEquals("Loop (1/2)", multi[0].name)
+        assertEquals(listOf(LatLng(1.0, 2.0)), multi[0].positions)
+        assertEquals("Loop (2/2)", multi[1].name)
+        assertEquals(listOf(LatLng(3.0, 4.0)), multi[1].positions)
+
+        val singleWithEmpty = parse(
+            """
+            <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk>
+                <name>Solo</name>
+                <trkseg/>
+                <trkseg><trkpt lat="1.0" lon="2.0"/></trkseg>
+              </trk>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals(1, singleWithEmpty.size)
+        assertEquals("Solo", singleWithEmpty[0].name)
+
+        val unnamedMulti = parse(
+            """
+            <gpx>
+              <trk>
+                <trkseg><trkpt lat="1.0" lon="2.0"/></trkseg>
+                <trkseg><trkpt lat="3.0" lon="4.0"/></trkseg>
+              </trk>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals(listOf("(1/2)", "(2/2)"), unnamedMulti.map { it.name })
+    }
+
+    @Test
+    fun `mixed file preserves both tracks and routes with distinct kind`() {
+        val items = parse(
+            """
+            <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk><name>Recorded</name><trkseg><trkpt lat="25.0" lon="121.0"/></trkseg></trk>
+              <rte><name>Planned</name><rtept lat="25.1" lon="121.1"/></rte>
+            </gpx>
+            """.trimIndent(),
+        ).getOrThrow()
+        assertEquals(2, items.size)
+        assertEquals("Recorded", items[0].name)
+        assertEquals(GpxTrack.Kind.Track, items[0].kind)
+        assertEquals("Planned", items[1].name)
+        assertEquals(GpxTrack.Kind.Route, items[1].kind)
+    }
+
+    @Test
+    fun `parses and walks 100k point GPX within MAX_BYTES`() {
+        val count = 100_000
+        val xml = buildString(count * 36 + 128) {
+            append("<gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>Big</name><trkseg>")
+            for (i in 0 until count) {
+                val lat = 25.0 + i * 0.00001
+                append("<trkpt lat=\"").append(lat).append("\" lon=\"121.5\"/>")
+            }
+            append("</trkseg></trk></gpx>")
+        }
+        val bytes = xml.toByteArray()
+        assertTrue(bytes.size <= GpxParser.MAX_BYTES)
+        val tracks = GpxParser.parse(bytes).getOrThrow()
+        assertEquals(1, tracks.size)
+        assertEquals(count, tracks[0].points.size)
+        val walker = RouteWalker(tracks[0].positions)
+        assertTrue(walker.totalMetres > 0.0)
+        assertEquals(tracks[0].positions.first(), walker.positionAt(0.0))
+        assertEquals(tracks[0].positions.last(), walker.positionAt(walker.totalMetres))
     }
 }

@@ -69,6 +69,39 @@ class InterpolateTest {
         val toEnd = distanceMetres(mid, taipei101)
         assertEquals(toStart, toEnd, 0.01)
     }
+
+    @Test
+    fun `antipodal points interpolate deterministically along a great circle without falling to 0,0`() {
+        val cases = listOf(
+            LatLng(0.0, 0.0) to LatLng(0.0, 180.0),
+            LatLng(0.0, 90.0) to LatLng(0.0, -90.0),
+            LatLng(45.0, 0.0) to LatLng(-45.0, 180.0),
+            LatLng(90.0, 0.0) to LatLng(-90.0, 0.0),
+        )
+        val quarterTurn = Math.PI / 2.0 * EARTH_RADIUS_M
+        for ((from, to) in cases) {
+            for (f in listOf(0.1, 0.25, 0.5, 0.75, 0.9)) {
+                val p = interpolate(from, to, f)
+                assertTrue(p.lat.isFinite() && p.lon.isFinite(), "non-finite for $from -> $to @ $f")
+                assertTrue(p != LatLng(0.0, 0.0), "collapsed to (0,0) for $from -> $to @ $f")
+            }
+            val mid = interpolate(from, to, 0.5)
+            assertEquals(quarterTurn, distanceMetres(from, mid), 1.0, "from..mid for $from -> $to")
+            assertEquals(quarterTurn, distanceMetres(mid, to), 1.0, "mid..to for $from -> $to")
+        }
+    }
+
+    @Test
+    fun `near-antipodal points stay finite and near halfway without collapsing`() {
+        val from = LatLng(25.0339, 121.5645)
+        val to = LatLng(-25.0339 + 1e-8, -58.4355)
+        val mid = interpolate(from, to, 0.5)
+        assertTrue(mid.lat.isFinite() && mid.lon.isFinite())
+        assertTrue(mid != LatLng(0.0, 0.0))
+        val quarterTurn = Math.PI / 2.0 * EARTH_RADIUS_M
+        assertEquals(quarterTurn, distanceMetres(from, mid), 5.0)
+        assertEquals(quarterTurn, distanceMetres(mid, to), 5.0)
+    }
 }
 
 class RouteWalkerTest {
