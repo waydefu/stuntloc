@@ -305,6 +305,7 @@ fun StuntApp(
                             onRadiusChange = actions.setRadius,
                             onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
                             radiusWrite = settingsWriteStatus[SettingsField.Radius],
+                            writeSessionId = settingsWriteStatus.sessionId,
                         )
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
@@ -318,6 +319,7 @@ fun StuntApp(
                             onTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
                             onLicense = { pushOverlay(ConsoleSubOverlay.License) },
                             mapStyleWrite = settingsWriteStatus[SettingsField.MapStyle],
+                            writeSessionId = settingsWriteStatus.sessionId,
                             panelWrite = settingsWriteStatus[SettingsField.PanelMode],
                         )
                     }
