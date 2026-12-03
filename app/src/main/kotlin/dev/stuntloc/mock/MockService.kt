@@ -379,7 +379,13 @@ class MockService : LifecycleService() {
      * the UI asks for that permission; the service keeps pushing either way, it just goes unseen in the shade.
      */
     private fun notify(notification: Notification) {
-        runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
+        try {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS missing on API 33+; UI surfaces the missing-notification banner (STL-12).
+        } catch (_: RuntimeException) {
+            // Non-fatal notification update failure; pushing continues.
+        }
     }
 
     /**

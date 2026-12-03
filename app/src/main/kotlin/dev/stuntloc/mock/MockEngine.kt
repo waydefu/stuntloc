@@ -87,9 +87,15 @@ class MockEngine(context: Context) {
     }.onFailure { Log.w(TAG, "push failed", it) }
 
     /** Last position the system holds for the GPS provider, used by [MockProbe] to read a push back. */
-    fun lastKnown(): Result<Location?> = runCatching {
-        locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-    }.onFailure { Log.w(TAG, "lastKnown failed", it) }
+    fun lastKnown(): Result<Location?> = try {
+        Result.success(locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER))
+    } catch (e: SecurityException) {
+        Log.w(TAG, "lastKnown failed", e)
+        Result.failure(e)
+    } catch (t: Throwable) {
+        Log.w(TAG, "lastKnown failed", t)
+        Result.failure(t)
+    }
 
     /**
      * Removes the test providers.
