@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,9 +71,31 @@ fun SettingsScreen(
     onLicense: () -> Unit,
     modifier: Modifier = Modifier,
     settingsWriteError: Boolean = false,
+    mapStyleWriteError: Boolean = settingsWriteError,
 ) {
-    var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
+    var styleUrl by rememberSaveable { mutableStateOf(settings.mapStyleUrl) }
     var styleFeedback by rememberSaveable { mutableStateOf<StyleFeedback?>(null) }
+    var dirty by rememberSaveable { mutableStateOf(false) }
+    var revision by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(settings.mapStyleUrl) {
+        if (!dirty) styleUrl = settings.mapStyleUrl
+    }
+
+    fun submitStyle(url: String, feedback: StyleFeedback) {
+        revision += 1L
+        val submittedRevision = revision
+        dirty = true
+        styleFeedback = null
+        onSaveMapStyle(url) { ok ->
+            if (revision == submittedRevision) {
+                if (ok) {
+                    styleUrl = url
+                    dirty = false
+                }
+                styleFeedback = if (ok) feedback else null
+            }
+        }
+    }
     val urlValidation = MapStyleLoader.validateUrl(styleUrl)
     val urlErrorText = when (urlValidation) {
         is MapStyleLoader.UrlValidation.Valid -> null
@@ -113,6 +136,8 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = styleUrl,
                 onValueChange = {
+                    revision += 1L
+                    dirty = true
                     styleUrl = it
                     styleFeedback = null
                 },
@@ -138,9 +163,7 @@ fun SettingsScreen(
                     enabled = urlValidation is MapStyleLoader.UrlValidation.Valid,
                     onClick = {
                         if (urlValidation is MapStyleLoader.UrlValidation.Valid) {
-                            onSaveMapStyle(urlValidation.url) { ok ->
-                                styleFeedback = if (ok) StyleFeedback.Saved else null
-                            }
+                            submitStyle(urlValidation.url, StyleFeedback.Saved)
                         }
                     },
                 )
@@ -149,13 +172,11 @@ fun SettingsScreen(
             Box(Modifier.weight(1f)) {
                 EfButton(stringResource(R.string.settings_reset), onClick = {
                     styleUrl = SettingsDefaults.MAP_STYLE_URL
-                    onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL) { ok ->
-                        styleFeedback = if (ok) StyleFeedback.Reset else null
-                    }
+                    submitStyle(SettingsDefaults.MAP_STYLE_URL, StyleFeedback.Reset)
                 })
             }
         }
-        if (!settingsWriteError && styleFeedback != null) {
+        if (!mapStyleWriteError && styleFeedback != null) {
             Spacer(Modifier.height(8.dp))
             val (statusRes, quipContext) = when (styleFeedback!!) {
                 StyleFeedback.Saved -> R.string.settings_saved_status to QuipContext.SETTINGS_SAVED
