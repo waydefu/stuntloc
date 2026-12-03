@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -46,9 +45,7 @@ import dev.stuntloc.ui.components.EfPanel
 import dev.stuntloc.ui.components.Hairline
 import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.components.blockOverlayTouch
-import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.LocalInk
-import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -117,7 +114,7 @@ fun AboutOverlay(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     CopyCatalog.ABOUT_TITLE,
-                    style = DisplayStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = StuntColors.TextPrimary,
                 )
                 Text(
@@ -207,24 +204,12 @@ fun AboutOverlay(
                         )
                     }
 
-                    // 7 drawn lines (L, A, B, C, D, E, F) in fixed order
-                    draw?.lines.orEmpty().forEach { entry ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(PanelShape)
-                                .border(1.dp, ink.line, PanelShape)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                "[${entry.pool.code} · ${entry.id}] ${entry.pool.displayTitle}",
-                                style = UnitStyle.copy(fontWeight = FontWeight.Bold),
-                                color = ink.text2,
-                            )
+                    // Internal pool codes and IDs remain in the draw, not in the UI.
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        draw?.lines.orEmpty().forEach { entry ->
                             Text(
                                 entry.text,
-                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
                                 color = ink.text,
                             )
                         }
@@ -257,17 +242,17 @@ fun AboutOverlay(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "• " + CopyCatalog.fixedNotice("N06").text,
+                            CopyCatalog.fixedNotice("N06").text,
                             style = MaterialTheme.typography.bodySmall,
                             color = ink.text2,
                         )
                         Text(
-                            "• " + CopyCatalog.fixedNotice("N08").text,
+                            CopyCatalog.fixedNotice("N08").text,
                             style = MaterialTheme.typography.bodySmall,
                             color = ink.text2,
                         )
                         Text(
-                            "• " + CopyCatalog.fixedNotice("N09").text,
+                            CopyCatalog.fixedNotice("N09").text,
                             style = MaterialTheme.typography.bodySmall,
                             color = ink.text2,
                         )
