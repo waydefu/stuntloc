@@ -1175,6 +1175,7 @@ core/src/main/kotlin/dev/stuntloc/
 | 螢幕關閉時 | 照樣每秒推送（wakelock `ACQ ... LONG`） |
 | 按通知上的「停止」 | 服務 0、通知 0、wakelock 0、test provider override 移除；`onDestroy` 之後無任何通知貼出 |
 | STL-01～04 修正後（244e06e，2026-12-03） | 使用者按開始：probe 第 0、10 次都 `Verified`，每秒一筆；約 12 秒後按停止，`push loop cancelled` 後 gps／network override 都移除，沒有 `Failed`。本輪沒有切到其他 App（背景推送已在 §8 bug 6 驗證）。logcat 裡的 `ForegroundServiceDidNotStartInTimeException` 都早於這版安裝 |
+| M1（STL-05～12）實機驗收（3490751，2026-12-03） | 正常啟停：`isForeground=true`、`types=0x8`、`gps`/`network` 皆 `[mock]`、probe `Verified`、每秒一筆；停止後服務／通知／wakelock／mock override 全清。快速連送兩次 `start` 再 `stop`（STL-05/08）：舊 loop 乾淨取消由新 loop 接手，無重疊推送與殘留。`am force-stop`（STL-11）：wakelock 由系統釋放，但 `gps`/`network [mock]` 確實殘留；重開 App 後 `StuntLocApp.onCreate` 的 `removeLeftovers()` 將兩者清除、恢復真實 provider 且無清理錯誤。`NOT_RUN`：撤銷 `appops`／`POST_NOTIFICATIONS`（未擅改使用者權限設定） |
 
 ### 實機抓到並修掉的 bug
 
