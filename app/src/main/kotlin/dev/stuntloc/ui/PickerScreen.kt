@@ -49,6 +49,8 @@ import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.SearchOutcome
 import dev.stuntloc.data.Settings
+import dev.stuntloc.data.SettingsWrite
+import dev.stuntloc.data.WritePhase
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
@@ -82,11 +84,12 @@ fun PickerScreen(
     settings: Settings,
     mapState: MapState?,
     placeSearch: PlaceSearch,
-    onSetTarget: (LatLng) -> Unit,
+    onSetTarget: (LatLng) -> String,
     modifier: Modifier = Modifier,
     styleState: StyleState = if (mapState != null) StyleState.Ready("") else StyleState.Loading,
     onRetryStyle: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    targetWrite: SettingsWrite? = null,
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -100,7 +103,15 @@ fun PickerScreen(
     var showCoords by rememberSaveable { mutableStateOf(false) }
     var coords by rememberSaveable { mutableStateOf("") }
     var coordsError by rememberSaveable { mutableStateOf(false) }
-    var savedName by remember { mutableStateOf<String?>(null) }
+    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedLat by rememberSaveable { mutableStateOf<Double?>(null) }
+    var selectedLon by rememberSaveable { mutableStateOf<Double?>(null) }
+    val matchingWrite = targetWrite?.takeIf { it.token == selectedToken }
+    val savedName = selectedName?.takeIf {
+        matchingWrite?.phase == WritePhase.Saved &&
+            settings.target.lat == selectedLat && settings.target.lon == selectedLon
+    }
 
     val noResults = stringResource(R.string.picker_no_results, "%s")
     val failed = stringResource(R.string.picker_search_failed, "%s")
@@ -117,8 +128,10 @@ fun PickerScreen(
 
     fun choose(position: LatLng, name: String) {
         mapState?.setCameraPosition(cameraAt(position)) // a function, not a setter: cameraPosition is a val in 0.20.0
-        onSetTarget(position)
-        savedName = name
+        selectedName = name
+        selectedLat = position.lat
+        selectedLon = position.lon
+        selectedToken = onSetTarget(position)
     }
 
     fun cancelSearch() {
@@ -354,6 +367,12 @@ fun PickerScreen(
                     onClick = { mapState?.let { s -> centreOf(s)?.let { choose(it, it.format()) } } },
                 )
                 Spacer(Modifier.height(8.dp))
+                if (targetWrite?.phase == WritePhase.Failed) {
+                    Text(stringResource(R.string.settings_issue_write_failed), style = UnitStyle, color = StuntColors.Failed)
+                } else if (targetWrite?.phase == WritePhase.Pending ||
+                    (matchingWrite?.phase == WritePhase.Saved && savedName == null)) {
+                    Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         savedName?.let { stringResource(R.string.picker_saved) + "：" + it } ?: stringResource(R.string.picker_target),
