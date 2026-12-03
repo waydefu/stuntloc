@@ -8,11 +8,18 @@ import dev.stuntloc.geo.LatLng
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,21 +78,87 @@ class PlaceSearch private constructor(
     }
 }
 
+internal const val MAX_CONCURRENT_BLOCKING_LOOKUPS = 2
+
+private val blockingLookupPermits = Semaphore(MAX_CONCURRENT_BLOCKING_LOOKUPS)
+
+private val blockingGeocoderExecutor: ExecutorService by lazy {
+    val threadId = AtomicInteger(1)
+    ThreadPoolExecutor(
+        MAX_CONCURRENT_BLOCKING_LOOKUPS,
+        MAX_CONCURRENT_BLOCKING_LOOKUPS,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        ThreadFactory { runnable ->
+            Thread(runnable, "stuntloc-geocoder-${threadId.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        },
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
+}
+
 internal suspend fun <T> runBlockingCancellable(
-    executor: Executor = Dispatchers.IO.asExecutor(),
+    executor: Executor = blockingGeocoderExecutor,
+    permits: Semaphore = blockingLookupPermits,
     block: () -> T,
-): T = suspendCancellableCoroutine { cont ->
-    try {
-        executor.execute {
-            try {
-                val result = block()
-                if (cont.isActive) cont.resume(result)
-            } catch (t: Throwable) {
-                if (cont.isActive) cont.resumeWithException(t)
+): T {
+    if (!permits.tryAcquire()) {
+        throw IOException("geocoder busy")
+    }
+    val released = AtomicBoolean(false)
+    fun releasePermitOnce() {
+        if (released.compareAndSet(false, true)) {
+            permits.release()
+        }
+    }
+    return suspendCancellableCoroutine { cont ->
+        val threadLock = Any()
+        var workerThread: Thread? = null
+        var cancelled = false
+        cont.invokeOnCancellation {
+            synchronized(threadLock) {
+                cancelled = true
+                workerThread?.interrupt()
             }
         }
-    } catch (t: Throwable) {
-        if (cont.isActive) cont.resumeWithException(t)
+        val task = Runnable {
+            try {
+                val shouldSkip = synchronized(threadLock) {
+                    if (cancelled || !cont.isActive) {
+                        true
+                    } else {
+                        workerThread = Thread.currentThread()
+                        false
+                    }
+                }
+                if (shouldSkip) return@Runnable
+                try {
+                    val result = block()
+                    if (cont.isActive) cont.resume(result)
+                } finally {
+                    synchronized(threadLock) {
+                        workerThread = null
+                        Thread.interrupted()
+                    }
+                }
+            } catch (t: Throwable) {
+                if (cont.isActive) cont.resumeWithException(t)
+            } finally {
+                releasePermitOnce()
+            }
+        }
+        try {
+            executor.execute(task)
+        } catch (t: Throwable) {
+            releasePermitOnce()
+            if (cont.isActive) {
+                val failure = if (t is RejectedExecutionException) IOException("geocoder busy", t) else t
+                cont.resumeWithException(failure)
+            }
+        }
     }
 }
 

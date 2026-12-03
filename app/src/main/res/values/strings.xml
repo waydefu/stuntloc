@@ -179,4 +179,14 @@
     <string name="route_stop">停止推送</string>
     <string name="route_too_many_points">此路線包含 %1$,d 個座標點，超過 %2$,d 點上限，無法沿路線推送。</string>
     <string name="scenario_radius_too_large">半徑上限為 1,000,000 公尺</string>
+
+    <!-- W4 -->
+    <string name="route_cleared_after_reclaim">先前匯入的路線「%1$s」因系統回收記憶體已清除，請重新匯入 GPX 檔。</string>
+    <string name="push_stalled_age">推送停滯（%1$ds）</string>
+    <string name="push_stale_age">狀態過期（%1$ds）</string>
+    <string name="console_stop_push">■ 停止推送</string>
+    <string name="console_stop_short">■ 停止</string>
+    <string name="console_stopping">停止中…</string>
+    <string name="console_back_home">返回首頁</string>
+    <string name="strip_nav_description">返回首頁：%1$s，%2$s</string>
 </resources>

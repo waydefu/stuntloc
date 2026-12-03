@@ -17,10 +17,12 @@ import dev.stuntloc.ui.theme.PanelMode
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.update
 
 enum class SettingsIssue {
     ReadIoError,
@@ -156,13 +158,14 @@ internal fun Preferences.toValidatedSettings(): Settings {
     )
 }
 
-private fun Flow<Preferences>.toValidatedSettingsFlow(retryTrigger: Flow<Unit>): Flow<Settings> =
+private fun Flow<Preferences>.toValidatedSettingsFlow(retryEpoch: StateFlow<Long>): Flow<Settings> =
     map { it.toValidatedSettings() }
         .retryWhen { cause, _ ->
             if (cause is IOException) {
                 Log.w("SettingsStore", "failed to read settings (${cause.javaClass.simpleName}), using defaults")
+                val epochBefore = retryEpoch.value
                 emit(SettingsDefaults.fallback(SettingsIssue.ReadIoError))
-                retryTrigger.first()
+                retryEpoch.first { it > epochBefore }
                 true
             } else {
                 false
@@ -178,8 +181,8 @@ class SettingsStore internal constructor(
     data: Flow<Preferences>,
     private val writePrefs: suspend ((MutablePreferences) -> Unit) -> Unit,
 ) {
-    private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val settings: Flow<Settings> = data.toValidatedSettingsFlow(retryTrigger)
+    private val retryEpoch = MutableStateFlow(0L)
+    val settings: Flow<Settings> = data.toValidatedSettingsFlow(retryEpoch)
 
     constructor(context: Context) : this(
         data = context.dataStore.data,
@@ -187,7 +190,7 @@ class SettingsStore internal constructor(
     )
 
     fun retryRead() {
-        retryTrigger.tryEmit(Unit)
+        retryEpoch.update { it + 1L }
     }
 
     suspend fun setTarget(target: LatLng): Result<Unit> = editSafely {
@@ -231,7 +234,7 @@ class SettingsStore internal constructor(
 
     private suspend fun editSafely(block: (MutablePreferences) -> Unit): Result<Unit> = try {
         writePrefs(block)
-        retryTrigger.tryEmit(Unit)
+        retryEpoch.update { it + 1L }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

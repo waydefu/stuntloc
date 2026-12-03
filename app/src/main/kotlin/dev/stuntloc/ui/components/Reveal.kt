@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import dev.stuntloc.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 
 /** Duration of one panel's wipe. */
@@ -29,6 +30,7 @@ const val REVEAL_STAGGER_MS = 60
  */
 @Composable
 fun Modifier.reveal(order: Int = 0): Modifier {
+    if (rememberReducedMotion()) return this
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(order * REVEAL_STAGGER_MS.toLong())

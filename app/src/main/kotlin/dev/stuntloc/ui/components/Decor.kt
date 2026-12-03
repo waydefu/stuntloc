@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
+import dev.stuntloc.ui.theme.rememberReducedMotion
 
 /**
  * Eight segments lighting up in turn — the loading indicator. It exists only while something is loading, so its
@@ -27,12 +29,17 @@ import dev.stuntloc.ui.theme.UnitStyle
  */
 @Composable
 fun SegmentedLoader(label: String, modifier: Modifier = Modifier) {
-    val step = rememberInfiniteTransition(label = "loader").animateFloat(
-        initialValue = 0f,
-        targetValue = SEGMENTS.toFloat(),
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "step",
-    )
+    val reducedMotion = rememberReducedMotion()
+    val step = if (reducedMotion) {
+        rememberUpdatedState((SEGMENTS / 2).toFloat())
+    } else {
+        rememberInfiniteTransition(label = "loader").animateFloat(
+            initialValue = 0f,
+            targetValue = SEGMENTS.toFloat(),
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "step",
+        )
+    }
     Column(modifier) {
         ScrambleText(label, style = UnitStyle, color = StuntColors.Brand)
         Spacer(Modifier.height(8.dp))

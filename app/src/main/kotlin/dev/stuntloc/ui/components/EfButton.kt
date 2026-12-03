@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +39,7 @@ import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.rememberReducedMotion
 
 enum class EfButtonStyle {
     /** Solid amber, dark label. One per screen: the action the screen exists for. */
@@ -68,7 +72,13 @@ fun EfButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val press = animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(120, easing = EnterEasing), label = "press")
+    val reducedMotion = rememberReducedMotion()
+    val pressTarget = if (pressed && enabled) 1f else 0f
+    val press: State<Float> = if (reducedMotion) {
+        rememberUpdatedState(pressTarget)
+    } else {
+        animateFloatAsState(pressTarget, tween(120, easing = EnterEasing), label = "press")
+    }
 
     val primary = style == EfButtonStyle.Primary
     val solid = !primary && LocalInk.current.light
@@ -81,7 +91,7 @@ fun EfButton(
     Box(
         modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(PillShape)
             .drawWithCache {
                 val stroke = 1.dp.toPx()
@@ -111,7 +121,7 @@ fun EfButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -126,9 +136,7 @@ fun EfButton(
                 style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
                 color = fg,
                 modifier = Modifier.weight(1f),
-                // A button label never wraps: two lines overflow the fixed 48dp height.
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(6.dp))

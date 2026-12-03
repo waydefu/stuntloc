@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.ui.theme.PanelRadius
@@ -67,20 +69,28 @@ fun MenuTiles(tiles: List<MenuTile>, modifier: Modifier = Modifier) {
 private fun Tile(tile: MenuTile, modifier: Modifier) {
     Box(
         modifier
-            .height(72.dp)
+            .heightIn(min = 72.dp)
             .drawBehind {
                 val off = SLAB_OFFSET.toPx()
                 drawRoundRect(TileSlab, topLeft = Offset(off, off), size = size, cornerRadius = CornerRadius(PanelRadius.toPx()))
             }
             .clip(PanelShape)
             .drawBehind { drawRect(TileFace) }
-            .clickable(role = Role.Button, onClick = tile.onClick),
+            .clickable(role = Role.Button, onClick = tile.onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Canvas(Modifier.size(24.dp)) { drawTileIcon(tile.icon) }
             Spacer(Modifier.height(4.dp))
-            Text(tile.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TileInk)
+            Text(
+                tile.label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = TileInk,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

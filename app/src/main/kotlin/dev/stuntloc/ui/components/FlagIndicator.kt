@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -43,7 +44,7 @@ fun FlagIndicator(
 ) {
     val accent = statusColor(status)
 
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(INDICATOR_SIZE)) {
             // Read inside the draw lambda: this is a draw-only invalidation, no recomposition.
             val intensity = glow?.value ?: 0f

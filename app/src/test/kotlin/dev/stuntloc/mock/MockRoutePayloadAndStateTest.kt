@@ -122,6 +122,10 @@ class MockRoutePayloadAndStateTest {
 
         val done = running.copy(routeFraction = 1.0f, routeCompleted = true)
         assertTrue(done.routeCompleted)
+        assertEquals(1_000L, running.lastPushElapsedMs)
+
+        val pushedLater = running.copy(lastPushElapsedMs = 4_500L)
+        assertEquals(4_500L, pushedLater.lastPushElapsedMs)
     }
 
     @Test

@@ -10,7 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
+import dev.stuntloc.ui.theme.rememberReducedMotion
 import kotlin.random.Random
 import kotlinx.coroutines.delay
 
@@ -32,8 +35,16 @@ fun ScrambleText(
     durationMs: Int = 350,
     delayMs: Int = 0,
 ) {
-    var shown by remember(text) { mutableStateOf(scrambled(text, 0f)) }
-    LaunchedEffect(text) {
+    val reducedMotion = rememberReducedMotion()
+    val instant = reducedMotion || durationMs <= 0
+    var shown by remember(text, instant) {
+        mutableStateOf(if (instant) text else scrambled(text, 0f))
+    }
+    LaunchedEffect(text, instant, durationMs, delayMs) {
+        if (instant) {
+            shown = text
+            return@LaunchedEffect
+        }
         if (delayMs > 0) delay(delayMs.toLong())
         val start = withFrameMillis { it }
         while (true) {
@@ -42,7 +53,13 @@ fun ScrambleText(
             if (f >= 1f) break
         }
     }
-    Text(shown, style = style, color = color, modifier = modifier, maxLines = 1)
+    Text(
+        text = if (instant) text else shown,
+        style = style,
+        color = color,
+        modifier = modifier.clearAndSetSemantics { contentDescription = text },
+        maxLines = 1,
+    )
 }
 
 private fun scrambled(text: String, settled: Float): String {

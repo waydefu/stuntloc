@@ -1,6 +1,5 @@
 package dev.stuntloc.ui
 
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -21,13 +20,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,11 +72,16 @@ import dev.stuntloc.R
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
+import dev.stuntloc.mock.PushFreshness
+import dev.stuntloc.mock.evaluatePushFreshness
+import dev.stuntloc.mock.formatUptime
+import dev.stuntloc.mock.toFreshnessBadge
 import dev.stuntloc.ring.PushRing
 import dev.stuntloc.ui.components.DigitRoll
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.FlagIndicator
 import dev.stuntloc.ui.components.ScrambleText
+import dev.stuntloc.ui.components.isStoppable
 import dev.stuntloc.ui.theme.BigNumberStyle
 import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.PanelShape
@@ -82,8 +92,11 @@ import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.StuntStatus
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.rememberIsResumed
+import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
+import dev.stuntloc.ui.theme.rememberReducedMotion
 import dev.stuntloc.ui.theme.rememberRunningMotion
 import java.util.Locale
+import androidx.compose.ui.unit.Dp
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -141,10 +154,14 @@ fun HomeScreen(
 ) {
     val running = state as? MockState.Running
     val resumed = rememberIsResumed()
+    val reducedMotion = rememberReducedMotion()
     val motion = rememberRunningMotion(running != null)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val band = BAND_HEIGHT * density.fontScale.coerceIn(1f, 1.6f)
+    val band = BAND_HEIGHT * density.fontScale.coerceIn(1f, 1.35f)
+
+    val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
+    val effectiveBand = remember { mutableStateOf(band) }
 
     // Layout facts the mask and the camera need, written by onGloballyPositioned and read in draw / effects only.
     val rootInRoot = remember { mutableStateOf(Offset.Unspecified) }
@@ -153,26 +170,43 @@ fun HomeScreen(
     val holeRadius = remember { mutableFloatStateOf(0f) }
 
     // 0 = hole at the ring, 1 = hole past the screen corners.
-    val reveal = remember { Animatable(if (enteringFromPicker) 1f else 0f) }
-    LaunchedEffect(Unit) { if (enteringFromPicker) reveal.animateTo(0f, tween(280, easing = EnterEasing)) }
+    val reveal = remember { Animatable(if (enteringFromPicker && !reducedMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (enteringFromPicker) {
+            if (reducedMotion) reveal.snapTo(0f) else reveal.animateTo(0f, tween(280, easing = EnterEasing))
+        }
+    }
     val openPicker: () -> Unit = {
-        scope.launch {
-            reveal.animateTo(1f, tween(320, easing = EnterEasing))
+        if (reducedMotion) {
             onOpenPicker()
+        } else {
+            scope.launch {
+                reveal.animateTo(1f, tween(320, easing = EnterEasing))
+                onOpenPicker()
+            }
         }
     }
 
-    val clock = rememberClockRing(running, resumed)
+    val clock = rememberClockRing(running, resumed, reducedMotion)
 
     // The camera centres the point in the visible part of the disc: the ring centre, raised by half the band.
     val point = running?.current ?: target
     if (mapState != null) {
         LaunchedEffect(mapState, point) {
-            snapshotFlow { (ringCentreInRoot.value - rootInRoot.value) to rootSize.value }.collect { (c, size) ->
+            snapshotFlow {
+                Triple(ringCentreInRoot.value - rootInRoot.value, rootSize.value, effectiveBand.value)
+            }.collect { (c, size, currentBand) ->
                 if (!c.isSpecified || size == Size.Zero) return@collect
-                val focusY = with(density) { c.y.toDp() } - band / 2
+                if (c.y < 0f || c.y > size.height) return@collect
                 val h = with(density) { size.height.toDp() }
-                val padding = if (focusY * 2 <= h) DpPadding(bottom = h - focusY * 2) else DpPadding(top = focusY * 2 - h)
+                if (h <= 1.dp) return@collect
+                val maxPad = (h - 1.dp).coerceAtLeast(0.dp)
+                val focusY = (with(density) { c.y.toDp() } - currentBand / 2).coerceIn(0.dp, h)
+                val padding = if (focusY * 2 <= h) {
+                    DpPadding(bottom = (h - focusY * 2).coerceIn(0.dp, maxPad))
+                } else {
+                    DpPadding(top = (focusY * 2 - h).coerceIn(0.dp, maxPad))
+                }
                 mapState.setCameraPosition(cameraAt(point).copy(padding = padding))
             }
         }
@@ -200,106 +234,236 @@ fun HomeScreen(
             },
         )
 
-        Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }) {
-            StatusBlock(state, motion?.glow)
-
-            if (backgroundRestricted) {
-                // Not a gate — pushing works while this app is on screen — but the tool's whole use is another app
-                // in front, so the warning stays up until the exemption is granted.
-                CapabilityBanner(
-                    message = stringResource(R.string.need_background),
-                    action = stringResource(R.string.need_background_action),
-                    onAction = onAllowBackground,
-                )
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }) {
+            val outerWidth = maxWidth
+            val outerHeight = maxHeight
+            val compactScroll = outerHeight < 600.dp || density.fontScale > 1.3f
+            val columnModifier = if (compactScroll) {
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxSize()
             }
 
-            if (notificationMissing) {
-                CapabilityBanner(
-                    message = stringResource(R.string.need_notifications),
-                    action = stringResource(R.string.need_notifications_action),
-                    onAction = onAllowNotifications,
-                )
-            }
+            Column(columnModifier) {
+                StatusBlock(state, elapsedNowMs, motion?.glow)
 
-            // Diameter = min(width − 32dp, what is left): the ring takes the slack, so small screens shrink it. Ring,
-            // cables and readouts stay together, centred in whatever height is left over.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                val d = minOf(maxWidth - 32.dp, maxHeight - BELOW_RING)
-                val holeR = d / 2 - HOLE_INSET
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(d).onGloballyPositioned {
-                            val p = it.positionInRoot()
-                            ringCentreInRoot.value = Offset(p.x + it.size.width / 2f, p.y + it.size.height / 2f)
-                            holeRadius.floatValue = it.size.width / 2f - with(density) { HOLE_INSET.toPx() }
-                        },
-                    ) {
-                        ClockRingCanvas(clock, running != null, Modifier.fillMaxSize())
-                        // The map itself does not take gestures; a tap anywhere in the hole opens the picker.
-                        Box(
-                            Modifier.align(Alignment.Center).size(holeR * 2).clip(CircleShape)
-                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tab_picker), onClick = openPicker),
-                        )
-                        if (mapState == null && styleError != null) {
-                            Column(
-                                Modifier
-                                    .align(Alignment.Center)
-                                    .size(holeR * 2)
-                                    .clip(CircleShape)
-                                    .padding(horizontal = 24.dp)
-                                    .padding(bottom = band),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Text(
-                                    stringResource(R.string.picker_map_failed, styleError),
-                                    style = UnitStyle,
-                                    color = StuntColors.Failed,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (onRetryStyle != null) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        stringResource(R.string.picker_map_retry),
-                                        style = UnitStyle.copy(fontWeight = FontWeight.Bold),
-                                        color = StuntColors.Brand,
-                                        modifier = Modifier
-                                            .clip(PillShape)
-                                            .background(StuntColors.Row)
-                                            .border(1.dp, StuntColors.GridLine, PillShape)
-                                            .clickable(role = Role.Button, onClick = onRetryStyle)
-                                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
-                        Band(
+                if (backgroundRestricted) {
+                    // Not a gate — pushing works while this app is on screen — but the tool's whole use is another app
+                    // in front, so the warning stays up until the exemption is granted.
+                    CapabilityBanner(
+                        message = stringResource(R.string.need_background),
+                        action = stringResource(R.string.need_background_action),
+                        onAction = onAllowBackground,
+                    )
+                }
+
+                if (notificationMissing) {
+                    CapabilityBanner(
+                        message = stringResource(R.string.need_notifications),
+                        action = stringResource(R.string.need_notifications_action),
+                        onAction = onAllowNotifications,
+                    )
+                }
+
+                if (compactScroll) {
+                    val d = minOf(outerWidth - 32.dp, (outerHeight * 0.56f).coerceAtLeast(180.dp)).coerceAtLeast(180.dp)
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                        RingCluster(
+                            d = d,
+                            baseBand = band,
+                            effectiveBand = effectiveBand,
                             state = state,
+                            running = running,
+                            elapsedNowMs = elapsedNowMs,
                             target = target,
+                            clock = clock,
+                            mapState = mapState,
+                            styleError = styleError,
+                            onRetryStyle = onRetryStyle,
+                            openPicker = openPicker,
                             onStart = onStart,
                             onStop = onStop,
                             onRequestPermission = onRequestPermission,
                             onOpenLocationSettings = onOpenLocationSettings,
                             onOpenDevOptions = onOpenDevOptions,
-                            modifier = Modifier.align(Alignment.Center).offset(y = holeR - band / 2).width(holeR * 2).height(band),
+                            ringCentreInRoot = ringCentreInRoot,
+                            holeRadius = holeRadius,
                         )
                     }
-                    Cables(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 16.dp))
-                    Readouts(running, clock.now)
+                } else {
+                    // Diameter = min(width − 32dp, what is left): the ring takes the slack, so small screens shrink it. Ring,
+                    // cables and readouts stay together, centred in whatever height is left over.
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                        val d = minOf(maxWidth - 32.dp, maxHeight - BELOW_RING).coerceAtLeast(180.dp)
+                        RingCluster(
+                            d = d,
+                            baseBand = band,
+                            effectiveBand = effectiveBand,
+                            state = state,
+                            running = running,
+                            elapsedNowMs = elapsedNowMs,
+                            target = target,
+                            clock = clock,
+                            mapState = mapState,
+                            styleError = styleError,
+                            onRetryStyle = onRetryStyle,
+                            openPicker = openPicker,
+                            onStart = onStart,
+                            onStop = onStop,
+                            onRequestPermission = onRequestPermission,
+                            onOpenLocationSettings = onOpenLocationSettings,
+                            onOpenDevOptions = onOpenDevOptions,
+                            ringCentreInRoot = ringCentreInRoot,
+                            holeRadius = holeRadius,
+                        )
+                    }
+                }
+
+                tiles(openPicker)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RingCluster(
+    d: Dp,
+    baseBand: Dp,
+    effectiveBand: MutableState<Dp>,
+    state: MockState,
+    running: MockState.Running?,
+    elapsedNowMs: State<Long>,
+    target: LatLng,
+    clock: ClockRing,
+    mapState: MapState?,
+    styleError: String?,
+    onRetryStyle: (() -> Unit)?,
+    openPicker: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
+    onOpenDevOptions: () -> Unit,
+    ringCentreInRoot: MutableState<Offset>,
+    holeRadius: MutableFloatState,
+) {
+    val density = LocalDensity.current
+    val holeR = d / 2 - HOLE_INSET
+    val band = baseBand.coerceAtMost(holeR * 0.92f)
+    LaunchedEffect(band) { effectiveBand.value = band }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(d).onGloballyPositioned {
+                val p = it.positionInRoot()
+                ringCentreInRoot.value = Offset(p.x + it.size.width / 2f, p.y + it.size.height / 2f)
+                holeRadius.floatValue = it.size.width / 2f - with(density) { HOLE_INSET.toPx() }
+            },
+        ) {
+            ClockRingCanvas(clock, running != null, Modifier.fillMaxSize())
+            // The map itself does not take gestures; a tap anywhere in the hole opens the picker.
+            Box(
+                Modifier.align(Alignment.Center).size(holeR * 2).clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tab_picker), onClick = openPicker),
+            )
+            if (mapState == null && styleError != null) {
+                Column(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(holeR * 2)
+                        .clip(CircleShape)
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = band),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.picker_map_failed, styleError),
+                        style = UnitStyle,
+                        color = StuntColors.Failed,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (onRetryStyle != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.picker_map_retry),
+                            style = UnitStyle.copy(fontWeight = FontWeight.Bold),
+                            color = StuntColors.Brand,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(StuntColors.Row)
+                                .border(1.dp, StuntColors.GridLine, PillShape)
+                                .clickable(role = Role.Button, onClick = onRetryStyle)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
-
-            tiles(openPicker)
+            Band(
+                state = state,
+                target = target,
+                onStart = onStart,
+                onStop = onStop,
+                onRequestPermission = onRequestPermission,
+                onOpenLocationSettings = onOpenLocationSettings,
+                onOpenDevOptions = onOpenDevOptions,
+                modifier = Modifier.align(Alignment.Center).offset(y = holeR - band / 2).width(holeR * 2).height(band),
+            )
         }
+        Cables(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 16.dp))
+        Readouts(running, elapsedNowMs)
     }
 }
 
 /** Header, big push count, status lamp; and for a gate or a failure, what is wrong. */
 @Composable
-private fun StatusBlock(state: MockState, glow: State<Float>?) {
+private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?) {
     val running = state as? MockState.Running
+    val badge by remember(running) {
+        derivedStateOf {
+            running?.let {
+                evaluatePushFreshness(
+                    nowElapsedMs = elapsedNowMs.value,
+                    startedAtElapsedMs = it.startedAtElapsedMs,
+                    lastPushElapsedMs = it.lastPushElapsedMs,
+                ).toFreshnessBadge()
+            }
+        }
+    }
+    val freshness = badge?.freshness
+    val indicatorStatus = when {
+        running == null -> state.toStatus()
+        freshness == PushFreshness.Stalled -> StuntStatus.Pending
+        freshness == PushFreshness.Stale -> StuntStatus.Failed
+        running.verified -> StuntStatus.Running
+        else -> StuntStatus.Pending
+    }
+    val indicatorGlow = glow?.takeIf { running?.verified == true && freshness == PushFreshness.Fresh }
+    val indicatorLabel = when (state) {
+        MockState.Idle -> stringResource(R.string.flag_off)
+        MockState.Starting -> stringResource(R.string.flag_starting)
+        MockState.Stopping -> stringResource(R.string.flag_stopping)
+        is MockState.Running -> when (freshness) {
+            PushFreshness.Stalled -> stringResource(R.string.push_stalled_age, badge?.staleAgeSeconds ?: 0L)
+            PushFreshness.Stale -> stringResource(R.string.push_stale_age, badge?.staleAgeSeconds ?: 0L)
+            else -> stringResource(if (state.verified) R.string.strip_running_ok else R.string.strip_running_unverified)
+        }
+        is MockState.Failed -> stringResource(R.string.strip_failed)
+        MockState.NeedLocationPermission,
+        MockState.NeedLocationEnabled,
+        MockState.NeedDevOptionsSelection,
+        -> stringResource(R.string.strip_pending)
+    }
+    val indicatorToken = stringResource(
+        when {
+            running == null -> R.string.token_mock_idle
+            freshness == PushFreshness.Stalled || freshness == PushFreshness.Stale -> R.string.token_mock_unknown
+            running.verified -> R.string.token_mock_true
+            else -> R.string.token_mock_unknown
+        },
+    )
+
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScrambleText("// STUNTLOC", style = DisplayStyle.copy(fontSize = 14.sp), color = StuntColors.TextPrimary)
@@ -312,28 +476,10 @@ private fun StatusBlock(state: MockState, glow: State<Float>?) {
                 DigitRoll(running?.let { String.format(Locale.ROOT, "%,d", it.pushCount) } ?: "—", BigNumberStyle, StuntColors.TextPrimary)
             }
             FlagIndicator(
-                status = state.toStatus(),
-                glow = glow?.takeIf { running?.verified == true }, // breathes only when verified (§6.11.4)
-                label = stringResource(
-                    when (state) {
-                        MockState.Idle -> R.string.flag_off
-                        MockState.Starting -> R.string.flag_starting
-                        MockState.Stopping -> R.string.flag_stopping
-                        is MockState.Running -> if (state.verified) R.string.strip_running_ok else R.string.strip_running_unverified
-                        is MockState.Failed -> R.string.strip_failed
-                        MockState.NeedLocationPermission,
-                        MockState.NeedLocationEnabled,
-                        MockState.NeedDevOptionsSelection,
-                        -> R.string.strip_pending
-                    },
-                ),
-                token = stringResource(
-                    when {
-                        running == null -> R.string.token_mock_idle
-                        running.verified -> R.string.token_mock_true
-                        else -> R.string.token_mock_unknown
-                    },
-                ),
+                status = indicatorStatus,
+                glow = indicatorGlow,
+                label = indicatorLabel,
+                token = indicatorToken,
                 modifier = Modifier.padding(bottom = 4.dp),
             )
         }
@@ -380,22 +526,36 @@ private fun Band(
         -> null
     }
     BoxWithConstraints(modifier.clip(BandShape)) {
+        val density = LocalDensity.current
+        val scaleFactor = (maxWidth.value / 306f).coerceIn(0.6f, 1f)
+        val fontCap = density.fontScale.coerceAtLeast(1f)
+        val effectiveScale = fontCap.coerceAtMost(1.2f)
+        val fontRatio = effectiveScale / fontCap
+        val coordFontSp = (15f * scaleFactor * fontRatio).coerceIn(8.5f, 15f).sp
+        val coordStyle = BandCoordStyle.copy(fontSize = coordFontSp, lineHeight = (coordFontSp.value * 1.2f).sp)
+        val labelStyle = UnitStyle.copy(fontSize = (9f * scaleFactor * fontRatio).coerceIn(7f, 9f).sp, letterSpacing = 0.sp)
+        val actionStyle = BandActionStyle.copy(fontSize = (14f * scaleFactor * fontRatio).coerceIn(9f, 14f).sp)
+
         if (gate != null) {
             Box(Modifier.fillMaxSize().background(StuntColors.Content).clickable(role = Role.Button, onClick = gate.second)) {
                 Text(
                     "▶ " + stringResource(gate.first),
-                    style = BandActionStyle,
+                    style = actionStyle,
                     color = StuntColors.OnBrand,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 12.dp),
                 )
             }
             return@BoxWithConstraints
         }
         val running = state as? MockState.Running
         val shown = running?.current ?: target
-        val leftWidth = maxWidth / 2 + SEAM_OFFSET - 1.dp
+        val seamOffset = (maxWidth * 0.13f).coerceAtMost(SEAM_OFFSET)
+        val leftWidth = (maxWidth / 2 + seamOffset - 1.dp).coerceAtMost(maxWidth * 0.68f)
         Row(Modifier.fillMaxSize()) {
-            // Left part spans centre + SEAM_OFFSET; its text is right-aligned against the seam, where the disc is
+            // Left part spans centre + seamOffset; its text is right-aligned against the seam, where the disc is
             // still wide enough at the band's bottom for a 10-character longitude.
             Box(Modifier.fillMaxHeight().width(leftWidth).background(StuntColors.Content)) {
                 // The label shares the latitude's line: stacked, the longitude would sink to where the disc narrows.
@@ -403,38 +563,44 @@ private fun Band(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             stringResource(if (running != null) R.string.band_latest else R.string.band_target),
-                            style = UnitStyle.copy(fontSize = 9.sp, letterSpacing = 0.sp),
+                            style = labelStyle,
                             color = StuntColors.OnBrand,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.width(4.dp))
-                        DigitRoll(shown.formatLat(), BandCoordStyle, StuntColors.OnBrand)
+                        DigitRoll(shown.formatLat(), coordStyle, StuntColors.OnBrand)
                     }
-                    DigitRoll(shown.formatLon(), BandCoordStyle, StuntColors.OnBrand)
+                    DigitRoll(shown.formatLon(), coordStyle, StuntColors.OnBrand)
                 }
             }
             Spacer(Modifier.width(2.dp))
-            val transitioning = state is MockState.Starting || state is MockState.Stopping
+            val stoppable = state.isStoppable()
+            val disabled = state is MockState.Stopping
             Box(
                 Modifier.fillMaxHeight().weight(1f)
-                    .background(if (transitioning) StuntColors.Idle else StuntColors.Content)
+                    .background(if (disabled) StuntColors.Idle else StuntColors.Content)
                     .clickable(
-                        enabled = !transitioning,
+                        enabled = !disabled,
                         role = Role.Button,
-                        onClick = if (running != null) onStop else onStart,
+                        onClick = if (stoppable) onStop else onStart,
                     ),
             ) {
                 Text(
                     stringResource(
                         when (state) {
-                            MockState.Starting -> R.string.band_starting
                             MockState.Stopping -> R.string.band_stopping
-                            is MockState.Running -> R.string.band_stop
+                            is MockState.Running, MockState.Starting -> R.string.band_stop
                             else -> R.string.band_start
                         },
                     ),
-                    style = BandActionStyle,
-                    color = if (transitioning) StuntColors.TextSecondary else StuntColors.OnBrand,
-                    modifier = Modifier.padding(start = 8.dp, top = 12.dp),
+                    style = actionStyle,
+                    color = if (disabled) StuntColors.TextSecondary else StuntColors.OnBrand,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp, top = 12.dp, end = 6.dp),
                 )
             }
         }
@@ -472,7 +638,7 @@ private fun Cables(modifier: Modifier) {
 
 /** 1×3 light readouts: SOURCE / ACC / UP. Only fields MockState.Running already has. */
 @Composable
-private fun Readouts(running: MockState.Running?, now: State<Long>) {
+private fun Readouts(running: MockState.Running?, elapsedNowMs: State<Long>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val metres = stringResource(R.string.unit_metres)
         val source = running?.let { r ->
@@ -484,16 +650,22 @@ private fun Readouts(running: MockState.Running?, now: State<Long>) {
         }
         ReadoutTile("SOURCE", source ?: "—", Modifier.weight(1f))
         ReadoutTile("ACC", running?.let { String.format(Locale.ROOT, "±%.1f %s", it.accuracyM, metres) } ?: "—", Modifier.weight(1f))
-        ReadoutTile("UP", running?.let { uptime(it, now) } ?: "—", Modifier.weight(1f))
+        UptimeReadoutTile(running, elapsedNowMs, Modifier.weight(1f))
     }
 }
 
-/** mm:ss since the run started. Reads the per-second clock, so only this tile recomposes each second. */
+/** Isolated UP readout so only this tile recomposes each monotonic second tick. */
 @Composable
-private fun uptime(running: MockState.Running, now: State<Long>): String {
-    now.value // recompose on each tick
-    val s = (SystemClock.elapsedRealtime() - running.startedAtElapsedMs) / 1000
-    return String.format(Locale.ROOT, "%02d:%02d", s / 60, s % 60)
+private fun UptimeReadoutTile(running: MockState.Running?, elapsedNowMs: State<Long>, modifier: Modifier) {
+    val value = running?.let {
+        val snapshot = evaluatePushFreshness(
+            nowElapsedMs = elapsedNowMs.value,
+            startedAtElapsedMs = it.startedAtElapsedMs,
+            lastPushElapsedMs = it.lastPushElapsedMs,
+        )
+        formatUptime(snapshot.uptimeSeconds)
+    } ?: "—"
+    ReadoutTile("UP", value, modifier)
 }
 
 @Composable
@@ -518,19 +690,23 @@ private class ClockRing(val ring: PushRing) {
  * is still (§6.8: nothing animates off screen; §6.11.2: Idle does not spin).
  */
 @Composable
-private fun rememberClockRing(running: MockState.Running?, resumed: Boolean): ClockRing {
+private fun rememberClockRing(running: MockState.Running?, resumed: Boolean, reducedMotion: Boolean): ClockRing {
     val clock = remember { ClockRing(PushRing()) }
     val count = rememberUpdatedState(running?.pushCount)
     if (running != null && resumed) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(reducedMotion) {
             try {
                 while (true) {
                     val ms = System.currentTimeMillis()
                     clock.now.longValue = ms / 1000
                     count.value?.let { clock.ring.observe(ms / 1000, it) }
-                    launch {
-                        clock.head.snapTo(0f)
-                        clock.head.animateTo(1f, tween(120, easing = EnterEasing))
+                    if (reducedMotion) {
+                        clock.head.snapTo(1f)
+                    } else {
+                        launch {
+                            clock.head.snapTo(0f)
+                            clock.head.animateTo(1f, tween(120, easing = EnterEasing))
+                        }
                     }
                     delay(1000 - ms % 1000)
                 }
@@ -538,13 +714,17 @@ private fun rememberClockRing(running: MockState.Running?, resumed: Boolean): Cl
                 clock.ring.pause()
             }
         }
-        LaunchedEffect(running.pushCount) {
+        LaunchedEffect(running.pushCount, reducedMotion) {
             val s = System.currentTimeMillis() / 1000
             clock.ring.observe(s, running.pushCount)
             if (clock.ring.cellAt(Math.floorMod(s, 60L).toInt(), s) == PushRing.Cell.Lit && clock.litSecond != s) {
                 clock.litSecond = s
-                clock.lit.snapTo(0f)
-                clock.lit.animateTo(1f, tween(160))
+                if (reducedMotion) {
+                    clock.lit.snapTo(1f)
+                } else {
+                    clock.lit.snapTo(0f)
+                    clock.lit.animateTo(1f, tween(160))
+                }
             }
         }
     }
