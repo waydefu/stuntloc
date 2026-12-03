@@ -46,6 +46,12 @@ android {
     }
 }
 
+// The font licences ship inside the APK so the technical page can show them in full (OFL 1.1 requires the
+// licence to accompany the fonts). One copy, at the repo root, served as assets: assets/OFL-*.txt.
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addStaticSourceDirectory("../licenses") }
+}
+
 dependencies {
     implementation(project(":core"))
 

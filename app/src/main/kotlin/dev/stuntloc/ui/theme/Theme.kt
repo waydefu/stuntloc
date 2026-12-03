@@ -2,17 +2,19 @@ package dev.stuntloc.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 
 /**
- * One fixed dark scheme. No light variant, no dynamic colour, and `isSystemInDarkTheme` is never consulted.
- *
- * This is a decision, not an omission: the industrial look is carried by a lot of greyscale with exactly one
- * accent glowing, and both a light scheme and system-sourced colours would break that rule.
+ * One fixed dark scheme for the page and Material chrome, and no dynamic colour: the industrial look is a lot of
+ * greyscale with one accent lit. The only thing that switches is the panel look ([PanelMode]), whose default follows
+ * the system dark setting.
  */
 private val StuntColorScheme = darkColorScheme(
-    primary = StuntColors.Running,
-    onPrimary = StuntColors.Background,
+    // Focused fields, switches and other Material chrome take the lemon chrome colour (§6.11.1).
+    primary = StuntColors.Brand,
+    onPrimary = StuntColors.OnBrand,
     secondary = StuntColors.Pending,
     onSecondary = StuntColors.Background,
     error = StuntColors.Failed,
@@ -26,12 +28,21 @@ private val StuntColorScheme = darkColorScheme(
     outline = StuntColors.Idle,
 )
 
+/** Light document panels (Endfield) or all-dark. Stored by name in settings. */
+enum class PanelMode { System, Light, Dark }
+
 @Composable
-fun StuntLocTheme(content: @Composable () -> Unit) {
+fun StuntLocTheme(panelMode: PanelMode = PanelMode.System, content: @Composable () -> Unit) {
+    val dark = when (panelMode) {
+        PanelMode.System -> isSystemInDarkTheme()
+        PanelMode.Light -> false
+        PanelMode.Dark -> true
+    }
     MaterialTheme(
         colorScheme = StuntColorScheme,
         typography = StuntTypography,
         shapes = StuntShapes,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalPanelInk provides if (dark) OnDarkPanel else OnLight, content = content)
+    }
 }

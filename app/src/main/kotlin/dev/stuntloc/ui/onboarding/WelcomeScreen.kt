@@ -1,6 +1,7 @@
 package dev.stuntloc.ui.onboarding
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,90 +10,149 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
-import dev.stuntloc.ui.components.EfPanel
-import dev.stuntloc.ui.components.ScrambleText
-import dev.stuntloc.ui.components.hazardStripes
+import dev.stuntloc.ui.components.PanelTitleBar
 import dev.stuntloc.ui.components.reveal
-import androidx.compose.ui.graphics.Color
+import dev.stuntloc.ui.theme.LocalInk
+import dev.stuntloc.ui.theme.LocalPanelInk
+import dev.stuntloc.ui.theme.PanelShape
+import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
- * The warning (DESIGN.md §6.2 as revised in §6.9): one screen, readable at a glance, accept available at once.
+ * The warning (DESIGN.md §6.11.3): one panel on a dark field — dark title bar, light body — readable at a glance,
+ * accept available at once (forced scrolling only made people skim faster). The one fact that has to land: the
+ * sticker cannot be removed.
  *
- * The first version made the user scroll to the bottom before the button enabled; on the device that read as
- * long and obstructive, and forced scrolling only makes people skim faster. What has to land is one fact — the
- * sticker cannot be removed — so the page now says exactly that and lets go.
+ * At large font scales only the panel body scrolls; the accept button stays pinned to the panel's bottom.
  */
 @Composable
 fun WelcomeScreen(onAccept: () -> Unit, onTech: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(StuntColors.Background)) {
-        // Hazard band: the one place stripes are used.
-        Spacer(Modifier.fillMaxWidth().height(14.dp).hazardStripes())
+    val ink = LocalPanelInk.current
+    Column(modifier.fillMaxSize().background(StuntColors.Background).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        // Tiny code line and a 1dp white arc above the panel: decoration, static.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("▬▬ ", style = UnitStyle, color = StuntColors.Brand)
+            Text("◦◦◦ STL-01 ·· MOCK/TEST", style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
+            Text("═", style = UnitStyle, color = StuntColors.TextSecondary)
+        }
+        Spacer(
+            Modifier.fillMaxWidth().height(18.dp).drawBehind {
+                val r = size.width * 1.4f
+                drawArc(
+                    StuntColors.TextPrimary, startAngle = 250f, sweepAngle = 40f, useCenter = false,
+                    topLeft = Offset(size.width / 2 - r, 6.dp.toPx()), size = Size(r * 2, r * 2), style = Stroke(1.dp.toPx()),
+                )
+            },
+        )
 
-        Column(Modifier.weight(1f).padding(horizontal = 24.dp, vertical = 28.dp)) {
-            ScrambleText("NOTICE // READ FIRST", style = UnitStyle, color = StuntColors.Brand)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                stringResource(R.string.warn_headline),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
-                color = StuntColors.TextPrimary,
-                modifier = Modifier.reveal(0),
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                stringResource(R.string.warn_short),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
-                color = StuntColors.TextPrimary,
-                modifier = Modifier.reveal(1),
-            )
-            Spacer(Modifier.height(22.dp))
-
-            EfPanel(index = "!!", code = "SPEC // INGREDIENTS", title = stringResource(R.string.warn_label_title), order = 2) {
-                LabelRow(stringResource(R.string.warn_label_1), "100%")
-                LabelRow(stringResource(R.string.warn_label_2), "0%")
-                LabelRow(stringResource(R.string.warn_label_3), "0%")
-                LabelRow(stringResource(R.string.warn_label_4), stringResource(R.string.warn_label_over), StuntColors.Brand)
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Column(Modifier.reveal(3)) {
-                Text(stringResource(R.string.warn_good_for), style = MaterialTheme.typography.bodyMedium, color = StuntColors.Running)
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.warn_bad_for), style = MaterialTheme.typography.bodyMedium, color = StuntColors.Pending)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().reveal(0)
+                .clip(PanelShape).background(ink.fill).border(1.dp, ink.line, PanelShape),
+        ) {
+            PanelTitleBar(index = "01", code = "BRIEFING", title = "// " + stringResource(R.string.warn_brief))
+            CompositionLocalProvider(LocalInk provides ink) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(
+                        stringResource(R.string.warn_headline),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Black),
+                        color = ink.text,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.warn_short),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        color = ink.text,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text("■ " + stringResource(R.string.warn_label_title), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = ink.text)
+                    Spacer(Modifier.height(4.dp))
+                    LabelRow(stringResource(R.string.warn_label_1)) { Text("100%", style = ReadoutStyle, color = ink.text) }
+                    LabelRow(stringResource(R.string.warn_label_2)) { Text("0%", style = ReadoutStyle, color = ink.text) }
+                    LabelRow(stringResource(R.string.warn_label_3)) { Text("0%", style = ReadoutStyle, color = ink.text) }
+                    LabelRow(stringResource(R.string.warn_label_4)) {
+                        Text(
+                            stringResource(R.string.warn_label_over),
+                            style = UnitStyle.copy(fontWeight = FontWeight.Bold),
+                            color = StuntColors.OnBrand,
+                            modifier = Modifier.background(StuntColors.Content, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text("✓ " + stringResource(R.string.warn_good_for), style = MaterialTheme.typography.bodyMedium, color = ink.text)
+                    Spacer(Modifier.height(4.dp))
+                    Text("✕ " + stringResource(R.string.warn_bad_for), style = MaterialTheme.typography.bodyMedium, color = ink.text)
+                }
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EfButton(stringResource(R.string.warn_accept), onAccept, style = EfButtonStyle.Primary)
+                    Text(
+                        stringResource(R.string.tech_details),
+                        style = UnitStyle,
+                        color = ink.text2,
+                        modifier = Modifier.clickable(role = Role.Button, onClick = onTech).padding(12.dp),
+                    )
+                }
             }
         }
 
-        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            EfButton(stringResource(R.string.warn_accept), onAccept, style = EfButtonStyle.Primary)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(R.string.tech_details),
-                style = UnitStyle,
-                color = StuntColors.TextSecondary,
-                modifier = Modifier.clickable(onClick = onTech).padding(10.dp),
-            )
+        // Ruler and scattered marks under the panel.
+        Spacer(
+            Modifier.fillMaxWidth().height(22.dp).drawBehind {
+                val mid = size.width / 2
+                val step = 10.dp.toPx()
+                for (k in -3..3) {
+                    val h = if (k == 0) 10.dp.toPx() else 6.dp.toPx()
+                    drawLine(StuntColors.TextSecondary, Offset(mid + k * step, 8.dp.toPx()), Offset(mid + k * step, 8.dp.toPx() + h), 1.dp.toPx())
+                }
+                drawLine(StuntColors.TextSecondary, Offset(mid - 3 * step, 8.dp.toPx()), Offset(mid + 3 * step, 8.dp.toPx()), 1.dp.toPx())
+            },
+        )
+        Row {
+            Text("+", style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
+            Text("⁂", style = UnitStyle, color = StuntColors.TextSecondary)
         }
     }
 }
 
+/** "name ·········· value": a dotted leader so the values line up like a nutrition label. */
 @Composable
-private fun LabelRow(name: String, value: String, valueColor: Color = StuntColors.TextPrimary) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(name, style = MaterialTheme.typography.bodyMedium, color = StuntColors.TextPrimary, modifier = Modifier.weight(1f))
-        Text(value, style = ReadoutStyle, color = valueColor)
+private fun LabelRow(name: String, value: @Composable () -> Unit) {
+    val ink = LocalInk.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.bodyMedium, color = ink.text)
+        Spacer(
+            Modifier.weight(1f).height(10.dp).padding(horizontal = 6.dp).drawBehind {
+                drawLine(
+                    ink.text2, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx())),
+                )
+            },
+        )
+        Spacer(Modifier.width(2.dp))
+        value()
     }
 }

@@ -9,18 +9,15 @@
 
     <!-- Home. The flag line is plain language first, the token second. -->
     <string name="home_start">開始推送</string>
-    <string name="home_stop">停止推送</string>
     <string name="flag_ok">標記正常</string>
     <string name="flag_unverified">推送中，尚未驗證</string>
     <string name="flag_off">未推送</string>
+    <string name="flag_starting">啟動中</string>
+    <string name="flag_stopping">停止中</string>
     <string name="token_mock_true">isMock = true</string>
     <string name="token_mock_unknown">isMock = ?</string>
     <string name="token_mock_idle">isMock = —</string>
 
-    <string name="label_pushes">推送</string>
-    <string name="label_elapsed">執行</string>
-    <string name="unit_times">次</string>
-    <string name="unit_seconds">s</string>
     <string name="unit_metres">m</string>
 
     <string name="source_fixed">固定座標</string>
@@ -36,9 +33,19 @@
     <string name="need_dev_options">還沒被選為模擬位置應用程式。推送會被系統靜默丟掉——這是實際推一筆讀回來驗證出來的，不是靠例外判斷。</string>
     <string name="need_dev_options_action">開啟開發人員選項</string>
     <string name="failed_prefix">失敗：%1$s</string>
+    <string name="failed_fgs_not_allowed">系統目前不允許啟動定位前景服務，請切回 App 畫面後再試。</string>
+    <string name="failed_security">缺少啟動定位前景服務所需的系統權限。</string>
+    <string name="failed_route_too_large">路線資料過大，無法傳遞給定位服務，請縮減路線點數後再試。</string>
+    <string name="failed_start_runtime">啟動定位服務失敗：%1$s</string>
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
     <string name="tab_home">首頁</string>
+    <string name="strip_running_ok">推送中 · 標記正常</string>
+    <string name="strip_running_unverified">推送中 · 尚未驗證</string>
+    <string name="strip_pending">需要授權</string>
+    <string name="strip_starting">啟動中…</string>
+    <string name="strip_stopping">停止中…</string>
+    <string name="strip_failed">失敗 · 點此查看</string>
     <string name="tab_picker">選點</string>
     <string name="tab_route">路線</string>
     <string name="tab_scenario">情境</string>
@@ -56,6 +63,10 @@
     <string name="warn_label_over">超標</string>
     <string name="warn_good_for">適合：測你自己寫的定位程式</string>
     <string name="warn_bad_for">不適合：任何會檢查那張貼紙的 App（它一眼就看到，不用找）</string>
+    <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
+    <string name="need_background_action">允許背景執行</string>
+    <string name="need_notifications">未允許通知權限：切換到背景時不會顯示通知列的停止按鈕，請回 App 內停止。</string>
+    <string name="need_notifications_action">允許通知</string>
     <string name="warn_accept">好啦我知道了</string>
     <string name="tech_details">技術細節 →</string>
 
@@ -69,7 +80,19 @@
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_reread_warning">重看開場警語</string>
-    <string name="settings_tech">技術細節</string>
+    <string name="settings_tech">技術細節（含字體授權）</string>
+    <string name="settings_look_title">外觀</string>
+    <string name="settings_panel">面板顏色</string>
+    <string name="panel_system">跟隨系統</string>
+    <string name="panel_light">淺色面板</string>
+    <string name="panel_dark">全深色</string>
+    <string name="source_route_pct">路線 %1$d%%</string>
+    <string name="route_progress">進度</string>
+    <string name="tech_fonts_title">字體授權</string>
+    <string name="tech_fonts_intro">內附兩款字體，皆以 SIL Open Font License 1.1 授權。</string>
+    <string name="tech_font_show">展開 OFL 全文</string>
+    <string name="tech_font_hide">收起</string>
+    <string name="warn_brief">開場須知</string>
 
     <!-- Picker -->
     <string name="picker_input">座標（緯度, 經度）</string>
@@ -104,8 +127,12 @@
     <string name="scenario_teleport">瞬移 50 km</string>
     <string name="scenario_teleport_expect">測你的瞬移偵測</string>
     <!-- v2 panel titles and new controls -->
-    <string name="home_status_title">推送狀態</string>
-    <string name="home_telemetry_title">推送紀錄</string>
+    <string name="band_latest">最新座標</string>
+    <string name="band_target">目標</string>
+    <string name="band_start">▶ 開始</string>
+    <string name="band_stop">■ 停止</string>
+    <string name="band_starting">啟動中</string>
+    <string name="band_stopping">停止中</string>
     <string name="picker_search_title">搜尋地點</string>
     <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
     <string name="picker_search">搜尋</string>

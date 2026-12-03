@@ -1,6 +1,7 @@
 package dev.stuntloc.route
 
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.io.readAtMost
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import javax.xml.parsers.DocumentBuilderFactory
@@ -37,24 +38,50 @@ object GpxParser {
         require(bytes.size <= MAX_BYTES) {
             "file is ${bytes.size} bytes, limit is $MAX_BYTES"
         }
+        require(!containsDoctype(bytes)) { "DOCTYPE is not allowed in a GPX file" }
         parseDocument(ByteArrayInputStream(bytes))
     }
 
     /** Reads at most [MAX_BYTES] + 1 to detect oversize without buffering it all. */
     fun parse(input: InputStream): Result<List<GpxTrack>> = runCatching {
-        val bytes = input.readNBytes(MAX_BYTES + 1)
-        require(bytes.isNotEmpty()) { "file is empty" }
+        val bytes = input.readAtMost(MAX_BYTES + 1)
         require(bytes.size <= MAX_BYTES) { "file exceeds $MAX_BYTES bytes" }
-        parseDocument(ByteArrayInputStream(bytes))
+        parse(bytes).getOrThrow()
+    }
+
+    /**
+     * DOCTYPE check done by us, before any parser sees the bytes. The JVM's Xerces
+     * also refuses it via a feature flag below, but Android's DocumentBuilderFactory
+     * throws on that flag (it supports only the namespace and validation features),
+     * which made every import fail on the device. Stride 2 covers UTF-16 in either
+     * byte order. shortcut: UTF-32 files are not scanned; Android's parser does not
+     * read UTF-32 anyway, revisit if it ever does.
+     */
+    internal fun containsDoctype(bytes: ByteArray): Boolean {
+        val p = "<!DOCTYPE"
+        for (stride in 1..2) {
+            for (start in 0 until stride) {
+                var i = start
+                while (i + (p.length - 1) * stride < bytes.size) {
+                    if (p.indices.all { k -> bytes[i + k * stride].toInt().toChar().uppercaseChar() == p[k] }) return true
+                    i += stride
+                }
+            }
+        }
+        return false
     }
 
     private fun parseDocument(input: InputStream): List<GpxTrack> {
         val factory = DocumentBuilderFactory.newInstance().apply {
-            // Rejects any DOCTYPE, which closes XXE and billion-laughs in one go.
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            isXIncludeAware = false
+            // Second line of defence behind containsDoctype(). Xerces (JVM) knows these;
+            // Android's factory throws on any of them, so each is best-effort. Android's
+            // parser (KXml) never fetches external entities, and containsDoctype() keeps
+            // internal entity expansion (billion laughs) out.
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            // Off by default; Android's factory throws UnsupportedOperationException on the setter.
+            runCatching { isXIncludeAware = false }
             isExpandEntityReferences = false
             // Wildcard namespace lookups below need this; it also makes files
             // that use a prefix (gpx:trkpt) parse the same as those that don't.

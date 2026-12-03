@@ -28,74 +28,116 @@ import dev.stuntloc.R
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.ui.components.EfButton
-import dev.stuntloc.ui.components.EfButtonStyle
-import dev.stuntloc.ui.components.EfPanel
+import dev.stuntloc.ui.components.EfSegmented
+import dev.stuntloc.ui.components.SectionHeading
+import dev.stuntloc.ui.components.Segment
+import dev.stuntloc.ui.components.inkFieldColors
+import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.ReadoutStyle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
- * Settings overlay: the map style URL, and the standing way back to the technical page and the warning.
- * The style URL is a setting because the default tile host is donation-funded with no SLA (DESIGN.md §7).
+ * Settings page (§6.11.3): lemon section bars over dark rows (`surface.row`), outline buttons. The style URL is a
+ * setting because the default tile host is donation-funded with no SLA (DESIGN.md §7). The panel look is here too:
+ * light document panels or all-dark, following the system by default.
  */
 @Composable
 fun SettingsScreen(
     settings: Settings,
     onSaveMapStyle: (String) -> Unit,
+    onPanelMode: (PanelMode) -> Unit,
     onTech: () -> Unit,
     onRereadWarning: () -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
 
-    Column(modifier.fillMaxSize().background(StuntColors.Background)) {
-        OverlayHeader(code = "CONFIG // LOCAL", title = stringResource(R.string.settings), onClose = onClose)
-
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            EfPanel(index = "01", code = "MAP // STYLE SOURCE", title = stringResource(R.string.settings_map_title), order = 0) {
-                Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = styleUrl,
-                    onValueChange = { styleUrl = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.settings_map_style), style = UnitStyle) },
-                    textStyle = UnitStyle.copy(color = StuntColors.TextPrimary),
-                    modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier.fillMaxSize().background(StuntColors.Background).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        SectionHeading(stringResource(R.string.settings_map_title))
+        DarkRow {
+            OutlinedTextField(
+                value = styleUrl,
+                onValueChange = { styleUrl = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.settings_map_style), style = UnitStyle) },
+                textStyle = UnitStyle,
+                colors = inkFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row {
+            Box(Modifier.weight(1f)) {
+                EfButton(
+                    stringResource(R.string.settings_save),
+                    // Only an http(s) URL is worth handing to MapLibre; anything else would blank the map.
+                    enabled = styleUrl.startsWith("https://") || styleUrl.startsWith("http://"),
+                    onClick = { onSaveMapStyle(styleUrl.trim()) },
                 )
-                Spacer(Modifier.height(10.dp))
-                Row {
-                    Box(Modifier.weight(1f)) {
-                        EfButton(
-                            stringResource(R.string.settings_save),
-                            style = EfButtonStyle.Primary,
-                            // Only an http(s) URL is worth handing to MapLibre; anything else would blank the map.
-                            enabled = styleUrl.startsWith("https://") || styleUrl.startsWith("http://"),
-                            onClick = { onSaveMapStyle(styleUrl.trim()) },
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f)) {
-                        EfButton(stringResource(R.string.settings_reset), onClick = {
-                            styleUrl = SettingsDefaults.MAP_STYLE_URL
-                            onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL)
-                        })
-                    }
-                }
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            EfPanel(index = "02", code = "DOCS // NOTICE", title = stringResource(R.string.settings_info_title), order = 1) {
-                EfButton(stringResource(R.string.settings_tech), onTech)
-                Spacer(Modifier.height(10.dp))
-                EfButton(stringResource(R.string.settings_reread_warning), onRereadWarning)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                EfButton(stringResource(R.string.settings_reset), onClick = {
+                    styleUrl = SettingsDefaults.MAP_STYLE_URL
+                    onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL)
+                })
             }
         }
+
+        SectionHeading(stringResource(R.string.settings_look_title))
+        DarkRow {
+            Text(stringResource(R.string.settings_panel), style = UnitStyle, color = StuntColors.TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            val modes = listOf(PanelMode.System to R.string.panel_system, PanelMode.Light to R.string.panel_light, PanelMode.Dark to R.string.panel_dark)
+            EfSegmented(
+                options = modes.map { Segment(stringResource(it.second), "") },
+                selected = modes.indexOfFirst { it.first == settings.panelMode },
+                onSelect = { onPanelMode(modes[it].first) },
+            )
+        }
+
+        SectionHeading(stringResource(R.string.settings_info_title))
+        LinkRow(stringResource(R.string.settings_reread_warning), onRereadWarning)
+        Spacer(Modifier.height(2.dp))
+        LinkRow(stringResource(R.string.settings_tech), onTech)
+        Spacer(Modifier.height(16.dp))
     }
 }
+
+/** A `surface.row` block. */
+@Composable
+private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(StuntColors.Row, RowShape).padding(12.dp), content = content)
+}
+
+/** A row that opens something: label and ›. */
+@Composable
+private fun LinkRow(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).background(StuntColors.Row, RowShape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = StuntColors.TextPrimary, modifier = Modifier.weight(1f))
+        Text("›", style = ReadoutStyle, color = StuntColors.TextSecondary)
+    }
+}
+
+/** Rows and inputs take 2dp corners (§6.11.1). */
+private val RowShape = RoundedCornerShape(2.dp)
 
 /** Header for full-screen overlays: decoding code, title, and a close button. Shared with the technical page. */
 @Composable
@@ -108,7 +150,7 @@ internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
             ScrambleText(code, style = UnitStyle, color = StuntColors.Brand)
             Text(title, style = DisplayStyle, color = StuntColors.TextPrimary)
         }
-        Box(Modifier.width(96.dp)) {
+        Box(Modifier.width(120.dp)) {
             EfButton(stringResource(R.string.close), onClose)
         }
     }

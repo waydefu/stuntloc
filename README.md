@@ -35,6 +35,6 @@
 
 ## 授權
 
-程式碼：[Apache License 2.0](LICENSE)。字型：JetBrains Mono、Orbitron，皆為 SIL OFL 1.1，見 [licenses/](licenses/)。
+程式碼：[Apache License 2.0](LICENSE)。字型：JetBrains Mono、Space Grotesk，皆為 SIL OFL 1.1，見 [licenses/](licenses/)。
 
 介面風格受《明日方舟：終末地》啟發，未使用任何該遊戲的素材、字型或標誌。

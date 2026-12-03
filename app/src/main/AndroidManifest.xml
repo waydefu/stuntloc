@@ -25,6 +25,14 @@
     -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!--
+      Lets the app show the system "allow to run in the background?" dialog. Without the exemption HyperOS disables
+      the wake lock and stops the push loop seconds after the app leaves the foreground (seen on the device,
+      2026-12-03: `dumpsys power` listed 'stuntloc:push' as DISABLED and the last mock fix froze at that moment).
+      Normal-level permission; nothing is exempted until the user says yes in the dialog.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Map tiles, the map style (fetched and rewritten by MapStyleLoader), and place-name search. -->
     <uses-permission android:name="android.permission.INTERNET" />
 

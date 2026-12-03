@@ -1,12 +1,20 @@
 package dev.stuntloc
 
+import kotlinx.coroutines.flow.first
+import android.content.pm.ApplicationInfo
 import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.TransactionTooLargeException
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -37,6 +45,7 @@ import dev.stuntloc.ui.StuntApp
 import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.WelcomeScreen
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntLocTheme
 import kotlinx.coroutines.launch
 
@@ -67,16 +76,18 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
+        refreshCapabilities()
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) pending?.let(::push)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        refreshCapabilities()
         setContent {
-            StuntLocTheme {
+            val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
+            StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
-                val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
                     val s = settings
@@ -89,6 +100,8 @@ class MainActivity : ComponentActivity() {
                             else -> StuntApp(
                                 state = state,
                                 settings = s,
+                                backgroundRestricted = backgroundRestricted,
+                                notificationMissing = notificationMissing,
                                 actions = StuntActions(
                                     startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                     startPoints = { points, source, speedMps, loop ->
@@ -98,9 +111,12 @@ class MainActivity : ComponentActivity() {
                                     requestPermission = ::requestPermissions,
                                     openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                                     openDevOptions = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
+                                    allowBackground = ::requestBackgroundExemption,
+                                    allowNotifications = ::allowNotifications,
                                     setTarget = { save { setTarget(it) } },
                                     setRadius = { save { setRadius(it) } },
                                     setMapStyleUrl = { save { setMapStyleUrl(it) } },
+                                    setPanelMode = { save { setPanelMode(it) } },
                                     setSpeedKmh = { save { setSpeedKmh(it) } },
                                     setLoopRoute = { save { setLoopRoute(it) } },
                                     rereadWarning = { save { setWarningRead(false) } },
@@ -114,6 +130,20 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Debug builds only: lets adb drive what HyperOS will not let it tap, for the on-device checks in DESIGN.md
+     * §6.11.6 item 3. `am start -n dev.stuntloc/.MainActivity -f 0x20000000 --es debug start|stop|stall`.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        when (intent.getStringExtra("debug")) {
+            "start" -> lifecycleScope.launch { push(PushRequest(listOf(settingsStore.settings.first().target), MockSource.Fixed)) }
+            "stop" -> MockService.stop(this)
+            "stall" -> MockService.debugStall(this)
+        }
+    }
+
+    /**
      * Re-checks a gate when the user comes back from fixing it.
      *
      * Gate states are written once, when "start" is pressed. Without this, a user who turned location on in
@@ -123,6 +153,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        refreshCapabilities()
         when (MockStateHolder.state.value) {
             MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> pending?.let(::push)
             // Clearing this one needs a probe, which only the service runs; offer "start" again instead.
@@ -142,6 +173,8 @@ class MainActivity : ComponentActivity() {
      * catch it first.
      */
     private fun push(request: PushRequest) {
+        val current = MockStateHolder.state.value
+        if (current is MockState.Starting || current is MockState.Stopping) return
         pending = request
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION,
@@ -154,17 +187,36 @@ class MainActivity : ComponentActivity() {
             MockStateHolder.set(MockState.NeedLocationEnabled)
             return
         }
-        // Clear the gate before starting. The permission dialog's result callback calls this, and onResume runs
-        // right after it; leaving the gate state in place would make onResume start the service a second time.
+        // Transition atomically before starting so interleaved permission callbacks and onResume() cannot launch a
+        // second service. Clear pending only after tryStart() succeeds.
+        if (!MockStateHolder.tryStart()) return
         pending = null
-        MockStateHolder.set(MockState.Idle)
-        MockService.start(
-            context = this,
-            points = request.points,
-            source = request.source,
-            speedMps = request.speedMps,
-            loopRoute = request.loop,
-        )
+        try {
+            MockService.start(
+                context = this,
+                points = request.points,
+                source = request.source,
+                speedMps = request.speedMps,
+                loopRoute = request.loop,
+            )
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            Log.e(TAG, "foreground service start not allowed", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_fgs_not_allowed)))
+        } catch (e: SecurityException) {
+            Log.e(TAG, "mock service start security exception", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_security)))
+        } catch (e: TransactionTooLargeException) {
+            Log.e(TAG, "mock service start transaction too large", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_route_too_large)))
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "mock service start failed", e)
+            val reason = if (e.cause is TransactionTooLargeException) {
+                getString(R.string.failed_route_too_large)
+            } else {
+                getString(R.string.failed_start_runtime, e.javaClass.simpleName)
+            }
+            MockStateHolder.set(MockState.Failed(reason))
+        }
     }
 
     private fun requestPermissions() {
@@ -183,6 +235,55 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(action: String) = startActivity(Intent(action))
+
+    /**
+     * True while the system may stop the push loop once the app is backgrounded (no battery-optimisation exemption).
+     * Re-read in onResume, so coming back from the dialog or from Settings updates the warning.
+     */
+    private var backgroundRestricted by mutableStateOf(false)
+
+    /**
+     * True while POST_NOTIFICATIONS is missing on API 33+. Pushing still works, but the ongoing notification
+     * (and its Stop action) will not appear when backgrounded.
+     */
+    private var notificationMissing by mutableStateOf(false)
+
+    private fun refreshCapabilities() {
+        backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        notificationMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Re-prompts when rationale is appropriate; otherwise opens notification settings (or app details). */
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            return
+        }
+        val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(settings)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    /** The system's one-tap dialog; the app's own settings page if a vendor ROM does not offer it. */
+    private fun requestBackgroundExemption() {
+        val dialog = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        try {
+            startActivity(dialog)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    companion object {
+        private const val TAG = "MainActivity"
+    }
 }
 
 /** The warning page, with the technical page one tap away. Back from the technical page returns here. */

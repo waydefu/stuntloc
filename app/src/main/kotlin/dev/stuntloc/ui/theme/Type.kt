@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
 
@@ -45,17 +46,20 @@ object StuntFonts {
         ),
     )
 
-    /** Orbitron. Wide and technical; Latin only. */
+    /**
+     * Space Grotesk. Normal width, round O, low-contrast geometric skeleton — the closest OFL match to Endfield's
+     * Latin (DESIGN.md §6.11.1); the v2 face was square and wide, the opposite. Latin only.
+     */
     val Display = FontFamily(
         Font(
-            R.font.orbitron,
+            R.font.spacegrotesk,
             weight = FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500)),
         ),
         Font(
-            R.font.orbitron,
-            weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+            R.font.spacegrotesk,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
     )
 }
@@ -91,9 +95,18 @@ val UnitStyle = TextStyle(
 /** Latin-only headers such as STUNTLOC. */
 val DisplayStyle = TextStyle(
     fontFamily = StuntFonts.Display,
-    fontWeight = FontWeight.Bold,
+    fontWeight = FontWeight.Medium,
     fontSize = 18.sp,
-    letterSpacing = 3.sp,
+    letterSpacing = 0.08.em,
+)
+
+/** Big focal numbers (push count, scenario index). Tabular figures so a rolling digit does not shift its row. */
+val BigNumberStyle = TextStyle(
+    fontFamily = StuntFonts.Display,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 40.sp,
+    lineHeight = 44.sp,
+    fontFeatureSettings = "tnum",
 )
 
 /**

@@ -8,6 +8,15 @@ import android.os.SystemClock
 import android.util.Log
 import dev.stuntloc.geo.LatLng
 
+/** Outcome of attempting to disable and remove all registered mock location providers. */
+sealed interface CleanupResult {
+    /** Every target provider was removed or was confirmed not registered (`IllegalArgumentException`). */
+    data object Cleaned : CleanupResult
+
+    /** Removal could not be confirmed for one or more providers (e.g. `SecurityException` or unexpected error). */
+    data class Failed(val failures: Map<String, Throwable>) : CleanupResult
+}
+
 /**
  * The only class that talks to [LocationManager]'s test-provider API.
  *
@@ -24,9 +33,6 @@ class MockEngine(context: Context) {
 
     private val locationManager: LocationManager =
         context.getSystemService(LocationManager::class.java)
-
-    /** True once [start] has added the providers, so [stop] knows there is something to remove. */
-    private var started = false
 
     /**
      * Both platform providers apps actually ask for by name. The fused provider that Google Maps reads is Play
@@ -62,7 +68,6 @@ class MockEngine(context: Context) {
             )
             locationManager.setTestProviderEnabled(provider, true)
         }
-        started = true
     }.onFailure { Log.w(TAG, "start failed", it) }
 
     /**
@@ -82,9 +87,15 @@ class MockEngine(context: Context) {
     }.onFailure { Log.w(TAG, "push failed", it) }
 
     /** Last position the system holds for the GPS provider, used by [MockProbe] to read a push back. */
-    fun lastKnown(): Location? = runCatching {
-        locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-    }.getOrNull()
+    fun lastKnown(): Result<Location?> = try {
+        Result.success(locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER))
+    } catch (e: SecurityException) {
+        Log.w(TAG, "lastKnown failed", e)
+        Result.failure(e)
+    } catch (t: Throwable) {
+        Log.w(TAG, "lastKnown failed", t)
+        Result.failure(t)
+    }
 
     /**
      * Removes the test providers.
@@ -92,14 +103,44 @@ class MockEngine(context: Context) {
      * This must run on every exit path. Leaving a test provider registered freezes the device's GPS on the last
      * fake coordinate, so navigation and every other app keep reading it long after this app is gone — the worst
      * failure this tool can cause, and an invisible one.
+     *
+     * Always attempts removal, with no "did start succeed" guard: a start that failed on the second provider has
+     * already registered the first, and a guard would skip exactly that one. An [IllegalArgumentException] means
+     * the provider was not registered; any other failure (such as [SecurityException]) leaves cleanup unconfirmed
+     * and is reported via [CleanupResult.Failed].
      */
-    fun stop() {
-        if (!started) return
+    fun stop(): CleanupResult = removeLeftovers()
+
+    /**
+     * Removes test providers left by an earlier process of this app.
+     *
+     * `onDestroy` never runs when the process is killed (reinstall, force stop, low-memory kill), and the system
+     * does not reliably clear test providers then: after a reinstall on 2026-12-03, `dumpsys location` still showed
+     * `gps provider [mock]` owned by `dev.stuntloc`, holding every app's GPS on the last fake fix. Called from
+     * `Application.onCreate`, where no push can be running yet in this process, so anything registered is residue.
+     *
+     * An [IllegalArgumentException] means the provider was not registered and counts as clean. Any other error
+     * (including [SecurityException] when the mock-location grant is absent or revoked) is returned in
+     * [CleanupResult.Failed] instead of assuming nothing was left behind.
+     */
+    fun removeLeftovers(): CleanupResult {
+        val failures = linkedMapOf<String, Throwable>()
         for (provider in providers) {
             runCatching { locationManager.setTestProviderEnabled(provider, false) }
+                .onFailure { error ->
+                    if (error !is IllegalArgumentException) {
+                        Log.w(TAG, "setTestProviderEnabled($provider, false) failed", error)
+                    }
+                }
             runCatching { locationManager.removeTestProvider(provider) }
+                .onFailure { error ->
+                    if (error !is IllegalArgumentException) {
+                        Log.w(TAG, "removeTestProvider($provider) failed", error)
+                        failures[provider] = error
+                    }
+                }
         }
-        started = false
+        return if (failures.isEmpty()) CleanupResult.Cleaned else CleanupResult.Failed(failures)
     }
 
     private fun buildLocation(

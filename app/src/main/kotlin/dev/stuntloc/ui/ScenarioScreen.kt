@@ -1,6 +1,24 @@
 package dev.stuntloc.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
+import dev.stuntloc.mock.MockSource
+import dev.stuntloc.mock.MockState
+import dev.stuntloc.ui.components.inkFieldColors
+import dev.stuntloc.ui.theme.BigNumberStyle
+import dev.stuntloc.ui.theme.LocalInk
+import dev.stuntloc.ui.theme.LocalPanelInk
+import dev.stuntloc.ui.theme.PillShape
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,10 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,16 +56,13 @@ import dev.stuntloc.geo.Scenario
 import dev.stuntloc.geo.ScenarioKind
 import dev.stuntloc.geo.distanceMetres
 import dev.stuntloc.geo.scenarios
-import dev.stuntloc.ui.components.ChamferShape
 import dev.stuntloc.ui.components.EfPanel
-import dev.stuntloc.ui.components.chamferPath
 import dev.stuntloc.ui.components.reveal
+import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
-
-private val TILE_CUT = 8.dp
 
 /**
  * Four test points around the target: centre, just inside, just outside, far away.
@@ -60,6 +73,7 @@ private val TILE_CUT = 8.dp
  */
 @Composable
 fun ScenarioScreen(
+    state: MockState,
     settings: Settings,
     onRadiusChange: (Double) -> Unit,
     onPush: (LatLng) -> Unit,
@@ -71,10 +85,13 @@ fun ScenarioScreen(
     val points = remember(settings.target, radius ?: settings.radiusM) {
         scenarios(settings.target, radius ?: settings.radiusM)
     }
+    // The card being pushed right now: a scenario run whose current point is that card's.
+    val running = (state as? MockState.Running)?.takeIf { it.source == MockSource.Scenario }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         EfPanel(index = "01", code = "SCENARIO // GEOFENCE", title = stringResource(R.string.scenario_title), order = 0) {
-            Text(stringResource(R.string.scenario_intro), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
+            val ink = LocalInk.current
+            Text(stringResource(R.string.scenario_intro), style = MaterialTheme.typography.bodySmall, color = ink.text2)
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = radiusText,
@@ -85,67 +102,118 @@ fun ScenarioScreen(
                 singleLine = true,
                 isError = radius == null,
                 label = { Text(stringResource(R.string.scenario_radius), style = UnitStyle) },
-                textStyle = ReadoutStyle.copy(color = StuntColors.TextPrimary),
+                textStyle = ReadoutStyle,
+                colors = inkFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (radius == null) Text(stringResource(R.string.scenario_radius_bad), style = UnitStyle, color = StuntColors.Failed)
         }
 
-        points.forEachIndexed { i, scenario ->
+        // 2×2 cards (§6.11.3). Each row shares one height so the grid stays even.
+        points.chunked(2).forEachIndexed { row, pair ->
             Spacer(Modifier.height(10.dp))
-            ScenarioTile(i + 1, scenario, settings.target, order = i + 1, onClick = { onPush(scenario.position) })
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEachIndexed { col, scenario ->
+                    val n = row * 2 + col + 1
+                    ScenarioCard(
+                        n = n,
+                        scenario = scenario,
+                        centre = settings.target,
+                        pushCount = running?.takeIf { it.current == scenario.position }?.pushCount,
+                        order = n,
+                        onClick = { onPush(scenario.position) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        enabled = state !is MockState.Starting && state !is MockState.Stopping,
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * A light card: big index, name, the expected verdict as a neutral grey tag (the card says what SHOULD happen; it
+ * does not colour-code pass/fail — judging is the tested system's job), then point and distance. While this card's
+ * point is the one being pushed it gets the amber end block (ref. 07) and an 8-tick arc that steps with each push.
+ */
 @Composable
-private fun ScenarioTile(n: Int, scenario: Scenario, centre: LatLng, order: Int, onClick: () -> Unit) {
-    val (name, expect, accent) = when (scenario.kind) {
-        ScenarioKind.Centre -> Triple(R.string.scenario_centre, R.string.scenario_centre_expect, StuntColors.Running)
-        ScenarioKind.InsideEdge -> Triple(R.string.scenario_inside, R.string.scenario_inside_expect, StuntColors.Running)
-        ScenarioKind.OutsideEdge -> Triple(R.string.scenario_outside, R.string.scenario_outside_expect, StuntColors.Failed)
-        ScenarioKind.Teleport -> Triple(R.string.scenario_teleport, R.string.scenario_teleport_expect, StuntColors.Pending)
+private fun ScenarioCard(
+    n: Int,
+    scenario: Scenario,
+    centre: LatLng,
+    pushCount: Long?,
+    order: Int,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean = true,
+) {
+    val (name, expect) = when (scenario.kind) {
+        ScenarioKind.Centre -> R.string.scenario_centre to R.string.scenario_centre_expect
+        ScenarioKind.InsideEdge -> R.string.scenario_inside to R.string.scenario_inside_expect
+        ScenarioKind.OutsideEdge -> R.string.scenario_outside to R.string.scenario_outside_expect
+        ScenarioKind.Teleport -> R.string.scenario_teleport to R.string.scenario_teleport_expect
     }
-    val metres = distanceMetres(centre, scenario.position)
+    val ink = LocalPanelInk.current
 
     Row(
-        Modifier.fillMaxWidth()
+        modifier
             .reveal(order)
-            .clip(ChamferShape(TILE_CUT))
-            .tileChrome(accent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(PanelShape)
+            .background(ink.fill)
+            .border(1.dp, ink.line, PanelShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = StuntColors.Brand)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(name), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = StuntColors.TextPrimary, modifier = Modifier.weight(1f))
-                Text(stringResource(expect), style = UnitStyle, color = accent)
+        Column(Modifier.weight(1f).padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    "%02d".format(n),
+                    style = BigNumberStyle.copy(fontSize = 28.sp, lineHeight = 30.sp),
+                    color = ink.text,
+                    modifier = Modifier.weight(1f),
+                )
+                if (pushCount != null) PushArc(pushCount, ink.text, ink.line)
             }
             Spacer(Modifier.height(4.dp))
-            Row {
-                Text(scenario.position.format(), style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
-                Text(distanceLabel(metres), style = UnitStyle, color = StuntColors.TextSecondary)
-            }
+            Text(stringResource(name), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = ink.text)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(expect),
+                style = UnitStyle,
+                color = ink.text,
+                modifier = Modifier.background(ink.line, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.weight(1f).height(8.dp))
+            Text(scenario.position.formatLat(), style = UnitStyle, color = ink.text2)
+            Text(scenario.position.formatLon(), style = UnitStyle, color = ink.text2)
+            Text(distanceLabel(distanceMetres(centre, scenario.position)), style = UnitStyle, color = ink.text2)
         }
-        Spacer(Modifier.width(8.dp))
-        Text("›", style = ReadoutStyle, color = StuntColors.Brand)
+        if (pushCount != null) Spacer(Modifier.width(6.dp).fillMaxHeight().background(StuntColors.Content))
     }
 }
 
-/** Surface fill, grid border, and a thin bar in the expectation colour down the left edge. */
-private fun Modifier.tileChrome(accent: Color): Modifier = this.drawWithCache {
-    val stroke = 1.dp.toPx()
-    val fill = chamferPath(size, TILE_CUT.toPx())
-    val border = chamferPath(size, TILE_CUT.toPx(), inset = stroke / 2)
-    onDrawBehind {
-        drawPath(fill, StuntColors.Surface)
-        drawPath(border, StuntColors.GridLine, style = Stroke(stroke))
-        drawRect(accent, size = Size(3.dp.toPx(), size.height))
-    }
+/** Eight ticks on a quarter arc; this push's tick and those before it are lit. Redraws only when the count changes. */
+@Composable
+private fun PushArc(pushCount: Long, lit: Color, dim: Color) {
+    Spacer(
+        Modifier.size(22.dp).drawBehind {
+            val r = size.minDimension
+            val step = (pushCount % 8).toInt()
+            // Centred on the bottom-right corner, sweeping from left to top.
+            val c = Offset(size.width, size.height)
+            for (i in 0 until 8) {
+                val a = Math.toRadians(180.0 + 90.0 * i / 7)
+                val dx = cos(a).toFloat()
+                val dy = sin(a).toFloat()
+                drawLine(
+                    if (i <= step) lit else dim,
+                    Offset(c.x + dx * r * 0.6f, c.y + dy * r * 0.6f),
+                    Offset(c.x + dx * r * 0.95f, c.y + dy * r * 0.95f),
+                    1.5.dp.toPx(),
+                )
+            }
+        },
+    )
 }
 
 /** Measured with the same haversine the target system would use — the number shown is what it will see. */

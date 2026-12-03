@@ -32,20 +32,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.ui.components.ChamferShape
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
-import dev.stuntloc.ui.components.PANEL_CUT
 import dev.stuntloc.ui.components.SegmentedLoader
+import dev.stuntloc.ui.components.inkFieldColors
 import dev.stuntloc.ui.components.panelChrome
+import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.components.reveal
+import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
@@ -60,7 +62,7 @@ import org.maplibre.spatialk.geojson.Position
  * crosshair. Coordinate entry stays, tucked behind a toggle.
  *
  * [mapState] is owned by the app shell, not this screen, so switching tabs does not rebuild the map; it is null
- * while the style is still loading. This file and StuntApp are the only ones that touch the map SDK.
+ * while the style is still loading. The map SDK is touched only here, in HomeScreen, MapLayers and StuntApp.
  */
 @Composable
 fun PickerScreen(
@@ -106,8 +108,9 @@ fun PickerScreen(
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
+            val ink = LocalInk.current
             if (!placeSearch.available) {
-                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -117,10 +120,11 @@ fun PickerScreen(
                         placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
+                        colors = inkFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(84.dp)) {
+                    Box(Modifier.width(124.dp)) {
                         EfButton(
                             stringResource(if (searching) R.string.picker_searching else R.string.picker_search),
                             onClick = ::search,
@@ -132,7 +136,7 @@ fun PickerScreen(
             }
             status?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, style = UnitStyle, color = StuntColors.Pending)
+                Text(it, style = UnitStyle, color = ink.text)
             }
             results.forEachIndexed { i, place ->
                 Spacer(Modifier.height(6.dp))
@@ -143,7 +147,7 @@ fun PickerScreen(
             Text(
                 stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
                 style = UnitStyle,
-                color = StuntColors.TextSecondary,
+                color = ink.text2,
                 modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
             )
             if (showCoords) {
@@ -154,11 +158,12 @@ fun PickerScreen(
                         singleLine = true,
                         isError = coordsError,
                         label = { Text(stringResource(R.string.picker_input), style = UnitStyle) },
-                        textStyle = ReadoutStyle.copy(color = StuntColors.TextPrimary),
+                        textStyle = ReadoutStyle,
+                        colors = inkFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(84.dp)) {
+                    Box(Modifier.width(124.dp)) {
                         EfButton(stringResource(R.string.picker_go), onClick = {
                             // LatLng.parse never throws; null means it could not read the text.
                             val parsed = LatLng.parse(coords)
@@ -176,8 +181,8 @@ fun PickerScreen(
         Box(
             Modifier.weight(1f).fillMaxWidth()
                 .reveal(1)
-                .panelChrome(StuntColors.Brand)
-                .clip(ChamferShape(PANEL_CUT)),
+                .panelChrome()
+                .clip(PanelShape),
         ) {
             if (mapState != null) {
                 MaplibreMap(Modifier.fillMaxSize(), mapState)
@@ -218,19 +223,20 @@ fun PickerScreen(
 
 @Composable
 private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
+    val ink = LocalInk.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("%02d".format(n), style = UnitStyle, color = StuntColors.Brand)
+        Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = ink.text2)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(place.name, style = MaterialTheme.typography.bodyLarge, color = StuntColors.TextPrimary, maxLines = 1)
+            Text(place.name, style = MaterialTheme.typography.bodyLarge, color = ink.text, maxLines = 1)
             if (place.detail.isNotBlank()) {
-                Text(place.detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1)
+                Text(place.detail, style = MaterialTheme.typography.bodySmall, color = ink.text2, maxLines = 1)
             }
         }
-        Text("›", style = ReadoutStyle, color = StuntColors.Brand)
+        Text("›", style = ReadoutStyle, color = ink.text2)
     }
 }
 
@@ -243,7 +249,7 @@ private fun centreOf(state: MapState): LatLng? {
     return runCatching { LatLng(c.latitude, c.longitude) }.getOrNull()
 }
 
-/** Fixed crosshair in the chrome yellow: ring plus four ticks. */
+/** Fixed crosshair: white ticks and an amber centre ring — the target is content, not chrome (§6.11.1). */
 @Composable
 private fun Crosshair(modifier: Modifier = Modifier) {
     Canvas(modifier.size(44.dp)) {
@@ -251,10 +257,17 @@ private fun Crosshair(modifier: Modifier = Modifier) {
         val r = size.minDimension / 2
         val gap = r * 0.35f
         val w = 2.dp.toPx()
-        drawCircle(StuntColors.Brand, radius = r * 0.18f, center = c, style = Stroke(w))
-        drawLine(StuntColors.Brand, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), w)
-        drawLine(StuntColors.Brand, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
-        drawLine(StuntColors.Brand, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
-        drawLine(StuntColors.Brand, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
+        // Dark halo under every stroke so the crosshair reads on light and dark map styles alike.
+        val halo = w + 2.dp.toPx()
+        drawCircle(StuntColors.Background, radius = r * 0.18f, center = c, style = Stroke(halo))
+        drawLine(StuntColors.Background, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), halo)
+        drawLine(StuntColors.Background, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), halo)
+        drawLine(StuntColors.Background, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), halo)
+        drawLine(StuntColors.Background, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), halo)
+        drawCircle(StuntColors.Content, radius = r * 0.18f, center = c, style = Stroke(w))
+        drawLine(StuntColors.TextPrimary, Offset(c.x, c.y - r), Offset(c.x, c.y - gap), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
+        drawLine(StuntColors.TextPrimary, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
     }
 }
