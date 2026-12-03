@@ -17,6 +17,24 @@ sealed interface CleanupResult {
     data class Failed(val failures: Map<String, Throwable>) : CleanupResult
 }
 
+/** Snapshot of the last known GPS location used by [MockProbe] to verify a push. */
+internal data class Readback(
+    val lat: Double,
+    val lon: Double,
+    val elapsedRealtimeNanos: Long,
+    val isMock: Boolean,
+)
+
+/** Minimal platform boundary around [LocationManager] test-provider APIs so [MockEngine] can be unit-tested. */
+internal interface TestProviderHost {
+    fun isLocationEnabled(): Boolean
+    fun addAndEnable(provider: String)
+    fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?)
+    fun lastReadback(): Readback?
+    fun disable(provider: String)
+    fun remove(provider: String)
+}
+
 /**
  * The only class that talks to [LocationManager]'s test-provider API.
  *
@@ -29,10 +47,11 @@ sealed interface CleanupResult {
  * AppOps op `android:mock_location`, granted by the user in Developer options or over adb with
  * `appops set dev.stuntloc android:mock_location allow`.
  */
-class MockEngine(context: Context) {
+class MockEngine internal constructor(private val host: TestProviderHost) {
 
-    private val locationManager: LocationManager =
-        context.getSystemService(LocationManager::class.java)
+    constructor(context: Context) : this(
+        LocationManagerHost(context.getSystemService(LocationManager::class.java)),
+    )
 
     /**
      * Both platform providers apps actually ask for by name. The fused provider that Google Maps reads is Play
@@ -44,29 +63,14 @@ class MockEngine(context: Context) {
         LocationManager.NETWORK_PROVIDER,
     )
 
-    fun isLocationEnabled(): Boolean = locationManager.isLocationEnabled
+    fun isLocationEnabled(): Boolean = host.isLocationEnabled()
 
     /**
      * Registers the test providers. Replaces any provider of the same name, so calling this twice is harmless.
      */
     fun start(): Result<Unit> = runCatching {
         for (provider in providers) {
-            // The API 31 overload. The older ten-boolean one still exists but this is the one to build on.
-            locationManager.addTestProvider(
-                provider,
-                ProviderProperties.Builder()
-                    .setHasNetworkRequirement(provider == LocationManager.NETWORK_PROVIDER)
-                    .setHasSatelliteRequirement(provider == LocationManager.GPS_PROVIDER)
-                    .setHasCellRequirement(false)
-                    .setHasMonetaryCost(false)
-                    .setHasAltitudeSupport(true)
-                    .setHasSpeedSupport(true)
-                    .setHasBearingSupport(true)
-                    .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
-                    .setAccuracy(ProviderProperties.ACCURACY_FINE)
-                    .build(),
-            )
-            locationManager.setTestProviderEnabled(provider, true)
+            host.addAndEnable(provider)
         }
     }.onFailure { Log.w(TAG, "start failed", it) }
 
@@ -79,21 +83,18 @@ class MockEngine(context: Context) {
      */
     fun push(position: LatLng, accuracyM: Float, altitudeM: Double? = null): Result<Unit> = runCatching {
         for (provider in providers) {
-            locationManager.setTestProviderLocation(
-                provider,
-                buildLocation(provider, position, accuracyM, altitudeM),
-            )
+            host.setLocation(provider, position, accuracyM, altitudeM)
         }
     }.onFailure { Log.w(TAG, "push failed", it) }
 
     /** Last position the system holds for the GPS provider, used by [MockProbe] to read a push back. */
-    fun lastKnown(): Result<Location?> = try {
-        Result.success(locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER))
+    internal fun lastReadback(): Result<Readback?> = try {
+        Result.success(host.lastReadback())
     } catch (e: SecurityException) {
-        Log.w(TAG, "lastKnown failed", e)
+        Log.w(TAG, "lastReadback failed", e)
         Result.failure(e)
     } catch (t: Throwable) {
-        Log.w(TAG, "lastKnown failed", t)
+        Log.w(TAG, "lastReadback failed", t)
         Result.failure(t)
     }
 
@@ -126,13 +127,13 @@ class MockEngine(context: Context) {
     fun removeLeftovers(): CleanupResult {
         val failures = linkedMapOf<String, Throwable>()
         for (provider in providers) {
-            runCatching { locationManager.setTestProviderEnabled(provider, false) }
+            runCatching { host.disable(provider) }
                 .onFailure { error ->
                     if (error !is IllegalArgumentException) {
                         Log.w(TAG, "setTestProviderEnabled($provider, false) failed", error)
                     }
                 }
-            runCatching { locationManager.removeTestProvider(provider) }
+            runCatching { host.remove(provider) }
                 .onFailure { error ->
                     if (error !is IllegalArgumentException) {
                         Log.w(TAG, "removeTestProvider($provider) failed", error)
@@ -143,23 +144,84 @@ class MockEngine(context: Context) {
         return if (failures.isEmpty()) CleanupResult.Cleaned else CleanupResult.Failed(failures)
     }
 
-    private fun buildLocation(
-        provider: String,
-        position: LatLng,
-        accuracyM: Float,
-        altitudeM: Double?,
-    ): Location = Location(provider).apply {
-        latitude = position.lat
-        longitude = position.lon
-        accuracy = accuracyM
-        time = System.currentTimeMillis()
-        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
-        altitudeM?.let {
-            altitude = it
-            verticalAccuracyMeters = accuracyM
+    private class LocationManagerHost(
+        private val locationManager: LocationManager,
+    ) : TestProviderHost {
+
+        override fun isLocationEnabled(): Boolean = locationManager.isLocationEnabled
+
+        override fun addAndEnable(provider: String) {
+            // The API 31 overload. The older ten-boolean one still exists but this is the one to build on.
+            locationManager.addTestProvider(
+                provider,
+                ProviderProperties.Builder()
+                    .setHasNetworkRequirement(provider == LocationManager.NETWORK_PROVIDER)
+                    .setHasSatelliteRequirement(provider == LocationManager.GPS_PROVIDER)
+                    .setHasCellRequirement(false)
+                    .setHasMonetaryCost(false)
+                    .setHasAltitudeSupport(true)
+                    .setHasSpeedSupport(true)
+                    .setHasBearingSupport(true)
+                    .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
+                    .setAccuracy(ProviderProperties.ACCURACY_FINE)
+                    .build(),
+            )
+            locationManager.setTestProviderEnabled(provider, true)
         }
-        // Calling setMock(false) here would be pointless: MockLocationProvider copies this object and forces
-        // setIsFromMockProvider(true) before delivering it. The flag is not ours to set, and that is the design.
+
+        override fun setLocation(
+            provider: String,
+            position: LatLng,
+            accuracyM: Float,
+            altitudeM: Double?,
+        ) {
+            locationManager.setTestProviderLocation(
+                provider,
+                buildLocation(provider, position, accuracyM, altitudeM),
+            )
+        }
+
+        override fun lastReadback(): Readback? {
+            // Explicit catch keeps Android Lint's MissingPermission check satisfied at the framework call site.
+            val location = try {
+                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            } catch (e: SecurityException) {
+                throw e
+            } ?: return null
+            return Readback(
+                lat = location.latitude,
+                lon = location.longitude,
+                elapsedRealtimeNanos = location.elapsedRealtimeNanos,
+                isMock = location.isMock,
+            )
+        }
+
+        override fun disable(provider: String) {
+            locationManager.setTestProviderEnabled(provider, false)
+        }
+
+        override fun remove(provider: String) {
+            locationManager.removeTestProvider(provider)
+        }
+
+        private fun buildLocation(
+            provider: String,
+            position: LatLng,
+            accuracyM: Float,
+            altitudeM: Double?,
+        ): Location = Location(provider).apply {
+            latitude = position.lat
+            longitude = position.lon
+            accuracy = accuracyM
+            time = System.currentTimeMillis()
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            altitudeM?.let {
+                altitude = it
+                verticalAccuracyMeters = accuracyM
+            }
+            // Calling setMock(false) here would be pointless: MockLocationProvider copies this object and forces
+            // setIsFromMockProvider(true) before delivering it. The flag is not ours to set, and that is the design.
+        }
     }
 
     private companion object {

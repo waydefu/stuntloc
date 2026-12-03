@@ -15,7 +15,10 @@ import dev.stuntloc.geo.distanceMetres
  * The read-back also confirms the mock flag is set, which is a feature check, not a warning: if the flag were
  * missing, the whole point of this tool (testing your own anti-mock path) would be gone.
  */
-class MockProbe(private val engine: MockEngine) {
+class MockProbe(
+    private val engine: MockEngine,
+    private val clockNanos: () -> Long = SystemClock::elapsedRealtimeNanos,
+) {
 
     sealed interface Result {
         /** The pushed coordinate came back, flagged as mock. */
@@ -48,12 +51,12 @@ class MockProbe(private val engine: MockEngine) {
         // OLD push matches perfectly — on 2026-12-02 the probe kept saying "verified" for 16 minutes in which
         // nothing was pushed at all. The pushed Location carries elapsedRealtimeNanos = now, so a read-back older
         // than this moment cannot be the push we just made.
-        val pushedAfter = SystemClock.elapsedRealtimeNanos()
+        val pushedAfter = clockNanos()
 
         val pushed = engine.push(probePosition, accuracyM)
         pushed.exceptionOrNull()?.let { return Result.Error(it) }
 
-        val readBack = engine.lastKnown().getOrElse { return Result.Error(it) } ?: run {
+        val readBack = engine.lastReadback().getOrElse { return Result.Error(it) } ?: run {
             Log.w(TAG, "no location read back after push")
             return Result.NoReadback
         }
@@ -63,8 +66,8 @@ class MockProbe(private val engine: MockEngine) {
             return Result.StaleReadback
         }
 
-        val reported = runCatching { LatLng(readBack.latitude, readBack.longitude) }.getOrNull() ?: run {
-            Log.w(TAG, "read back invalid coordinates: (${readBack.latitude}, ${readBack.longitude})")
+        val reported = runCatching { LatLng(readBack.lat, readBack.lon) }.getOrNull() ?: run {
+            Log.w(TAG, "read back invalid coordinates: (${readBack.lat}, ${readBack.lon})")
             return Result.PositionMismatch
         }
 
