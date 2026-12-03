@@ -2,7 +2,10 @@ package dev.stuntloc.data
 
 import dev.stuntloc.geo.LatLng
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -91,5 +94,54 @@ class PlaceSearchTest {
 
         assertTrue(caughtCancellation)
         assertNull(returnedOutcome)
+    }
+
+    @Test
+    fun `runBlockingCancellable times out promptly and does not block external cancel`() = runBlocking {
+        val timeoutLatch = CountDownLatch(1)
+        val cancelLatch = CountDownLatch(1)
+        val executor = Executors.newCachedThreadPool()
+        try {
+            val timedOutSearch = PlaceSearch {
+                runBlockingCancellable(executor) {
+                    timeoutLatch.await()
+                    emptyList()
+                }
+            }
+            val timeoutElapsed = measureTimeMillis {
+                assertEquals(SearchOutcome.TimedOut, timedOutSearch.search("台北101", timeoutMs = 40L))
+            }
+            assertTrue(timeoutElapsed < 1_000L, "timed out in $timeoutElapsed ms")
+            timeoutLatch.countDown()
+
+            val started = CompletableDeferred<Unit>()
+            val cancelSearch = PlaceSearch {
+                runBlockingCancellable(executor) {
+                    started.complete(Unit)
+                    cancelLatch.await()
+                    emptyList()
+                }
+            }
+            var caughtCancellation = false
+            val job = launch {
+                try {
+                    cancelSearch.search("台北101", timeoutMs = 10_000L)
+                } catch (e: CancellationException) {
+                    caughtCancellation = true
+                    throw e
+                }
+            }
+            started.await()
+            val cancelElapsed = measureTimeMillis {
+                job.cancel()
+                job.join()
+            }
+            assertTrue(caughtCancellation)
+            assertTrue(cancelElapsed < 1_000L, "cancelled in $cancelElapsed ms")
+        } finally {
+            timeoutLatch.countDown()
+            cancelLatch.countDown()
+            executor.shutdownNow()
+        }
     }
 }

@@ -23,8 +23,8 @@ import dev.stuntloc.StuntLocApp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.RouteWalker
 import dev.stuntloc.session.SessionGate
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,25 +41,35 @@ import kotlinx.coroutines.launch
 internal object RoutePayloadStore {
     const val MAX_ROUTE_POINTS: Int = 200_000
 
+    private data class Entry(val token: Long, val points: List<LatLng>)
+
     private val nextToken = AtomicLong(1L)
-    private val payloads = ConcurrentHashMap<Long, List<LatLng>>()
+    private val slot = AtomicReference<Entry?>(null)
 
     fun put(points: List<LatLng>): Long? {
         if (points.isEmpty() || points.size > MAX_ROUTE_POINTS) return null
         val token = nextToken.getAndIncrement()
-        payloads[token] = points.toList()
+        slot.set(Entry(token, points.toList()))
         return token
     }
 
-    fun take(token: Long): List<LatLng>? = payloads.remove(token)
+    fun take(token: Long): List<LatLng>? {
+        val entry = slot.get() ?: return null
+        if (entry.token != token) return null
+        return if (slot.compareAndSet(entry, null)) entry.points else null
+    }
 
     fun remove(token: Long) {
-        payloads.remove(token)
+        val entry = slot.get() ?: return
+        if (entry.token != token) return
+        slot.compareAndSet(entry, null)
     }
 
-    internal fun clearForTest() {
-        payloads.clear()
+    fun clear() {
+        slot.set(null)
     }
+
+    internal fun clearForTest() = clear()
 }
 
 /**
@@ -356,6 +366,7 @@ class MockService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        RoutePayloadStore.clear()
         MockStateHolder.tryStop()
         // First: mark the gate stopped immediately, wait for any active push/verify/publish to drain, then clean up
         // notifications, wakelock and test providers strictly after the last resource operation finishes.
@@ -542,15 +553,13 @@ class MockService : LifecycleService() {
             accuracyM: Float = DEFAULT_ACCURACY_M,
             loopRoute: Boolean = false,
         ) {
-            val token = RoutePayloadStore.put(points) ?: run {
-                val reason = if (points.isEmpty()) {
+            val token = RoutePayloadStore.put(points) ?: throw IllegalArgumentException(
+                if (points.isEmpty()) {
                     context.getString(R.string.failed_route_empty)
                 } else {
                     context.getString(R.string.failed_route_too_large)
-                }
-                MockStateHolder.set(MockState.Failed(reason))
-                return
-            }
+                },
+            )
             val intent = Intent(context, MockService::class.java)
                 .putExtra(EXTRA_ROUTE_TOKEN, token)
                 .putExtra(EXTRA_SPEED_MPS, speedMps)
@@ -572,6 +581,7 @@ class MockService : LifecycleService() {
 
         /** stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why). */
         fun stop(context: Context) {
+            RoutePayloadStore.clear()
             val transitioned = MockStateHolder.tryStop()
             val stopped = context.stopService(Intent(context, MockService::class.java))
             if (!stopped && transitioned && MockStateHolder.state.value is MockState.Stopping) {

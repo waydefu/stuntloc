@@ -2,11 +2,13 @@ package dev.stuntloc.data
 
 import android.content.Context
 import android.util.Log
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
@@ -15,8 +17,10 @@ import dev.stuntloc.ui.theme.PanelMode
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 
 enum class SettingsIssue {
     ReadIoError,
@@ -152,29 +156,39 @@ internal fun Preferences.toValidatedSettings(): Settings {
     )
 }
 
-private fun Flow<Preferences>.toValidatedSettingsFlow(): Flow<Settings> =
+private fun Flow<Preferences>.toValidatedSettingsFlow(retryTrigger: Flow<Unit>): Flow<Settings> =
     map { it.toValidatedSettings() }
-        .catch {
-            if (it is IOException) {
-                Log.w("SettingsStore", "failed to read settings, using defaults", it)
+        .retryWhen { cause, _ ->
+            if (cause is IOException) {
+                Log.w("SettingsStore", "failed to read settings (${cause.javaClass.simpleName}), using defaults")
                 emit(SettingsDefaults.fallback(SettingsIssue.ReadIoError))
+                retryTrigger.first()
+                true
             } else {
-                throw it
+                false
             }
         }
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 class SettingsStore internal constructor(
     data: Flow<Preferences>,
     private val writePrefs: suspend ((MutablePreferences) -> Unit) -> Unit,
 ) {
-    val settings: Flow<Settings> = data.toValidatedSettingsFlow()
+    private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val settings: Flow<Settings> = data.toValidatedSettingsFlow(retryTrigger)
 
     constructor(context: Context) : this(
         data = context.dataStore.data,
         writePrefs = { block -> context.dataStore.edit { block(it) } },
     )
+
+    fun retryRead() {
+        retryTrigger.tryEmit(Unit)
+    }
 
     suspend fun setTarget(target: LatLng): Result<Unit> = editSafely {
         it[SettingsKeys.TARGET_LAT] = target.lat
@@ -217,6 +231,7 @@ class SettingsStore internal constructor(
 
     private suspend fun editSafely(block: (MutablePreferences) -> Unit): Result<Unit> = try {
         writePrefs(block)
+        retryTrigger.tryEmit(Unit)
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

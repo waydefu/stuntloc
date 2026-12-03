@@ -135,7 +135,10 @@ class MainActivity : ComponentActivity() {
                             // First frame, before DataStore answers: blank rather than flashing the warning at a
                             // user who already read it.
                             s == null -> Unit
-                            !s.warningRead -> Warning(onAccept = { save { setWarningRead(true) } })
+                            !s.warningRead -> Warning(
+                                onAccept = { save { setWarningRead(true) } },
+                                writeError = settingsWriteError,
+                            )
                             else -> StuntApp(
                                 state = state,
                                 settings = s,
@@ -151,8 +154,9 @@ class MainActivity : ComponentActivity() {
                                     requestPermission = ::requestPermissions,
                                     openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                                     openDevOptions = {
-                                        awaitingDevOptions = true
-                                        open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                        if (open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) {
+                                            awaitingDevOptions = true
+                                        }
                                     },
                                     allowBackground = ::requestBackgroundExemption,
                                     allowNotifications = ::allowNotifications,
@@ -255,9 +259,18 @@ class MainActivity : ComponentActivity() {
             MockStateHolder.set(MockState.NeedLocationEnabled)
             return
         }
+        val wasRunning = current is MockState.Running
         // Transition atomically before starting so interleaved permission callbacks and onResume() cannot launch a
         // second service. Keep pending until MockState.Running or stop() so NeedDevOptionsSelection can resume.
         if (!MockStateHolder.tryStart()) return
+        fun failStart(reason: String) {
+            pending = null
+            awaitingDevOptions = false
+            // If an existing push loop was running before this start failed, stop it before reporting Failed so the
+            // old loop cannot overwrite the error with Running within 1 second.
+            if (wasRunning) MockService.stop(this)
+            MockStateHolder.set(MockState.Failed(reason))
+        }
         try {
             MockService.start(
                 context = this,
@@ -266,31 +279,29 @@ class MainActivity : ComponentActivity() {
                 speedMps = request.speedMps,
                 loopRoute = request.loop,
             )
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "mock service start rejected", e)
+            failStart(
+                e.message?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.failed_start_runtime, e.javaClass.simpleName),
+            )
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.e(TAG, "foreground service start not allowed", e)
-            pending = null
-            awaitingDevOptions = false
-            MockStateHolder.set(MockState.Failed(getString(R.string.failed_fgs_not_allowed)))
+            failStart(getString(R.string.failed_fgs_not_allowed))
         } catch (e: SecurityException) {
             Log.e(TAG, "mock service start security exception", e)
-            pending = null
-            awaitingDevOptions = false
-            MockStateHolder.set(MockState.Failed(getString(R.string.failed_security)))
+            failStart(getString(R.string.failed_security))
         } catch (e: TransactionTooLargeException) {
             Log.e(TAG, "mock service start transaction too large", e)
-            pending = null
-            awaitingDevOptions = false
-            MockStateHolder.set(MockState.Failed(getString(R.string.failed_route_too_large)))
+            failStart(getString(R.string.failed_route_too_large))
         } catch (e: RuntimeException) {
             Log.e(TAG, "mock service start failed", e)
-            pending = null
-            awaitingDevOptions = false
             val reason = if (e.cause is TransactionTooLargeException) {
                 getString(R.string.failed_route_too_large)
             } else {
                 getString(R.string.failed_start_runtime, e.javaClass.simpleName)
             }
-            MockStateHolder.set(MockState.Failed(reason))
+            failStart(reason)
         }
     }
 
@@ -319,7 +330,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun open(action: String) = startActivity(Intent(action))
+    private fun open(action: String): Boolean = try {
+        startActivity(Intent(action))
+        true
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "activity not found for $action, falling back to app details", e)
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            true
+        } catch (fallbackError: ActivityNotFoundException) {
+            Log.w(TAG, "fallback app details activity not found", fallbackError)
+            false
+        }
+    }
 
     /**
      * True while the system may stop the push loop once the app is backgrounded (no battery-optimisation exemption).
@@ -382,9 +405,9 @@ private fun MockState.isGateState(): Boolean =
 
 /** The warning page, with the technical page one tap away. Back from the technical page returns here. */
 @Composable
-private fun Warning(onAccept: () -> Unit) {
+private fun Warning(onAccept: () -> Unit, writeError: Boolean = false) {
     var showTech by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showTech) { showTech = false }
     if (showTech) TechDetailScreen(onClose = { showTech = false })
-    else WelcomeScreen(onAccept = onAccept, onTech = { showTech = true })
+    else WelcomeScreen(onAccept = onAccept, onTech = { showTech = true }, writeError = writeError)
 }

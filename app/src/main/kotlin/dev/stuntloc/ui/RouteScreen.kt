@@ -43,6 +43,7 @@ import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.RouteWalker
 import dev.stuntloc.mock.MockService
 import dev.stuntloc.mock.MockState
+import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.route.GpxParser
 import dev.stuntloc.route.GpxTrack
 import dev.stuntloc.ui.components.EfButton
@@ -201,11 +202,22 @@ fun RouteScreen(
             Spacer(Modifier.height(14.dp))
             RouteProgress(fraction, completed = running.routeCompleted)
         }
+        val selectedTrack = tracks.getOrNull(selected)?.track
+        val tooManyPoints = selectedTrack != null && selectedTrack.positions.size > RoutePayloadStore.MAX_ROUTE_POINTS
+        if (tooManyPoints) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.route_too_many_points, selectedTrack.positions.size, RoutePayloadStore.MAX_ROUTE_POINTS),
+                style = UnitStyle,
+                color = StuntColors.Failed,
+            )
+        }
         Spacer(Modifier.height(14.dp))
         EfButton(
             stringResource(R.string.route_start),
             style = EfButtonStyle.Primary,
-            enabled = !importing && selected in tracks.indices && state !is MockState.Starting && state !is MockState.Stopping,
+            enabled = !importing && selected in tracks.indices && !tooManyPoints &&
+                state !is MockState.Starting && state !is MockState.Stopping,
             onClick = { onStart(tracks[selected].track.positions, settings.speedKmh / 3.6, settings.loopRoute) },
         )
         if (running != null) {

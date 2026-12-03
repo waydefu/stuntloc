@@ -238,7 +238,9 @@ class GpxParserTest {
 
     @Test
     fun `round5 fixture 6 rejects doctype gpx`() {
-        assertTrue(parse("<!DOCTYPE gpx><gpx><trk><trkpt lat='1' lon='2'/></trk></gpx>").isFailure)
+        val result = parse("<!DOCTYPE gpx><gpx><trk><trkseg><trkpt lat='1' lon='2'/></trkseg></trk></gpx>")
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("DOCTYPE") == true)
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.stuntloc.data
 
 import android.util.Log
 import dev.stuntloc.io.readAtMost
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -37,7 +38,9 @@ object MapStyleLoader {
     private const val TAG = "MapStyleLoader"
     private const val MAX_BYTES = 2_000_000
     internal const val MAX_CACHE_ENTRIES = 4
+    // Tradeoff for keeping poi_r1/r7/r20 pending W6 (VQ03/VQ08) on-device glyph cost measurements.
     private val DROPPED_LAYERS = setOf("poi_r1", "poi_r7", "poi_r20", "natural_earth")
+    private val HTTP_STATUS_MESSAGE = Regex("^HTTP \\d{3}$")
 
     /** Coloured sprites or patterns, which no recolouring can grey out. */
     private val DROPPED_PATTERNS = listOf(
@@ -80,8 +83,14 @@ object MapStyleLoader {
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return "<invalid-url>"
         val host = uri.host?.takeIf { it.isNotBlank() } ?: return "<invalid-url>"
         val portSuffix = if (uri.port in 1..65535) ":${uri.port}" else ""
-        val path = uri.rawPath.orEmpty()
-        return "$scheme://$host$portSuffix$path"
+        val pathSuffix = if (uri.rawPath.isNullOrEmpty()) "" else "/<redacted>"
+        return "$scheme://$host$portSuffix$pathSuffix"
+    }
+
+    private fun safeErrorSummary(e: Exception): String {
+        val msg = e.message?.trim()
+        if (msg != null && HTTP_STATUS_MESSAGE.matches(msg)) return msg
+        return e.javaClass.simpleName.ifBlank { "IOException" }
     }
 
     internal fun clearCache() = synchronized(cacheLock) { cache.clear() }
@@ -117,9 +126,10 @@ object MapStyleLoader {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Never pass the raw URL or Throwable (whose message may contain a query/token URL) to Log.
-                Log.w(TAG, "style rewrite failed for ${sanitizeUrlForLog(normalized)}: ${e.javaClass.simpleName}")
-                Result.failure(e)
+                // Never pass the raw URL or Throwable (whose message may contain a path/query token) to Log or callers.
+                val summary = safeErrorSummary(e)
+                Log.w(TAG, "style rewrite failed for ${sanitizeUrlForLog(normalized)}: $summary")
+                Result.failure(IOException(summary))
             }
         }
     }
