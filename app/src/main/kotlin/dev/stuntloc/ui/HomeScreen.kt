@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -222,24 +223,46 @@ fun HomeScreen(
     ) {
         if (mapState != null) MaplibreMap(Modifier.fillMaxSize(), mapState, interactions = MapInteractions.None)
 
-        // The mask: bg.field everywhere except the hole.
+        // Cached low-frequency industrial environment outside the map aperture.
         Spacer(
-            Modifier.fillMaxSize().drawBehind {
-                val c = ringCentreInRoot.value - rootInRoot.value
-                if (!c.isSpecified) {
-                    drawRect(StuntColors.Background)
-                    return@drawBehind
+            Modifier.fillMaxSize().drawWithCache {
+                val ambient = Brush.linearGradient(
+                    listOf(Color(0xFF26292C), Color(0xFF101113), Color(0xFF1B1D20)),
+                    start = Offset.Zero, end = Offset(size.width, size.height),
+                )
+                val wash = Brush.radialGradient(
+                    listOf(Color(0x227DA5B0), Color.Transparent),
+                    center = Offset(size.width * 0.16f, size.height * 0.26f),
+                    radius = size.maxDimension.coerceAtLeast(1f) * 0.55f,
+                )
+                val warm = Brush.radialGradient(
+                    listOf(Color(0x20FFC469), Color.Transparent),
+                    center = Offset(size.width * 0.95f, size.height * 0.78f),
+                    radius = size.maxDimension.coerceAtLeast(1f) * 0.4f,
+                )
+                val hole = Path()
+                onDrawBehind {
+                    val c = ringCentreInRoot.value - rootInRoot.value
+                    if (!c.isSpecified) {
+                        drawRect(ambient)
+                    } else {
+                        val r = lerp(holeRadius.floatValue, hypot(size.width, size.height), reveal.value)
+                        hole.reset()
+                        hole.addOval(Rect(c, r))
+                        clipPath(hole, ClipOp.Difference) {
+                            drawRect(ambient)
+                            drawRect(wash)
+                            drawRect(warm)
+                        }
+                    }
                 }
-                val r = lerp(holeRadius.floatValue, hypot(size.width, size.height), reveal.value)
-                val hole = Path().apply { addOval(Rect(c, r)) }
-                clipPath(hole, ClipOp.Difference) { drawRect(StuntColors.Background) }
             },
         )
 
         BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }) {
             val outerWidth = maxWidth
             val outerHeight = maxHeight
-            val compactScroll = outerHeight < 600.dp || density.fontScale > 1.3f
+            val compactScroll = outerHeight < 600.dp || outerWidth < 352.dp || density.fontScale > 1.3f
             val columnModifier = if (compactScroll) {
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             } else {
@@ -361,6 +384,7 @@ private fun RingCluster(
                 holeRadius.floatValue = it.size.width / 2f - with(density) { HOLE_INSET.toPx() }
             },
         ) {
+            RingHousing(Modifier.fillMaxSize())
             ClockRingCanvas(clock, running != null, Modifier.fillMaxSize())
             // The map itself does not take gestures; a tap anywhere in the hole opens the picker.
             Box(
@@ -767,10 +791,11 @@ private fun ClockRingCanvas(clock: ClockRing, running: Boolean, modifier: Modifi
             val deco = 3.dp.toPx()
             val inner = rr - 22.dp.toPx()
             val tickWidth = 1.5.dp.toPx()
+            val origin = Offset(size.width / 2f, size.height / 2f)
             val tickSegments = List(60) { i ->
                 val angle = Math.toRadians(i * 6.0 - 90.0)
                 val axis = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                center + axis * (rr - 16.dp.toPx()) to center + axis * (rr - 8.dp.toPx())
+                (origin + axis * (rr - 16.dp.toPx())) to (origin + axis * (rr - 8.dp.toPx()))
             }
             onDrawBehind {
                 for (k in 0 until 4) {
