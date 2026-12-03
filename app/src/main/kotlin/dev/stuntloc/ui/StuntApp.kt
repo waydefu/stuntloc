@@ -38,6 +38,7 @@ import dev.stuntloc.R
 import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.PlaceSearch
 import dev.stuntloc.data.Settings
+import dev.stuntloc.data.SettingsField
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
@@ -122,7 +123,7 @@ fun StuntApp(
     notificationMissing: Boolean,
     actions: StuntActions,
     modifier: Modifier = Modifier,
-    settingsWriteError: Boolean = false,
+    settingsWriteErrors: Set<SettingsField> = emptySet(),
     aboutController: AboutSessionController = AboutSessionStore.controller,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
@@ -158,12 +159,15 @@ fun StuntApp(
     // Prefetched at startup so the first visit to the picker does not wait for it.
     // Reset to Loading immediately on URL or retry changes so a stale map is never kept across style switches.
     var retryTick by remember { mutableIntStateOf(0) }
-    val styleState by produceState<StyleState>(StyleState.Loading, settings.mapStyleUrl, retryTick) {
-        value = StyleState.Loading
-        value = MapStyleLoader.load(settings.mapStyleUrl).fold(
-            onSuccess = { StyleState.Ready(it) },
-            onFailure = { StyleState.Failed(it.message ?: it.javaClass.simpleName) },
-        )
+    // A new composition identity starts with Loading, rather than exposing a stale Ready
+    // from produceState's remembered value before the replacement coroutine starts.
+    val styleState by key(settings.mapStyleUrl, retryTick) {
+        produceState<StyleState>(StyleState.Loading) {
+            value = MapStyleLoader.load(settings.mapStyleUrl).fold(
+                onSuccess = { StyleState.Ready(it) },
+                onFailure = { StyleState.Failed(it.message ?: it.javaClass.simpleName) },
+            )
+        }
     }
     // The route last started from the route page, so the map can draw it while it plays.
     var route by remember { mutableStateOf<List<LatLng>?>(null) }
@@ -295,7 +299,7 @@ fun StuntApp(
                             settings = settings,
                             onRadiusChange = actions.setRadius,
                             onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
-                            settingsWriteError = settingsWriteError,
+                            settingsWriteError = SettingsField.Radius in settingsWriteErrors,
                         )
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
@@ -308,7 +312,8 @@ fun StuntApp(
                             onRereadWarning = { pushOverlay(ConsoleSubOverlay.NoticeReadOnly) },
                             onTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },
                             onLicense = { pushOverlay(ConsoleSubOverlay.License) },
-                            settingsWriteError = settingsWriteError,
+                            settingsWriteError = settingsWriteErrors.isNotEmpty(),
+                            mapStyleWriteError = SettingsField.MapStyle in settingsWriteErrors,
                         )
                     }
                 }
