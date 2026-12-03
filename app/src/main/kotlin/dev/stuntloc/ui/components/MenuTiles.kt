@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,7 +29,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.ui.theme.PanelRadius
@@ -54,13 +55,20 @@ private val OUTER_SINK = 6.dp
  */
 @Composable
 fun MenuTiles(tiles: List<MenuTile>, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(bottom = SLAB_OFFSET + OUTER_SINK),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tiles.forEachIndexed { i, tile ->
-            val outer = i == 0 || i == tiles.lastIndex
-            Tile(tile, Modifier.weight(1f).padding(top = if (outer) OUTER_SINK else 0.dp))
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val twoColumns = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.3f
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.chunked(if (twoColumns) 2 else 4).forEach { group ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = SLAB_OFFSET + OUTER_SINK),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    group.forEachIndexed { i, tile ->
+                        val outer = !twoColumns && (i == 0 || i == group.lastIndex)
+                        Tile(tile, Modifier.weight(1f).padding(top = if (outer) OUTER_SINK else 0.dp))
+                    }
+                }
+            }
         }
     }
 }
@@ -88,8 +96,6 @@ private fun Tile(tile: MenuTile, modifier: Modifier) {
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = TileInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
