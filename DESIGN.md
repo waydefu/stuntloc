@@ -1010,6 +1010,21 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
 4. **`routeFraction`、子頁內容、開場頁、技術細節**：服務算 `routeFraction`；路線進度條與首頁「路線 · NN%」；情境卡；設定深色列；開場頁新版面；字體授權節。
    **使用者追加（2026-12-03）**：顏色要能切深色模式。淺色面板層（`surface.light`＋`text.onLight*`）做成一組可換的 token：「淺色面板」（預設，終末地式）與「全深色」兩種，設定頁加切換，預設跟隨系統深色模式。黃色、狀態色、地圖不隨模式改變。
    驗收：跑路線兩處百分比同步；開場頁字級 1.0 一屏放得下、1.3 時主按鈕仍可按；OFL 全文可展開。
+   **狀態（2026-12-03）**：完成，實機（字級 1.25）由使用者截圖驗收。驗收逐項：
+   - PASS：路線推送中，首頁 SOURCE「路線 5%」，約 2 秒後路線頁進度條 11%（100 km/h、0.97 km 測試路線每秒約 +2.9%）。兩處讀同一個 `MockState.Running.routeFraction`。
+   - PASS：OFL 全文可在技術細節頁展開（Space Grotesk 截圖）。
+   - PASS：開場頁在字級 1.25 一屏放得下，主按鈕固定在面板底部。
+   - NOT_RUN：字級 1.0 與 1.3。要改系統字級，使用者沒有同意，沒跑。
+   - PASS：淺色面板與全深色兩種模式都上機截圖；設定頁三段切換即時生效，預設跟隨系統（手機是深色模式，所以預設就是全深色）。
+   與規格的差異：
+   - 面板 token 是 `Ink`（fill／line／text／text2／light）：`OnLight`（`#E6E5E3`／`#BDBCBA`／`#141414`／`#5C5C5C`）與 `OnDarkPanel`（`surface.row` `#2B2C2E` 底，比深色標題列亮一階）。`LocalPanelInk` 是設定選的樣式，`LocalInk` 是目前所在的表面，由 `EfPanel` 提供給內容。
+   - `EfPanel` 一律有深色標題列（檸檬豎條、解碼代碼、中文標題、右側編號），檸檬只出現在深色上。`EfButton.Secondary` 在淺色面板上自動變成 `#252525` 實心（規格的 `Dark` 膠囊），深色上維持外框。
+   - 首頁讀數格寫「路線 14%」而不是「路線 · 58%」：字級 1.25 時兩位數會被切掉。
+   - 情境卡的 8 格小弧是 4 分之 1 圓弧、隨推送次數逐格亮，不是時鐘弧。
+   - OFL 檔不是放在 `assets/licenses/`，而是用 Variant API 把 repo 根目錄的 `licenses/` 當成 assets 來源（`assets/OFL-*.txt`），只存一份。
+   - 開場頁移除危險斜紋帶，`hazardStripes` 已刪。
+   順手修掉（實機抓到）：**GPX 在手機上一律讀不了**。Android 的 `DocumentBuilderFactory` 對 `disallow-doctype-decl` 等 Xerces 專用 feature 與 `setXIncludeAware` 都會丟例外，JVM 測試用 Xerces 所以沒抓到。改成自己先掃 DOCTYPE（UTF-8、UTF-16 兩種位元組順序），Xerces 設定改成「支援才設」；用 `app_process` 對已安裝 APK 驗證：測試 GPX 讀出 7 點、含 DOCTYPE 的檔被拒。同時修 STL-22：`readNBytes`（API 33）改成 core 的 `readAtMost`。
+   已知：離開路線頁後匯入的路線清單會消失（存在頁面狀態裡），推送不受影響。
 5. **動效收尾**：6.11.4 全部事件型動效。
    驗收：動畫時長縮放＝0 時全部直接跳到結果；Macrobenchmark 或 Perfetto 量首頁推送中幀時間，超標照砍除順序處理並記錄數字。
 
