@@ -53,27 +53,45 @@
     <string name="settings">設定</string>
     <string name="close">關閉</string>
 
-    <!-- Onboarding warning, plain language layer (DESIGN.md §6.2). No API names, no "mock", no "flag". -->
-    <string name="warn_headline">它不會讓你隱形</string>
-    <string name="warn_short">你丟出去的每個假位置，Android 都會貼上一張「這是假的」貼紙。我撕不掉，課金撕不掉，拜拜也撕不掉。</string>
-    <string name="warn_label_title">成 分 標 示</string>
-    <string name="warn_label_1">正規管道</string>
-    <string name="warn_label_2">黑魔法</string>
-    <string name="warn_label_3">隱形效果</string>
-    <string name="warn_label_4">誠實</string>
-    <string name="warn_label_over">超標</string>
-    <string name="warn_good_for">適合：測你自己寫的定位程式</string>
-    <string name="warn_bad_for">不適合：任何會檢查那張貼紙的 App（它一眼就看到，不用找）</string>
+    <!-- Onboarding & notice chrome (formal copy lives in CopyCatalog) -->
     <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
     <string name="need_background_action">允許背景執行</string>
     <string name="need_notifications">未允許通知權限：切換到背景時不會顯示通知列的停止按鈕，請回 App 內停止。</string>
     <string name="need_notifications_action">允許通知</string>
-    <string name="warn_accept">好啦我知道了</string>
-    <string name="tech_details">技術細節 →</string>
+    <string name="notice_panel_title">使用聲明</string>
+    <string name="notice_retry_read">重新讀取設定</string>
+    <string name="notice_version_upgrade_hint">使用聲明條文已更新，請重新確認後方可進入控制台。</string>
+    <string name="notice_legacy_migration_hint">此版本已更新使用聲明格式，請重新閱讀並確認現行條款。</string>
+    <string name="notice_a11y_full_notice">開啟完整使用聲明</string>
+    <string name="notice_a11y_tech_detail">開啟技術說明</string>
+    <string name="full_notice_title">完整使用聲明</string>
 
     <!-- Technical layer (DESIGN.md §6.3). Only shown when asked for. -->
     <string name="tech_title">MOCK 標記機制</string>
-    <string name="tech_body">你推送的每一筆位置，其他 app 都能讀到 isMock() == true（API 31 前為 isFromMockProvider()，已 deprecated）。\n\n為什麼撕不掉：\n\nLocationManagerService.setTestProviderLocation()\n └─ MockLocationProvider.setProviderLocation()\n     ├─ new Location(l)              ← 複製你的物件\n     ├─ setIsFromMockProvider(true)  ← 強制標記\n     └─ reportLocation()             ← 才遞送出去\n\n你在自己 process 裡對 Location 呼叫 setMock(false) 不會有作用。那個物件不是其他 app 收到的那個物件。\n\n授權閘門\n\nAppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。由使用者在開發者選項授權，app 無法自行取得（ACCESS_MOCK_LOCATION 是 signature + @hide）。\n\nAOSP 實作是 if (!noteOp(...)) return; —— 被拒時可能靜默返回而非丟 SecurityException，所以本工具推一筆讀回來比對（座標加時間戳），不靠 try-catch 判斷授權狀態。\n\n非 root 下沒有繞過路徑。這不是未實作，是設計。\n\n本工具刻意保持標記可見 —— 否則你無法驗證你系統裡「偵測到模擬定位時拒絕」的那條程式碼路徑。</string>
+    <string name="tech_body">你推送的每一筆位置，其他 app 都能讀到 isMock() == true（API 31 前為 isFromMockProvider()，已 deprecated）。\n\n為什麼標記會保留：\n\nLocationManagerService.setTestProviderLocation()\n └─ MockLocationProvider.setProviderLocation()\n     ├─ new Location(l)              ← 複製你的物件\n     ├─ setIsFromMockProvider(true)  ← 強制標記\n     └─ reportLocation()             ← 才遞送出去\n\n你在自己 process 裡對 Location 呼叫 setMock(false) 不會有作用。那個物件不是其他 app 收到的那個物件。\n\n授權閘門\n\nAppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。由使用者在開發者選項授權，app 無法自行取得（ACCESS_MOCK_LOCATION 是 signature + @hide）。\n\nAOSP 實作是 if (!noteOp(...)) return; —— 被拒時可能靜默返回而非丟 SecurityException，所以本工具推一筆讀回來比對（座標加時間戳），不靠 try-catch 判斷授權狀態。\n\n本工具使用 Android 原生模擬定位介面並保留系統模擬位置標記，不提供任何標記隱藏或反偵測功能。\n\n本工具刻意保持標記可見 —— 否則你無法驗證你系統裡「偵測到模擬定位時拒絕」的那條程式碼路徑。</string>
+    <string name="tech_note_label">工程師備註</string>
+    <string name="tech_open_license">查看完整開源授權（Apache 2.0 與字體授權）</string>
+
+    <!-- About & License -->
+    <string name="about_real_section_title">系統資訊與授權</string>
+    <string name="about_version_label">建置版本</string>
+    <string name="about_license_label">授權條款</string>
+    <string name="about_license_value">Apache License 2.0</string>
+    <string name="about_status_label">模擬狀態</string>
+    <string name="about_open_full_notice">完整使用聲明</string>
+    <string name="about_open_tech">技術說明</string>
+    <string name="about_open_license">開源授權</string>
+    <string name="about_humor_section_title">工程師吐槽存檔</string>
+    <string name="about_ingredients_title">成分分析</string>
+    <string name="about_notes_title">保留備註</string>
+    <string name="about_persist_fallback_note">本機設定暫時無法寫入，本次抽選進度僅保留於目前工作階段記憶體。</string>
+    <string name="about_close_a11y">關閉關於視窗（閱畢，准許運轉）</string>
+    <string name="license_title">開源授權</string>
+    <string name="license_apache_title">專案授權（Apache License 2.0）</string>
+    <string name="license_apache_intro">StuntLoc 採用 Apache License 2.0 授權釋出。</string>
+    <string name="license_apache_show">展開 Apache 2.0 全文</string>
+    <string name="license_apache_hide">收起</string>
+    <string name="license_notes_title">開發者備註（非財務或授權承諾）</string>
 
     <!-- Settings -->
     <string name="settings_map_style">地圖樣式 URL</string>
@@ -85,8 +103,12 @@
     <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
-    <string name="settings_reread_warning">重看開場警語</string>
-    <string name="settings_tech">技術細節（含字體授權）</string>
+    <string name="settings_saved_status">地圖樣式網址已更新。</string>
+    <string name="settings_reset_status">已還原預設地圖樣式網址。</string>
+    <string name="settings_about">關於替身 STUNTLOC</string>
+    <string name="settings_reread_warning">重看使用聲明</string>
+    <string name="settings_tech">技術細節</string>
+    <string name="settings_license">開源授權</string>
     <string name="settings_look_title">外觀</string>
     <string name="settings_panel">面板顏色</string>
     <string name="panel_system">跟隨系統</string>
@@ -98,7 +120,6 @@
     <string name="tech_fonts_intro">內附兩款字體，皆以 SIL Open Font License 1.1 授權。</string>
     <string name="tech_font_show">展開 OFL 全文</string>
     <string name="tech_font_hide">收起</string>
-    <string name="warn_brief">開場須知</string>
 
     <!-- Picker -->
     <string name="picker_input">座標（緯度, 經度）</string>

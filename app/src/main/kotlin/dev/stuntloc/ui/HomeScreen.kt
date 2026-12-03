@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import dev.stuntloc.R
+import dev.stuntloc.copy.CopyCatalog
+import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
@@ -495,6 +497,27 @@ private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State
             -> null to Color.Unspecified
         }
         if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
+        val secondaryQuip = when (state) {
+            MockState.Idle -> CopyCatalog.quip(QuipContext.IDLE).text
+            MockState.NeedLocationPermission,
+            MockState.NeedLocationEnabled,
+            MockState.NeedDevOptionsSelection,
+            -> CopyCatalog.quip(QuipContext.PERMISSION_DENIED).text
+            MockState.Starting,
+            MockState.Stopping,
+            is MockState.Running,
+            is MockState.Failed,
+            -> null
+        }
+        if (secondaryQuip != null) {
+            Text(
+                secondaryQuip,
+                style = MaterialTheme.typography.bodySmall,
+                color = StuntColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

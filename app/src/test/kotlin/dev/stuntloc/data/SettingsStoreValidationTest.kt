@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -26,16 +27,22 @@ class SettingsStoreValidationTest {
     fun `empty preferences yield defaults without loadIssue`() {
         val settings = preferencesOf().toValidatedSettings()
         assertEquals(SettingsDefaults.fallback(null), settings)
+        assertFalse(settings.warningRead)
+        assertEquals(0, settings.acknowledgedNoticeVersion)
+        assertFalse(settings.legacyWarningRead)
+        assertNull(settings.aboutCopyBagRaw)
         assertNull(settings.loadIssue)
     }
 
     @Test
-    fun `valid stored preferences are preserved without loadIssue`() {
+    fun `valid stored preferences with current notice version are preserved without loadIssue`() {
         val prefs = preferencesOf(
             SettingsKeys.TARGET_LAT to 24.1477,
             SettingsKeys.TARGET_LON to 120.6736,
             SettingsKeys.RADIUS to 1_000_000.0,
             SettingsKeys.WARNING_READ to true,
+            SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION to SettingsDefaults.CURRENT_NOTICE_VERSION,
+            SettingsKeys.ABOUT_COPY_BAG_V1 to "v1|L:rem=E001;last=;drawn=#sel=",
             SettingsKeys.MAP_STYLE to "https://example.com/custom.json",
             SettingsKeys.SPEED to 1_000.0,
             SettingsKeys.LOOP to true,
@@ -45,11 +52,41 @@ class SettingsStoreValidationTest {
         assertEquals(LatLng(24.1477, 120.6736), settings.target)
         assertEquals(1_000_000.0, settings.radiusM)
         assertTrue(settings.warningRead)
+        assertEquals(SettingsDefaults.CURRENT_NOTICE_VERSION, settings.acknowledgedNoticeVersion)
+        assertFalse(settings.legacyWarningRead)
+        assertEquals("v1|L:rem=E001;last=;drawn=#sel=", settings.aboutCopyBagRaw)
         assertEquals("https://example.com/custom.json", settings.mapStyleUrl)
         assertEquals(1_000.0, settings.speedKmh)
         assertTrue(settings.loopRoute)
         assertEquals(PanelMode.Dark, settings.panelMode)
         assertNull(settings.loadIssue)
+    }
+
+    @Test
+    fun `legacy warning_read true without version requires V3 notice re-confirmation`() {
+        val legacyPrefs = preferencesOf(
+            SettingsKeys.WARNING_READ to true,
+            SettingsKeys.RADIUS to 120.0,
+        )
+        val settings = legacyPrefs.toValidatedSettings()
+        assertEquals(120.0, settings.radiusM)
+        assertEquals(0, settings.acknowledgedNoticeVersion)
+        assertTrue(settings.legacyWarningRead)
+        assertFalse(settings.warningRead)
+        assertNull(settings.loadIssue)
+    }
+
+    @Test
+    fun `negative acknowledged notice version recovers to 0 and flags RecoveredInvalidFields`() {
+        val prefs = preferencesOf(
+            SettingsKeys.WARNING_READ to true,
+            SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION to -3,
+        )
+        val settings = prefs.toValidatedSettings()
+        assertEquals(0, settings.acknowledgedNoticeVersion)
+        assertFalse(settings.legacyWarningRead)
+        assertFalse(settings.warningRead)
+        assertEquals(SettingsIssue.RecoveredInvalidFields, settings.loadIssue)
     }
 
     @Test
@@ -84,6 +121,38 @@ class SettingsStoreValidationTest {
         val badPanel = preferencesOf(SettingsKeys.PANEL_MODE to "UnknownMode").toValidatedSettings()
         assertEquals(PanelMode.System, badPanel.panelMode)
         assertEquals(SettingsIssue.RecoveredInvalidFields, badPanel.loadIssue)
+    }
+
+    @Test
+    fun `acceptNotice and saveAboutCopyBag persist values and surface IOException failures`() = runBlocking {
+        val stored = AtomicReference(preferencesOf())
+        val store = SettingsStore(
+            data = flowOf(stored.get()),
+            writePrefs = { block ->
+                val mutable = stored.get().toMutablePreferences()
+                block(mutable)
+                stored.set(mutable.toPreferences())
+            },
+        )
+
+        assertTrue(store.acceptNotice(2).isSuccess)
+        assertEquals(2, stored.get()[SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION])
+        assertEquals(true, stored.get()[SettingsKeys.WARNING_READ])
+        assertTrue(stored.get().toValidatedSettings().warningRead)
+        assertFalse(stored.get().toValidatedSettings().legacyWarningRead)
+
+        assertTrue(store.saveAboutCopyBag("v1|bag-data#sel=").isSuccess)
+        assertEquals("v1|bag-data#sel=", stored.get()[SettingsKeys.ABOUT_COPY_BAG_V1])
+        assertEquals("v1|bag-data#sel=", stored.get().toValidatedSettings().aboutCopyBagRaw)
+
+        assertTrue(store.acceptNotice(-1).isFailure)
+
+        val ioFailStore = SettingsStore(
+            data = flowOf(preferencesOf()),
+            writePrefs = { throw IOException("disk full") },
+        )
+        assertTrue(ioFailStore.acceptNotice().isFailure)
+        assertTrue(ioFailStore.saveAboutCopyBag("v1|x#sel=").isFailure)
     }
 
     @Test

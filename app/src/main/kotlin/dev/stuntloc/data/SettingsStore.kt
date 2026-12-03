@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
@@ -39,9 +40,14 @@ data class Settings(
     val loopRoute: Boolean,
     val panelMode: PanelMode,
     val loadIssue: SettingsIssue? = null,
+    val acknowledgedNoticeVersion: Int = 0,
+    val legacyWarningRead: Boolean = false,
+    val aboutCopyBagRaw: String? = null,
 )
 
 object SettingsDefaults {
+    const val CURRENT_NOTICE_VERSION = 1
+
     /** Taipei 101 — the placeholder until the user picks a point. */
     val TARGET = LatLng(25.0339, 121.5645)
     const val RADIUS_M = 50.0
@@ -66,6 +72,9 @@ object SettingsDefaults {
         loopRoute = false,
         panelMode = PanelMode.System,
         loadIssue = issue,
+        acknowledgedNoticeVersion = 0,
+        legacyWarningRead = false,
+        aboutCopyBagRaw = null,
     )
 }
 
@@ -74,6 +83,8 @@ internal object SettingsKeys {
     val TARGET_LON = doublePreferencesKey("target_lon")
     val RADIUS = doublePreferencesKey("radius_m")
     val WARNING_READ = booleanPreferencesKey("warning_read")
+    val ACKNOWLEDGED_NOTICE_VERSION = intPreferencesKey("acknowledged_notice_version")
+    val ABOUT_COPY_BAG_V1 = stringPreferencesKey("about_copy_bag_v1")
     val MAP_STYLE = stringPreferencesKey("map_style_url")
     val SPEED = doublePreferencesKey("speed_kmh")
     val LOOP = booleanPreferencesKey("loop_route")
@@ -146,15 +157,30 @@ internal fun Preferences.toValidatedSettings(): Settings {
         }
     }
 
+    val rawLegacyWarningRead = this[SettingsKeys.WARNING_READ] ?: false
+    val rawNoticeVersion = this[SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION]
+    val legacyWarningRead = rawLegacyWarningRead && rawNoticeVersion == null
+    val acknowledgedNoticeVersion = when {
+        rawNoticeVersion == null -> 0
+        rawNoticeVersion < 0 -> {
+            recovered = true
+            0
+        }
+        else -> rawNoticeVersion
+    }
+
     return Settings(
         target = target,
         radiusM = radiusM,
-        warningRead = this[SettingsKeys.WARNING_READ] ?: false,
+        warningRead = acknowledgedNoticeVersion >= SettingsDefaults.CURRENT_NOTICE_VERSION,
         mapStyleUrl = mapStyleUrl,
         speedKmh = speedKmh,
         loopRoute = this[SettingsKeys.LOOP] ?: false,
         panelMode = panelMode,
         loadIssue = if (recovered) SettingsIssue.RecoveredInvalidFields else null,
+        acknowledgedNoticeVersion = acknowledgedNoticeVersion,
+        legacyWarningRead = legacyWarningRead,
+        aboutCopyBagRaw = this[SettingsKeys.ABOUT_COPY_BAG_V1]?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -206,7 +232,25 @@ class SettingsStore internal constructor(
     }
 
     suspend fun setWarningRead(read: Boolean): Result<Unit> =
-        editSafely { it[SettingsKeys.WARNING_READ] = read }
+        editSafely {
+            it[SettingsKeys.WARNING_READ] = read
+            if (!read) {
+                it[SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION] = 0
+            }
+        }
+
+    suspend fun acceptNotice(version: Int = SettingsDefaults.CURRENT_NOTICE_VERSION): Result<Unit> {
+        if (version < 0) {
+            return Result.failure(IllegalArgumentException("invalid notice version: $version"))
+        }
+        return editSafely {
+            it[SettingsKeys.ACKNOWLEDGED_NOTICE_VERSION] = version
+            it[SettingsKeys.WARNING_READ] = true
+        }
+    }
+
+    suspend fun saveAboutCopyBag(serialized: String): Result<Unit> =
+        editSafely { it[SettingsKeys.ABOUT_COPY_BAG_V1] = serialized }
 
     suspend fun setMapStyleUrl(url: String): Result<Unit> {
         val normalized = when (val validation = MapStyleLoader.validateUrl(url)) {
