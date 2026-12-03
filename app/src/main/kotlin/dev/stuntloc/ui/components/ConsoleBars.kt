@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,15 +58,15 @@ fun shouldSuppressAutoAbout(state: MockState): Boolean =
     state !is MockState.Idle
 
 /**
- * Blocks unconsumed taps/drags from leaking through a full-screen overlay to obscured siblings in a [Box],
- * while keeping child clickables and scrollables working normally, and isolates TalkBack traversal.
+ * A full-screen pointer-input hit target wins Compose sibling hit testing without consuming events
+ * from descendants (which could cancel their scroll or drag gestures). Native map interop and
+ * accessibility traversal still require real UI verification.
  */
 fun Modifier.blockOverlayTouch(): Modifier = this
     .pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                event.changes.forEach { if (!it.isConsumed) it.consume() }
+                awaitPointerEvent()
             }
         }
     }

@@ -7,8 +7,15 @@ import dev.stuntloc.copy.SevenPoolDrawer
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.data.SettingsIssue
+import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.ui.components.shouldSuppressAutoAbout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -122,7 +129,10 @@ class AboutSessionController(
     }
 
     @Synchronized
-    fun onPersistResult(result: Result<Unit>) {
+    fun onPersistResult(serializedBag: String, result: Result<Unit>) {
+        // A delayed result must not change the status of a newer draw or a closed session.
+        val current = activeDraw ?: return
+        if (SevenPoolBagCodec.encode(current.nextState) != serializedBag) return
         lastPersistFailed = result.isFailure
         publish()
     }
@@ -166,4 +176,46 @@ class AboutSessionController(
  */
 internal object AboutSessionStore {
     val controller = AboutSessionController()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writer = AboutBagWriter(scope, controller::onPersistResult)
+
+    fun persist(settings: SettingsStore, serializedBag: String) {
+        writer.submit(serializedBag, settings::saveAboutCopyBag)
+    }
+}
+
+/**
+ * One process-scoped writer. Each bag is a complete snapshot, so only the latest pending
+ * snapshot is needed. Finishing or recreating an Activity does not cancel an in-flight write.
+ * A process killed before DataStore commits can still lose the last draw.
+ */
+internal class AboutBagWriter(
+    scope: CoroutineScope,
+    onResult: (String, Result<Unit>) -> Unit,
+) {
+    private data class Request(
+        val serializedBag: String,
+        val write: suspend (String) -> Result<Unit>,
+    )
+
+    private val pending = Channel<Request>(Channel.CONFLATED)
+
+    init {
+        scope.launch {
+            for (request in pending) {
+                val result = try {
+                    request.write(request.serializedBag)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                onResult(request.serializedBag, result)
+            }
+        }
+    }
+
+    fun submit(serializedBag: String, write: suspend (String) -> Result<Unit>) {
+        pending.trySend(Request(serializedBag, write)).getOrThrow()
+    }
 }

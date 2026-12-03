@@ -77,7 +77,7 @@ data class StuntActions(
     val setPanelMode: (PanelMode) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
-    val saveAboutCopyBag: (serialized: String, onResult: (Result<Unit>) -> Unit) -> Unit,
+    val saveAboutCopyBag: (serialized: String) -> Unit,
 )
 
 private enum class ConsoleSubOverlay {
@@ -139,9 +139,7 @@ fun StuntApp(
     LaunchedEffect(Unit) {
         val action = aboutController.onConsoleReady(state, settings.aboutCopyBagRaw)
         if (action != null) {
-            actions.saveAboutCopyBag(action.serializedBag) { result ->
-                aboutController.onPersistResult(result)
-            }
+            actions.saveAboutCopyBag(action.serializedBag)
         }
     }
 
@@ -305,9 +303,7 @@ fun StuntApp(
                             onPanelMode = actions.setPanelMode,
                             onAbout = {
                                 val serialized = aboutController.openManual(settings.aboutCopyBagRaw)
-                                actions.saveAboutCopyBag(serialized) { result ->
-                                    aboutController.onPersistResult(result)
-                                }
+                                actions.saveAboutCopyBag(serialized)
                             },
                             onRereadWarning = { pushOverlay(ConsoleSubOverlay.NoticeReadOnly) },
                             onTech = { pushOverlay(ConsoleSubOverlay.TechDetail) },

@@ -200,10 +200,8 @@ class MainActivity : ComponentActivity() {
                                         setPanelMode = { save { setPanelMode(it) } },
                                         setSpeedKmh = { save { setSpeedKmh(it) } },
                                         setLoopRoute = { save { setLoopRoute(it) } },
-                                        saveAboutCopyBag = { serialized, onResult ->
-                                            lifecycleScope.launch {
-                                                onResult(settingsStore.saveAboutCopyBag(serialized))
-                                            }
+                                        saveAboutCopyBag = { serialized ->
+                                            AboutSessionStore.persist(settingsStore, serialized)
                                         },
                                     ),
                                 )
