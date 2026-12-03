@@ -203,6 +203,8 @@ internal object RouteDraftStore {
     }
 
     internal fun clearForTest() = clear()
+
+    internal fun availableImportPermitsForTest(): Int = importPermits.availablePermits()
 }
 
 private fun resolveDisplayName(context: Context, uri: Uri): String {
