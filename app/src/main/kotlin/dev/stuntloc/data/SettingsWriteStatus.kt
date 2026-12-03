@@ -13,7 +13,7 @@ data class SettingsWriteStatus(
     fun generation(field: SettingsField): Long = generations[field] ?: 0L
 
     fun complete(field: SettingsField, generation: Long, ok: Boolean): SettingsWriteStatus {
-        if (generation != generation(field)) return this
+        if (generation != this.generation(field)) return this
         return copy(failures = if (ok) failures - field else failures + field)
     }
 }
