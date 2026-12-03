@@ -48,3 +48,17 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
 ## 5. 交付狀態更新規則
 
 每項只能在有證據時從 PLANNED → IMPLEMENTED → VERIFIED；無實測標 NOT_RUN，部分完成標 PARTIAL，阻擋標 BLOCKED。PR 合併與功能驗收分開。新增問題先關聯原 STL/D/R/T/U/C，避免重複計數。未獨立重跑 PR #2 所述實機或本輪所有 App 測試。此路線是後續實作入口，不直接發布 APK。
+
+## 6. W0–W3 工程基準、檔案歸屬契約與狀態追蹤
+
+| 工作包 | 狀態 | 負責與分支 | 鎖定檔案範圍（禁止跨包無協調重疊） | 狀態摘要 |
+|---|---|---|---|---|
+| W0 基準與 CI | IMPLEMENTED（待 CI） | Neon / `chore/w0-baseline-ci` | `README.md`、`.github/workflows/ci.yml`、`app/build.gradle.kts`、`docs/reviews/2026-12-03-v3-delivery-roadmap.md` | 補齊 JDK 21 文件（STL-38）、規格入口（STL-40）、`:app:testDebugUnitTest` 與 `:app:assembleRelease` CI 跑道 |
+| W1 核心補充驗收 | PLANNED | Hydrogen 01 / `fix/w1-core-verification` | `app/src/main/kotlin/dev/stuntloc/mock/MockEngine.kt`（最小介面抽離）、`app/src/test/kotlin/dev/stuntloc/mock/*`、`core/src/test/kotlin/dev/stuntloc/route/*` | 補齊部分初始化失敗、清理失敗診斷、probe 分類、狀態轉移與 API 31 讀取上限之可重現 JVM 單元測試；實機項目（API 31/32、權限撤銷）標 `NOT_RUN` |
+| W2 GPX 與資料運算 | PLANNED | Hydrogen 01 / `fix/w2-gpx-geo` | `core/src/main/kotlin/dev/stuntloc/{route,geo}/*`、`core/src/test/kotlin/dev/stuntloc/{route,geo}/*`、`app/src/main/kotlin/dev/stuntloc/mock/{MockService,MockState}.kt`、`app/src/main/kotlin/dev/stuntloc/ui/RouteScreen.kt` | 修復 STL-13–21（T02–04/T12）：進程內路線傳遞、多段/根元素/命名空間/非有限高度、對跖點插值、半徑上限、匯入狀態、RouteWalker 快取、終點完成語意 |
+| W3 平台／設定／地圖 | PLANNED | Hydrogen 02 / `fix/w3-platform-settings-map` | `app/src/main/kotlin/dev/stuntloc/MainActivity.kt`、`app/src/main/kotlin/dev/stuntloc/data/*`、`app/src/main/kotlin/dev/stuntloc/ui/{StuntApp,SettingsScreen}.kt`、`app/src/main/kotlin/dev/stuntloc/mock/MockProbe.kt`、`app/src/test/kotlin/dev/stuntloc/data/*` | 修復 STL-23–30（T06–09/T11）：請求上下文保存、DataStore 恢復驗證、有界地圖快取與 HTTPS/受限備援、搜尋逾時與取消修復、Release 日誌最小化 |
+
+- **共享介面契約（W1/W2/W3 凍結）**：
+  - `MockState.Running` 保持既有欄位不破壞呼叫端；W2 僅可追加具預設值欄位（`val routeCompleted: Boolean = false`）。
+  - `MockService.start(...)` 簽名不破壞 `MainActivity` 呼叫端；STL-13 路線點改由 `MockService` 內部/同包進程內暫存表以 token 傳遞，不改變 `MainActivity` 的 `MockService.start(...)` 參數列。
+  - `StuntApp` 保持地圖道路、地標、`poi_transit` 與 OSM 版權署名可見。

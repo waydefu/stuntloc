@@ -44,6 +44,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 // The font licences ship inside the APK so the technical page can show them in full (OFL 1.1 requires the
@@ -72,4 +77,7 @@ dependencies {
     // Exactly one MapLibre runtime may be present, and it must match the wrapper version.
     implementation(libs.maplibre.compose)
     implementation(libs.maplibre.compose.runtime.opengl)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
