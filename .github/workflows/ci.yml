@@ -48,7 +48,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run Android unit tests, debug/release builds, and lint
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon
 
       - name: Record APK build evidence
         run: python3 tools/apk-evidence.py
