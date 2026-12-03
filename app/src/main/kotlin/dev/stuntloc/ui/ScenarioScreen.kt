@@ -54,6 +54,7 @@ import dev.stuntloc.R
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsWrite
 import dev.stuntloc.data.WritePhase
+import dev.stuntloc.data.isObsoleteWrite
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.MAX_RADIUS_METRES
@@ -84,6 +85,7 @@ fun ScenarioScreen(
     onPush: (LatLng) -> Unit,
     modifier: Modifier = Modifier,
     radiusWrite: SettingsWrite? = null,
+    writeSessionId: String = "",
 ) {
     var radiusInput by rememberSaveable(stateSaver = ScenarioRadiusInputStateSaver) {
         mutableStateOf(
@@ -96,15 +98,16 @@ fun ScenarioScreen(
     }
     var pendingToken by rememberSaveable { mutableStateOf<String?>(null) }
     val settingsWriteError = radiusWrite?.phase == WritePhase.Failed
-    LaunchedEffect(settings.radiusM, radiusWrite, pendingToken) {
+    LaunchedEffect(settings.radiusM, radiusWrite, writeSessionId, pendingToken) {
         val token = pendingToken
         if (token == null) {
             // Preserve a failed or interrupted draft instead of washing out the typed text.
             if (!settingsWriteError) radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
-        } else if (radiusWrite?.token != token || radiusWrite.phase == WritePhase.Failed) {
+        } else if (isObsoleteWrite(token, writeSessionId, radiusWrite) ||
+            (radiusWrite?.token == token && radiusWrite.phase == WritePhase.Failed)) {
             radiusInput = clearPendingOnWriteError(radiusInput).copy(lastObservedSettingsRadius = settings.radiusM)
             pendingToken = null
-        } else if (radiusWrite.phase == WritePhase.Saved) {
+        } else if (radiusWrite?.token == token && radiusWrite.phase == WritePhase.Saved) {
             radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
             if (radiusInput.pendingSubmittedRadius == null) pendingToken = null
         }
