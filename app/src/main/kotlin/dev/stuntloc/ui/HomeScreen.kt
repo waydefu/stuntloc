@@ -766,6 +766,12 @@ private fun ClockRingCanvas(clock: ClockRing, running: Boolean, modifier: Modifi
             val rr = size.minDimension / 2
             val deco = 3.dp.toPx()
             val inner = rr - 22.dp.toPx()
+            val tickWidth = 1.5.dp.toPx()
+            val tickSegments = List(60) { i ->
+                val angle = Math.toRadians(i * 6.0 - 90.0)
+                val axis = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                center + axis * (rr - 16.dp.toPx()) to center + axis * (rr - 8.dp.toPx())
+            }
             onDrawBehind {
                 for (k in 0 until 4) {
                     drawArc(
@@ -788,7 +794,8 @@ private fun ClockRingCanvas(clock: ClockRing, running: Boolean, modifier: Modifi
                         PushRing.Cell.Lit -> StuntColors.Brand.copy(alpha = if (i == litIndex) litAlpha else 1f)
                         else -> StuntColors.GridLine
                     }
-                    tick(i.toFloat(), rr - 16.dp.toPx(), rr - 8.dp.toPx(), 1.5.dp.toPx(), colour)
+                    val (start, end) = tickSegments[i]
+                    drawLine(colour, start, end, tickWidth)
                 }
                 if (running) {
                     val pos = Math.floorMod(now, 60L) - 1 + clock.head.value
