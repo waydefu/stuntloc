@@ -1,10 +1,12 @@
 package dev.stuntloc.data
 
-import dev.stuntloc.io.readAtMost
 import android.util.Log
+import dev.stuntloc.io.readAtMost
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -34,6 +36,7 @@ object MapStyleLoader {
 
     private const val TAG = "MapStyleLoader"
     private const val MAX_BYTES = 2_000_000
+    internal const val MAX_CACHE_ENTRIES = 4
     private val DROPPED_LAYERS = setOf("poi_r1", "poi_r7", "poi_r20", "natural_earth")
 
     /** Coloured sprites or patterns, which no recolouring can grey out. */
@@ -44,21 +47,94 @@ object MapStyleLoader {
     private val MAJOR_ROAD = Regex("motorway|trunk|primary|secondary|tertiary")
     private val CITY_OR_ABOVE = Regex("city|capital|country|state|continent")
 
-    private val cache = ConcurrentHashMap<String, String>()
+    private val cacheLock = Any()
+    private val cache = object : LinkedHashMap<String, String>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
 
-    suspend fun load(url: String): Result<String> = withContext(Dispatchers.IO) {
-        cache[url]?.let { return@withContext Result.success(it) }
-        runCatching { rewrite(fetch(url)).also { cache[url] = it } }
-            .onFailure { Log.w(TAG, "style rewrite failed for $url, falling back to the original", it) }
+    sealed interface UrlValidation {
+        data class Valid(val url: String) : UrlValidation
+        data object CleartextHttp : UrlValidation
+        data class InvalidFormat(val reason: String) : UrlValidation
+    }
+
+    fun validateUrl(raw: String): UrlValidation {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return UrlValidation.InvalidFormat("empty")
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+            ?: return UrlValidation.InvalidFormat("malformed URI")
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            ?: return UrlValidation.InvalidFormat("missing scheme")
+        if (scheme == "http") return UrlValidation.CleartextHttp
+        if (scheme != "https") return UrlValidation.InvalidFormat("scheme must be https")
+        if (uri.isOpaque || uri.host.isNullOrBlank()) return UrlValidation.InvalidFormat("missing host")
+        if (uri.port != -1 && uri.port !in 1..65535) return UrlValidation.InvalidFormat("invalid port")
+        if (runCatching { URL(trimmed) }.isFailure) return UrlValidation.InvalidFormat("malformed URL")
+        return UrlValidation.Valid(trimmed)
+    }
+
+    fun sanitizeUrlForLog(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return "<invalid-url>"
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return "<invalid-url>"
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return "<invalid-url>"
+        val portSuffix = if (uri.port in 1..65535) ":${uri.port}" else ""
+        val path = uri.rawPath.orEmpty()
+        return "$scheme://$host$portSuffix$path"
+    }
+
+    internal fun clearCache() = synchronized(cacheLock) { cache.clear() }
+
+    internal fun cacheSize(): Int = synchronized(cacheLock) { cache.size }
+
+    internal fun cachedKeys(): List<String> = synchronized(cacheLock) { cache.keys.toList() }
+
+    suspend fun load(url: String): Result<String> = load(url, fetcher = ::fetch, rewriter = ::rewrite)
+
+    internal suspend fun load(
+        url: String,
+        fetcher: suspend (String) -> String,
+        rewriter: (String) -> String = ::rewrite,
+    ): Result<String> {
+        val normalized = when (val validation = validateUrl(url)) {
+            is UrlValidation.Valid -> validation.url
+            UrlValidation.CleartextHttp -> {
+                Log.w(TAG, "rejected cleartext style URL: ${sanitizeUrlForLog(url)}")
+                return Result.failure(IllegalArgumentException("cleartext http style URL is not allowed"))
+            }
+            is UrlValidation.InvalidFormat -> {
+                Log.w(TAG, "rejected invalid style URL (${validation.reason}): ${sanitizeUrlForLog(url)}")
+                return Result.failure(IllegalArgumentException("invalid style URL: ${validation.reason}"))
+            }
+        }
+        synchronized(cacheLock) { cache[normalized] }?.let { return Result.success(it) }
+        return withContext(Dispatchers.IO) {
+            try {
+                val rewritten = rewriter(fetcher(normalized))
+                synchronized(cacheLock) { cache[normalized] = rewritten }
+                Result.success(rewritten)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never pass the raw URL or Throwable (whose message may contain a query/token URL) to Log.
+                Log.w(TAG, "style rewrite failed for ${sanitizeUrlForLog(normalized)}: ${e.javaClass.simpleName}")
+                Result.failure(e)
+            }
+        }
     }
 
     private fun fetch(url: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val target = URL(url)
+        check(target.protocol.equals("https", ignoreCase = true)) { "https required" }
+        val conn = target.openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 15_000
             conn.setRequestProperty("User-Agent", "StuntLoc/0.1 (Android)")
-            check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            val code = conn.responseCode
+            check(conn.url.protocol.equals("https", ignoreCase = true)) { "redirected to non-https scheme" }
+            check(code == 200) { "HTTP $code" }
             val bytes = conn.inputStream.use { it.readAtMost(MAX_BYTES + 1) }
             check(bytes.size <= MAX_BYTES) { "style larger than $MAX_BYTES bytes" }
             return String(bytes, Charsets.UTF_8)

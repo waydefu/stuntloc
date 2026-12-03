@@ -1,16 +1,27 @@
 package dev.stuntloc.data
 
 import android.content.Context
+import android.util.Log
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.stuntloc.geo.EDGE_MARGIN_METRES
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.PanelMode
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+
+enum class SettingsIssue {
+    ReadIoError,
+    RecoveredInvalidFields,
+}
 
 /** Everything the screens share and that should survive a restart. */
 data class Settings(
@@ -21,12 +32,14 @@ data class Settings(
     val speedKmh: Double,
     val loopRoute: Boolean,
     val panelMode: PanelMode,
+    val loadIssue: SettingsIssue? = null,
 )
 
 object SettingsDefaults {
     /** Taipei 101 — the placeholder until the user picks a point. */
     val TARGET = LatLng(25.0339, 121.5645)
     const val RADIUS_M = 50.0
+    const val MAX_RADIUS_M = 1_000_000.0
 
     /**
      * OpenFreeMap: no key, no registration, no request limit. It is donation-funded with no SLA, which is why it
@@ -36,52 +49,179 @@ object SettingsDefaults {
 
     /** Walking pace. */
     const val SPEED_KMH = 5.0
+    const val MAX_SPEED_KMH = 1_000.0
+
+    fun fallback(issue: SettingsIssue? = null): Settings = Settings(
+        target = TARGET,
+        radiusM = RADIUS_M,
+        warningRead = false,
+        mapStyleUrl = MAP_STYLE_URL,
+        speedKmh = SPEED_KMH,
+        loopRoute = false,
+        panelMode = PanelMode.System,
+        loadIssue = issue,
+    )
 }
+
+internal object SettingsKeys {
+    val TARGET_LAT = doublePreferencesKey("target_lat")
+    val TARGET_LON = doublePreferencesKey("target_lon")
+    val RADIUS = doublePreferencesKey("radius_m")
+    val WARNING_READ = booleanPreferencesKey("warning_read")
+    val MAP_STYLE = stringPreferencesKey("map_style_url")
+    val SPEED = doublePreferencesKey("speed_kmh")
+    val LOOP = booleanPreferencesKey("loop_route")
+    val PANEL_MODE = stringPreferencesKey("panel_mode")
+}
+
+internal fun isValidRadiusM(metres: Double): Boolean =
+    metres.isFinite() && metres > EDGE_MARGIN_METRES && metres <= SettingsDefaults.MAX_RADIUS_M
+
+internal fun isValidSpeedKmh(kmh: Double): Boolean =
+    kmh.isFinite() && kmh > 0.0 && kmh <= SettingsDefaults.MAX_SPEED_KMH
+
+internal fun Preferences.toValidatedSettings(): Settings {
+    var recovered = false
+
+    val rawLat = this[SettingsKeys.TARGET_LAT]
+    val rawLon = this[SettingsKeys.TARGET_LON]
+    val target = when {
+        rawLat == null && rawLon == null -> SettingsDefaults.TARGET
+        rawLat != null && rawLon != null -> runCatching { LatLng(rawLat, rawLon) }.getOrElse {
+            recovered = true
+            SettingsDefaults.TARGET
+        }
+        else -> {
+            recovered = true
+            SettingsDefaults.TARGET
+        }
+    }
+
+    val rawRadius = this[SettingsKeys.RADIUS]
+    val radiusM = when {
+        rawRadius == null -> SettingsDefaults.RADIUS_M
+        isValidRadiusM(rawRadius) -> rawRadius
+        else -> {
+            recovered = true
+            SettingsDefaults.RADIUS_M
+        }
+    }
+
+    val rawSpeed = this[SettingsKeys.SPEED]
+    val speedKmh = when {
+        rawSpeed == null -> SettingsDefaults.SPEED_KMH
+        isValidSpeedKmh(rawSpeed) -> rawSpeed
+        else -> {
+            recovered = true
+            SettingsDefaults.SPEED_KMH
+        }
+    }
+
+    val rawStyle = this[SettingsKeys.MAP_STYLE]
+    val mapStyleUrl = when (rawStyle) {
+        null -> SettingsDefaults.MAP_STYLE_URL
+        else -> when (val validation = MapStyleLoader.validateUrl(rawStyle)) {
+            is MapStyleLoader.UrlValidation.Valid -> validation.url
+            MapStyleLoader.UrlValidation.CleartextHttp,
+            is MapStyleLoader.UrlValidation.InvalidFormat,
+            -> {
+                recovered = true
+                SettingsDefaults.MAP_STYLE_URL
+            }
+        }
+    }
+
+    val rawPanelMode = this[SettingsKeys.PANEL_MODE]
+    val panelMode = when (rawPanelMode) {
+        null -> PanelMode.System
+        else -> PanelMode.entries.firstOrNull { it.name == rawPanelMode } ?: run {
+            recovered = true
+            PanelMode.System
+        }
+    }
+
+    return Settings(
+        target = target,
+        radiusM = radiusM,
+        warningRead = this[SettingsKeys.WARNING_READ] ?: false,
+        mapStyleUrl = mapStyleUrl,
+        speedKmh = speedKmh,
+        loopRoute = this[SettingsKeys.LOOP] ?: false,
+        panelMode = panelMode,
+        loadIssue = if (recovered) SettingsIssue.RecoveredInvalidFields else null,
+    )
+}
+
+private fun Flow<Preferences>.toValidatedSettingsFlow(): Flow<Settings> =
+    map { it.toValidatedSettings() }
+        .catch {
+            if (it is IOException) {
+                Log.w("SettingsStore", "failed to read settings, using defaults", it)
+                emit(SettingsDefaults.fallback(SettingsIssue.ReadIoError))
+            } else {
+                throw it
+            }
+        }
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
-class SettingsStore(private val context: Context) {
+class SettingsStore internal constructor(
+    data: Flow<Preferences>,
+    private val writePrefs: suspend ((MutablePreferences) -> Unit) -> Unit,
+) {
+    val settings: Flow<Settings> = data.toValidatedSettingsFlow()
 
-    val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
+    constructor(context: Context) : this(
+        data = context.dataStore.data,
+        writePrefs = { block -> context.dataStore.edit { block(it) } },
+    )
 
-    suspend fun setTarget(target: LatLng) = context.dataStore.edit {
-        it[TARGET_LAT] = target.lat
-        it[TARGET_LON] = target.lon
+    suspend fun setTarget(target: LatLng): Result<Unit> = editSafely {
+        it[SettingsKeys.TARGET_LAT] = target.lat
+        it[SettingsKeys.TARGET_LON] = target.lon
     }
 
-    suspend fun setRadius(metres: Double) = context.dataStore.edit { it[RADIUS] = metres }
-    suspend fun setWarningRead(read: Boolean) = context.dataStore.edit { it[WARNING_READ] = read }
-    suspend fun setMapStyleUrl(url: String) = context.dataStore.edit { it[MAP_STYLE] = url }
-    suspend fun setSpeedKmh(kmh: Double) = context.dataStore.edit { it[SPEED] = kmh }
-    suspend fun setLoopRoute(loop: Boolean) = context.dataStore.edit { it[LOOP] = loop }
-    suspend fun setPanelMode(mode: PanelMode) = context.dataStore.edit { it[PANEL_MODE] = mode.name }
-
-    private fun Preferences.toSettings(): Settings {
-        // A stored coordinate that no longer validates (hand-edited file, older build) falls back rather than
-        // crashing every screen that reads settings.
-        val target = runCatching {
-            LatLng(this[TARGET_LAT] ?: SettingsDefaults.TARGET.lat, this[TARGET_LON] ?: SettingsDefaults.TARGET.lon)
-        }.getOrDefault(SettingsDefaults.TARGET)
-
-        return Settings(
-            target = target,
-            radiusM = this[RADIUS] ?: SettingsDefaults.RADIUS_M,
-            warningRead = this[WARNING_READ] ?: false,
-            mapStyleUrl = this[MAP_STYLE] ?: SettingsDefaults.MAP_STYLE_URL,
-            speedKmh = this[SPEED] ?: SettingsDefaults.SPEED_KMH,
-            loopRoute = this[LOOP] ?: false,
-            panelMode = PanelMode.entries.firstOrNull { it.name == this[PANEL_MODE] } ?: PanelMode.System,
-        )
+    suspend fun setRadius(metres: Double): Result<Unit> {
+        if (!isValidRadiusM(metres)) {
+            return Result.failure(IllegalArgumentException("invalid radius: $metres"))
+        }
+        return editSafely { it[SettingsKeys.RADIUS] = metres }
     }
 
-    private companion object {
-        val TARGET_LAT = doublePreferencesKey("target_lat")
-        val TARGET_LON = doublePreferencesKey("target_lon")
-        val RADIUS = doublePreferencesKey("radius_m")
-        val WARNING_READ = booleanPreferencesKey("warning_read")
-        val MAP_STYLE = stringPreferencesKey("map_style_url")
-        val SPEED = doublePreferencesKey("speed_kmh")
-        val LOOP = booleanPreferencesKey("loop_route")
-        val PANEL_MODE = stringPreferencesKey("panel_mode")
+    suspend fun setWarningRead(read: Boolean): Result<Unit> =
+        editSafely { it[SettingsKeys.WARNING_READ] = read }
+
+    suspend fun setMapStyleUrl(url: String): Result<Unit> {
+        val normalized = when (val validation = MapStyleLoader.validateUrl(url)) {
+            is MapStyleLoader.UrlValidation.Valid -> validation.url
+            MapStyleLoader.UrlValidation.CleartextHttp ->
+                return Result.failure(IllegalArgumentException("cleartext http style URL is not allowed"))
+            is MapStyleLoader.UrlValidation.InvalidFormat ->
+                return Result.failure(IllegalArgumentException("invalid style URL: ${validation.reason}"))
+        }
+        return editSafely { it[SettingsKeys.MAP_STYLE] = normalized }
+    }
+
+    suspend fun setSpeedKmh(kmh: Double): Result<Unit> {
+        if (!isValidSpeedKmh(kmh)) {
+            return Result.failure(IllegalArgumentException("invalid speed: $kmh"))
+        }
+        return editSafely { it[SettingsKeys.SPEED] = kmh }
+    }
+
+    suspend fun setLoopRoute(loop: Boolean): Result<Unit> =
+        editSafely { it[SettingsKeys.LOOP] = loop }
+
+    suspend fun setPanelMode(mode: PanelMode): Result<Unit> =
+        editSafely { it[SettingsKeys.PANEL_MODE] = mode.name }
+
+    private suspend fun editSafely(block: (MutablePreferences) -> Unit): Result<Unit> = try {
+        writePrefs(block)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        Log.w("SettingsStore", "failed to write settings", e)
+        Result.failure(e)
     }
 }

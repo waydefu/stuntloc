@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
      * trip to Settings: falling back to "push the target" after the user fixed a gate would push the wrong thing.
      */
     private var pending: PushRequest? = null
+    private var awaitingDevOptions = false
+    private var settingsWriteError by mutableStateOf(false)
 
     /**
      * The service refuses to start without ACCESS_FINE_LOCATION, so this is requested from here rather than
@@ -77,17 +80,53 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
         refreshCapabilities()
-        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) pending?.let(::push)
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            val req = pending
+            if (req != null) {
+                push(req)
+            } else if (MockStateHolder.state.value == MockState.NeedLocationPermission) {
+                MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         refreshCapabilities()
+        if (savedInstanceState != null) {
+            awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
+            val sourceName = savedInstanceState.getString(STATE_PENDING_SOURCE)
+            if (sourceName != null &&
+                savedInstanceState.containsKey(STATE_PENDING_LAT) &&
+                savedInstanceState.containsKey(STATE_PENDING_LON)
+            ) {
+                val source = runCatching { MockSource.valueOf(sourceName) }.getOrNull()
+                val point = runCatching {
+                    LatLng(
+                        savedInstanceState.getDouble(STATE_PENDING_LAT),
+                        savedInstanceState.getDouble(STATE_PENDING_LON),
+                    )
+                }.getOrNull()
+                if (source != null && point != null) {
+                    pending = PushRequest(listOf(point), source)
+                }
+            }
+            if (MockStateHolder.state.value.isGateState() && pending == null) {
+                awaitingDevOptions = false
+                MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
+            }
+        }
         setContent {
             val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
             StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
+                LaunchedEffect(state) {
+                    if (state is MockState.Running) {
+                        pending = null
+                        awaitingDevOptions = false
+                    }
+                }
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
                     val s = settings
@@ -100,6 +139,7 @@ class MainActivity : ComponentActivity() {
                             else -> StuntApp(
                                 state = state,
                                 settings = s,
+                                settingsWriteError = settingsWriteError,
                                 backgroundRestricted = backgroundRestricted,
                                 notificationMissing = notificationMissing,
                                 actions = StuntActions(
@@ -107,10 +147,13 @@ class MainActivity : ComponentActivity() {
                                     startPoints = { points, source, speedMps, loop ->
                                         push(PushRequest(points, source, speedMps, loop))
                                     },
-                                    stop = { MockService.stop(this@MainActivity) },
+                                    stop = ::cancelPendingAndStop,
                                     requestPermission = ::requestPermissions,
                                     openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                                    openDevOptions = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
+                                    openDevOptions = {
+                                        awaitingDevOptions = true
+                                        open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                    },
                                     allowBackground = ::requestBackgroundExemption,
                                     allowNotifications = ::allowNotifications,
                                     setTarget = { save { setTarget(it) } },
@@ -129,6 +172,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_AWAITING_DEV_OPTIONS, awaitingDevOptions)
+        pending?.takeIf { it.points.size == 1 }?.let { req ->
+            val point = req.points.first()
+            outState.putString(STATE_PENDING_SOURCE, req.source.name)
+            outState.putDouble(STATE_PENDING_LAT, point.lat)
+            outState.putDouble(STATE_PENDING_LON, point.lon)
+        }
+    }
+
     /**
      * Debug builds only: lets adb drive what HyperOS will not let it tap, for the on-device checks in DESIGN.md
      * §6.11.6 item 3. `am start -n dev.stuntloc/.MainActivity -f 0x20000000 --es debug start|stop|stall`.
@@ -138,7 +192,7 @@ class MainActivity : ComponentActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         when (intent.getStringExtra("debug")) {
             "start" -> lifecycleScope.launch { push(PushRequest(listOf(settingsStore.settings.first().target), MockSource.Fixed)) }
-            "stop" -> MockService.stop(this)
+            "stop" -> cancelPendingAndStop()
             "stall" -> MockService.debugStall(this)
         }
     }
@@ -155,9 +209,23 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshCapabilities()
         when (MockStateHolder.state.value) {
-            MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> pending?.let(::push)
-            // Clearing this one needs a probe, which only the service runs; offer "start" again instead.
-            MockState.NeedDevOptionsSelection -> MockStateHolder.set(MockState.Idle)
+            MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> {
+                val req = pending
+                if (req != null) {
+                    push(req)
+                } else {
+                    MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
+                }
+            }
+            MockState.NeedDevOptionsSelection -> if (awaitingDevOptions) {
+                awaitingDevOptions = false
+                val req = pending
+                if (req != null) {
+                    push(req)
+                } else {
+                    MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
+                }
+            }
             else -> Unit
         }
     }
@@ -188,9 +256,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Transition atomically before starting so interleaved permission callbacks and onResume() cannot launch a
-        // second service. Clear pending only after tryStart() succeeds.
+        // second service. Keep pending until MockState.Running or stop() so NeedDevOptionsSelection can resume.
         if (!MockStateHolder.tryStart()) return
-        pending = null
         try {
             MockService.start(
                 context = this,
@@ -201,15 +268,23 @@ class MainActivity : ComponentActivity() {
             )
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.e(TAG, "foreground service start not allowed", e)
+            pending = null
+            awaitingDevOptions = false
             MockStateHolder.set(MockState.Failed(getString(R.string.failed_fgs_not_allowed)))
         } catch (e: SecurityException) {
             Log.e(TAG, "mock service start security exception", e)
+            pending = null
+            awaitingDevOptions = false
             MockStateHolder.set(MockState.Failed(getString(R.string.failed_security)))
         } catch (e: TransactionTooLargeException) {
             Log.e(TAG, "mock service start transaction too large", e)
+            pending = null
+            awaitingDevOptions = false
             MockStateHolder.set(MockState.Failed(getString(R.string.failed_route_too_large)))
         } catch (e: RuntimeException) {
             Log.e(TAG, "mock service start failed", e)
+            pending = null
+            awaitingDevOptions = false
             val reason = if (e.cause is TransactionTooLargeException) {
                 getString(R.string.failed_route_too_large)
             } else {
@@ -217,6 +292,12 @@ class MainActivity : ComponentActivity() {
             }
             MockStateHolder.set(MockState.Failed(reason))
         }
+    }
+
+    private fun cancelPendingAndStop() {
+        pending = null
+        awaitingDevOptions = false
+        MockService.stop(this)
     }
 
     private fun requestPermissions() {
@@ -230,8 +311,12 @@ class MainActivity : ComponentActivity() {
         permissions.launch(wanted.toTypedArray())
     }
 
-    private fun save(block: suspend SettingsStore.() -> Unit) {
-        lifecycleScope.launch { settingsStore.block() }
+    private fun save(block: suspend SettingsStore.() -> Result<Unit>) {
+        lifecycleScope.launch {
+            settingsStore.block()
+                .onSuccess { settingsWriteError = false }
+                .onFailure { settingsWriteError = true }
+        }
     }
 
     private fun open(action: String) = startActivity(Intent(action))
@@ -283,8 +368,17 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
+        private const val STATE_PENDING_SOURCE = "pending_source"
+        private const val STATE_PENDING_LAT = "pending_lat"
+        private const val STATE_PENDING_LON = "pending_lon"
     }
 }
+
+private fun MockState.isGateState(): Boolean =
+    this == MockState.NeedLocationPermission ||
+        this == MockState.NeedLocationEnabled ||
+        this == MockState.NeedDevOptionsSelection
 
 /** The warning page, with the technical page one tap away. Back from the technical page returns here. */
 @Composable

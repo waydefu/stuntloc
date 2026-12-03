@@ -37,6 +37,7 @@
     <string name="failed_security">缺少啟動定位前景服務所需的系統權限。</string>
     <string name="failed_route_too_large">路線資料過大，無法傳遞給定位服務，請縮減路線點數後再試。</string>
     <string name="failed_start_runtime">啟動定位服務失敗：%1$s</string>
+    <string name="failed_pending_cancelled">待執行的定位請求已取消，請重新確認並開始推送。</string>
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
     <string name="tab_home">首頁</string>
@@ -77,6 +78,11 @@
     <!-- Settings -->
     <string name="settings_map_style">地圖樣式 URL</string>
     <string name="settings_map_style_hint">預設 OpenFreeMap（免 key、捐款營運、無 SLA）。換成你自己的或有 key 的服務。</string>
+    <string name="settings_map_style_http_error">基於安全性考量，僅支援 https:// 樣式網址，不允許 http://</string>
+    <string name="settings_map_style_invalid_error">樣式網址格式不正確，請輸入完整的 https:// 網址</string>
+    <string name="settings_issue_read_io">無法讀取設定檔，目前已暫時套用預設值。</string>
+    <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值。</string>
+    <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_reread_warning">重看開場警語</string>
@@ -137,9 +143,15 @@
     <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
     <string name="picker_search">搜尋</string>
     <string name="picker_searching">搜尋中…</string>
+    <string name="picker_search_cancel">取消</string>
+    <string name="picker_search_timeout">搜尋逾時，請稍後再試</string>
+    <string name="picker_search_cancelled">已取消搜尋</string>
     <string name="picker_no_geocoder">這台手機沒有地名搜尋服務，請改用座標輸入</string>
     <string name="picker_no_results">找不到「%1$s」</string>
     <string name="picker_search_failed">搜尋失敗：%1$s</string>
+    <string name="picker_map_failed">無法載入地圖樣式：%1$s</string>
+    <string name="picker_map_retry">重試</string>
+    <string name="picker_map_settings">前往設定</string>
     <string name="picker_coords_toggle">改用座標輸入</string>
     <string name="picker_map_title">微調位置</string>
     <string name="picker_map_hint">拖動地圖，準心對準的點就是目標</string>

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -76,6 +77,13 @@ private enum class Dest(val label: Int) {
     Settings(R.string.settings),
 }
 
+/** Map style load lifecycle for Home and Picker. */
+sealed interface StyleState {
+    data object Loading : StyleState
+    data class Ready(val json: String) : StyleState
+    data class Failed(val message: String) : StyleState
+}
+
 /**
  * The app shell, hub-and-spoke (DESIGN.md §6.11): Home carries the menu tiles; each sub-page has a [TopStrip] with
  * the breadcrumb and the push status, and Back always returns Home. The technical page is an overlay over
@@ -95,6 +103,7 @@ fun StuntApp(
     notificationMissing: Boolean,
     actions: StuntActions,
     modifier: Modifier = Modifier,
+    settingsWriteError: Boolean = false,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
     var lastDest by remember { mutableStateOf(Dest.Home) }
@@ -107,8 +116,14 @@ fun StuntApp(
     val placeSearch = remember { PlaceSearch(context.applicationContext) }
 
     // Prefetched at startup so the first visit to the picker does not wait for it.
-    val style by produceState<Result<String>?>(null, settings.mapStyleUrl) {
-        value = MapStyleLoader.load(settings.mapStyleUrl)
+    // Reset to Loading immediately on URL or retry changes so a stale map is never kept across style switches.
+    var retryTick by remember { mutableIntStateOf(0) }
+    val styleState by produceState<StyleState>(StyleState.Loading, settings.mapStyleUrl, retryTick) {
+        value = StyleState.Loading
+        value = MapStyleLoader.load(settings.mapStyleUrl).fold(
+            onSuccess = { StyleState.Ready(it) },
+            onFailure = { StyleState.Failed(it.message ?: it.javaClass.simpleName) },
+        )
     }
     // The route last started from the route page, so the map can draw it while it plays.
     var route by remember { mutableStateOf<List<LatLng>?>(null) }
@@ -116,19 +131,21 @@ fun StuntApp(
     val shownRoute = route?.takeIf { running?.source == MockSource.Route }
 
     // Two maps: Home's (no gestures, always there) and the picker's (created on first visit, then kept). Both
-    // draw our amber layers over the greyscale base style.
-    val homeMap: MapState? = style?.let { result ->
-        key(result) {
+    // draw our amber layers over the rewritten greyscale base style (which keeps roads, place labels,
+    // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
+    val readyStyle = (styleState as? StyleState.Ready)?.json
+    val homeMap: MapState? = readyStyle?.let { json ->
+        key(settings.mapStyleUrl, json) {
             rememberMapState(
-                baseStyle = result.toBaseStyle(settings.mapStyleUrl),
+                baseStyle = BaseStyle.Json(json),
                 initialCameraPosition = cameraAt(running?.current ?: settings.target),
             ) { AmberLayers(listOf(running?.current ?: settings.target), shownRoute) }
         }
     }
-    val mapState: MapState? = style?.takeIf { pickerVisited }?.let { result ->
-        key(result) {
+    val mapState: MapState? = readyStyle?.takeIf { pickerVisited }?.let { json ->
+        key(settings.mapStyleUrl, json) {
             rememberMapState(
-                baseStyle = result.toBaseStyle(settings.mapStyleUrl),
+                baseStyle = BaseStyle.Json(json),
                 initialCameraPosition = cameraAt(settings.target),
             ) { AmberLayers(listOfNotNull(settings.target, running?.current), shownRoute) }
         }
@@ -201,6 +218,9 @@ fun StuntApp(
                             mapState = mapState,
                             placeSearch = placeSearch,
                             onSetTarget = actions.setTarget,
+                            styleState = styleState,
+                            onRetryStyle = { retryTick++ },
+                            onOpenSettings = { go(Dest.Settings) },
                         )
                         Dest.Route -> RouteScreen(
                             state = state,
@@ -228,6 +248,7 @@ fun StuntApp(
                                 go(Dest.Home)
                                 actions.rereadWarning()
                             },
+                            settingsWriteError = settingsWriteError,
                         )
                     }
                 }
@@ -237,6 +258,3 @@ fun StuntApp(
         if (showTech) TechDetailScreen(onClose = { showTech = false })
     }
 }
-
-/** Rewrite failed: load the original style rather than show no map at all. */
-private fun Result<String>.toBaseStyle(url: String): BaseStyle = fold({ BaseStyle.Json(it) }, { BaseStyle.Uri(url) })

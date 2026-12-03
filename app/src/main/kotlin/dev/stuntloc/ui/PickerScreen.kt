@@ -2,6 +2,7 @@ package dev.stuntloc.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
+import dev.stuntloc.data.SearchOutcome
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.components.EfButton
@@ -51,6 +54,8 @@ import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.map.MapState
@@ -71,20 +76,35 @@ fun PickerScreen(
     placeSearch: PlaceSearch,
     onSetTarget: (LatLng) -> Unit,
     modifier: Modifier = Modifier,
+    styleState: StyleState = if (mapState != null) StyleState.Ready("") else StyleState.Loading,
+    onRetryStyle: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
-    var searching by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var cancelledByUser by remember { mutableStateOf(false) }
+    val searching = searchJob != null
     var showCoords by rememberSaveable { mutableStateOf(false) }
     var coords by rememberSaveable { mutableStateOf("") }
     var coordsError by rememberSaveable { mutableStateOf(false) }
     var savedName by remember { mutableStateOf<String?>(null) }
 
-    val noResults = stringResource(R.string.picker_no_results, query)
+    val noResults = stringResource(R.string.picker_no_results, "%s")
     val failed = stringResource(R.string.picker_search_failed, "%s")
+    val searchingMsg = stringResource(R.string.picker_searching)
+    val timeoutMsg = stringResource(R.string.picker_search_timeout)
+    val cancelledMsg = stringResource(R.string.picker_search_cancelled)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            searchJob?.cancel()
+            searchJob = null
+        }
+    }
 
     fun choose(position: LatLng, name: String) {
         mapState?.setCameraPosition(cameraAt(position)) // a function, not a setter: cameraPosition is a val in 0.20.0
@@ -92,17 +112,53 @@ fun PickerScreen(
         savedName = name
     }
 
+    fun cancelSearch() {
+        val active = searchJob ?: return
+        cancelledByUser = true
+        active.cancel()
+        searchJob = null
+        status = cancelledMsg
+    }
+
     fun search() {
-        if (query.isBlank() || searching) return
+        val q = query.trim()
+        if (q.isEmpty()) return
         focus.clearFocus()
-        searching = true
-        status = null
-        scope.launch {
-            placeSearch.search(query).fold(
-                onSuccess = { results = it; status = if (it.isEmpty()) noResults else null },
-                onFailure = { results = emptyList(); status = failed.replace("%s", it.message ?: it.javaClass.simpleName) },
-            )
-            searching = false
+        searchJob?.cancel()
+        cancelledByUser = false
+        status = searchingMsg
+        lateinit var job: Job
+        job = scope.launch {
+            try {
+                when (val outcome = placeSearch.search(q)) {
+                    is SearchOutcome.Found -> {
+                        results = outcome.places
+                        status = null
+                    }
+                    SearchOutcome.Empty -> {
+                        results = emptyList()
+                        status = noResults.replace("%s", q)
+                    }
+                    SearchOutcome.TimedOut -> {
+                        results = emptyList()
+                        status = timeoutMsg
+                    }
+                    is SearchOutcome.Error -> {
+                        results = emptyList()
+                        status = failed.replace("%s", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
+                    }
+                }
+            } catch (e: CancellationException) {
+                if (cancelledByUser) status = cancelledMsg
+                throw e
+            } finally {
+                if (searchJob === job) {
+                    searchJob = null
+                }
+            }
+        }
+        if (job.isActive) {
+            searchJob = job
         }
     }
 
@@ -126,10 +182,10 @@ fun PickerScreen(
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.width(124.dp)) {
                         EfButton(
-                            stringResource(if (searching) R.string.picker_searching else R.string.picker_search),
-                            onClick = ::search,
-                            style = EfButtonStyle.Primary,
-                            enabled = !searching && query.isNotBlank(),
+                            stringResource(if (searching) R.string.picker_search_cancel else R.string.picker_search),
+                            onClick = if (searching) ::cancelSearch else ::search,
+                            style = if (searching) EfButtonStyle.Secondary else EfButtonStyle.Primary,
+                            enabled = searching || query.isNotBlank(),
                         )
                     }
                 }
@@ -187,6 +243,34 @@ fun PickerScreen(
             if (mapState != null) {
                 MaplibreMap(Modifier.fillMaxSize(), mapState)
                 Crosshair(Modifier.align(Alignment.Center))
+            } else if (styleState is StyleState.Failed) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.picker_map_failed, styleState.message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StuntColors.Failed,
+                        maxLines = 3,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            EfButton(
+                                stringResource(R.string.picker_map_retry),
+                                onClick = onRetryStyle,
+                                style = EfButtonStyle.Primary,
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            EfButton(
+                                stringResource(R.string.picker_map_settings),
+                                onClick = onOpenSettings,
+                            )
+                        }
+                    }
+                }
             } else {
                 SegmentedLoader("LOADING MAP // ZH-TW", Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
             }

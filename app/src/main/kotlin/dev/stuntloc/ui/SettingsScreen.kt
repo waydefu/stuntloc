@@ -25,8 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
+import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsDefaults
+import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.SectionHeading
@@ -57,24 +59,60 @@ fun SettingsScreen(
     onTech: () -> Unit,
     onRereadWarning: () -> Unit,
     modifier: Modifier = Modifier,
+    settingsWriteError: Boolean = false,
 ) {
     var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
+    val urlValidation = MapStyleLoader.validateUrl(styleUrl)
+    val urlErrorText = when (urlValidation) {
+        is MapStyleLoader.UrlValidation.Valid -> null
+        MapStyleLoader.UrlValidation.CleartextHttp -> stringResource(R.string.settings_map_style_http_error)
+        is MapStyleLoader.UrlValidation.InvalidFormat -> stringResource(R.string.settings_map_style_invalid_error)
+    }
 
     Column(
         modifier.fillMaxSize().background(StuntColors.Background).verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
+        val issueMessage = when (settings.loadIssue) {
+            SettingsIssue.ReadIoError -> stringResource(R.string.settings_issue_read_io)
+            SettingsIssue.RecoveredInvalidFields -> stringResource(R.string.settings_issue_recovered)
+            null -> null
+        }
+        if (issueMessage != null || settingsWriteError) {
+            Spacer(Modifier.height(10.dp))
+            DarkRow {
+                if (issueMessage != null) {
+                    Text(issueMessage, style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+                }
+                if (issueMessage != null && settingsWriteError) {
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (settingsWriteError) {
+                    Text(
+                        stringResource(R.string.settings_issue_write_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StuntColors.Failed,
+                    )
+                }
+            }
+        }
+
         SectionHeading(stringResource(R.string.settings_map_title))
         DarkRow {
             OutlinedTextField(
                 value = styleUrl,
                 onValueChange = { styleUrl = it },
                 singleLine = true,
+                isError = urlErrorText != null,
                 label = { Text(stringResource(R.string.settings_map_style), style = UnitStyle) },
                 textStyle = UnitStyle,
                 colors = inkFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (urlErrorText != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(urlErrorText, style = MaterialTheme.typography.bodySmall, color = StuntColors.Failed)
+            }
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
         }
@@ -83,9 +121,12 @@ fun SettingsScreen(
             Box(Modifier.weight(1f)) {
                 EfButton(
                     stringResource(R.string.settings_save),
-                    // Only an http(s) URL is worth handing to MapLibre; anything else would blank the map.
-                    enabled = styleUrl.startsWith("https://") || styleUrl.startsWith("http://"),
-                    onClick = { onSaveMapStyle(styleUrl.trim()) },
+                    enabled = urlValidation is MapStyleLoader.UrlValidation.Valid,
+                    onClick = {
+                        if (urlValidation is MapStyleLoader.UrlValidation.Valid) {
+                            onSaveMapStyle(urlValidation.url)
+                        }
+                    },
                 )
             }
             Spacer(Modifier.width(8.dp))

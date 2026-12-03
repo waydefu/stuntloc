@@ -1,0 +1,157 @@
+package dev.stuntloc.data
+
+import androidx.datastore.preferences.core.preferencesOf
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.ui.theme.PanelMode
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SettingsStoreValidationTest {
+
+    @Test
+    fun `empty preferences yield defaults without loadIssue`() {
+        val settings = preferencesOf().toValidatedSettings()
+        assertEquals(SettingsDefaults.fallback(null), settings)
+        assertNull(settings.loadIssue)
+    }
+
+    @Test
+    fun `valid stored preferences are preserved without loadIssue`() {
+        val prefs = preferencesOf(
+            SettingsKeys.TARGET_LAT to 24.1477,
+            SettingsKeys.TARGET_LON to 120.6736,
+            SettingsKeys.RADIUS to 1_000_000.0,
+            SettingsKeys.WARNING_READ to true,
+            SettingsKeys.MAP_STYLE to "https://example.com/custom.json",
+            SettingsKeys.SPEED to 1_000.0,
+            SettingsKeys.LOOP to true,
+            SettingsKeys.PANEL_MODE to PanelMode.Dark.name,
+        )
+        val settings = prefs.toValidatedSettings()
+        assertEquals(LatLng(24.1477, 120.6736), settings.target)
+        assertEquals(1_000_000.0, settings.radiusM)
+        assertTrue(settings.warningRead)
+        assertEquals("https://example.com/custom.json", settings.mapStyleUrl)
+        assertEquals(1_000.0, settings.speedKmh)
+        assertTrue(settings.loopRoute)
+        assertEquals(PanelMode.Dark, settings.panelMode)
+        assertNull(settings.loadIssue)
+    }
+
+    @Test
+    fun `invalid radius speed style url target and panelMode recover to defaults and flag issue`() {
+        val badLat = preferencesOf(SettingsKeys.TARGET_LAT to 95.0, SettingsKeys.TARGET_LON to 121.0)
+            .toValidatedSettings()
+        assertEquals(SettingsDefaults.TARGET, badLat.target)
+        assertEquals(SettingsIssue.RecoveredInvalidFields, badLat.loadIssue)
+
+        val halfCoord = preferencesOf(SettingsKeys.TARGET_LAT to 25.0).toValidatedSettings()
+        assertEquals(SettingsDefaults.TARGET, halfCoord.target)
+        assertEquals(SettingsIssue.RecoveredInvalidFields, halfCoord.loadIssue)
+
+        for (badRadius in listOf(1.0, 0.0, -5.0, 1_000_000.1, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val s = preferencesOf(SettingsKeys.RADIUS to badRadius).toValidatedSettings()
+            assertEquals(SettingsDefaults.RADIUS_M, s.radiusM, "radius=$badRadius")
+            assertEquals(SettingsIssue.RecoveredInvalidFields, s.loadIssue, "radius=$badRadius")
+        }
+
+        for (badSpeed in listOf(0.0, -1.0, 1_000.1, Double.NaN, Double.NEGATIVE_INFINITY)) {
+            val s = preferencesOf(SettingsKeys.SPEED to badSpeed).toValidatedSettings()
+            assertEquals(SettingsDefaults.SPEED_KMH, s.speedKmh, "speed=$badSpeed")
+            assertEquals(SettingsIssue.RecoveredInvalidFields, s.loadIssue, "speed=$badSpeed")
+        }
+
+        for (badUrl in listOf("http://example.com/style.json", "not-a-url", "")) {
+            val s = preferencesOf(SettingsKeys.MAP_STYLE to badUrl).toValidatedSettings()
+            assertEquals(SettingsDefaults.MAP_STYLE_URL, s.mapStyleUrl, "url=$badUrl")
+            assertEquals(SettingsIssue.RecoveredInvalidFields, s.loadIssue, "url=$badUrl")
+        }
+
+        val badPanel = preferencesOf(SettingsKeys.PANEL_MODE to "UnknownMode").toValidatedSettings()
+        assertEquals(PanelMode.System, badPanel.panelMode)
+        assertEquals(SettingsIssue.RecoveredInvalidFields, badPanel.loadIssue)
+    }
+
+    @Test
+    fun `settings flow recovers from IOException and rethrows non-IO errors`() = runBlocking {
+        val ioStore = SettingsStore(
+            data = flow { throw IOException("disk read failed") },
+            writePrefs = {},
+        )
+        assertEquals(
+            SettingsDefaults.fallback(SettingsIssue.ReadIoError),
+            ioStore.settings.first(),
+        )
+
+        val bugStore = SettingsStore(
+            data = flow { throw IllegalStateException("unexpected") },
+            writePrefs = {},
+        )
+        var rethrown = false
+        try {
+            bugStore.settings.first()
+        } catch (_: IllegalStateException) {
+            rethrown = true
+        }
+        assertTrue(rethrown)
+    }
+
+    @Test
+    fun `write methods validate input catch IOException and rethrow CancellationException`() = runBlocking {
+        val writes = AtomicInteger(0)
+        val okStore = SettingsStore(
+            data = flowOf(preferencesOf()),
+            writePrefs = { writes.incrementAndGet() },
+        )
+
+        assertTrue(okStore.setRadius(50.0).isSuccess)
+        assertTrue(okStore.setSpeedKmh(12.0).isSuccess)
+        assertTrue(okStore.setMapStyleUrl(" https://example.com/style.json ").isSuccess)
+        assertTrue(okStore.setTarget(LatLng(25.0339, 121.5645)).isSuccess)
+        assertTrue(okStore.setWarningRead(true).isSuccess)
+        assertTrue(okStore.setLoopRoute(true).isSuccess)
+        assertTrue(okStore.setPanelMode(PanelMode.Light).isSuccess)
+        assertEquals(7, writes.get())
+
+        // Invalid inputs fail without invoking writePrefs.
+        val beforeInvalid = writes.get()
+        assertTrue(okStore.setRadius(1.0).isFailure)
+        assertTrue(okStore.setRadius(1_000_001.0).isFailure)
+        assertTrue(okStore.setRadius(Double.NaN).isFailure)
+        assertTrue(okStore.setSpeedKmh(0.0).isFailure)
+        assertTrue(okStore.setSpeedKmh(1_001.0).isFailure)
+        assertTrue(okStore.setSpeedKmh(Double.POSITIVE_INFINITY).isFailure)
+        assertTrue(okStore.setMapStyleUrl("http://example.com/style.json").isFailure)
+        assertTrue(okStore.setMapStyleUrl("bad url").isFailure)
+        assertEquals(beforeInvalid, writes.get())
+
+        val ioFailStore = SettingsStore(
+            data = flowOf(preferencesOf()),
+            writePrefs = { throw IOException("disk full") },
+        )
+        val ioRes = ioFailStore.setRadius(100.0)
+        assertTrue(ioRes.isFailure)
+        assertTrue(ioRes.exceptionOrNull() is IOException)
+
+        val cancelStore = SettingsStore(
+            data = flowOf(preferencesOf()),
+            writePrefs = { throw CancellationException("cancelled") },
+        )
+        var cancelled = false
+        try {
+            cancelStore.setRadius(100.0)
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+    }
+}
