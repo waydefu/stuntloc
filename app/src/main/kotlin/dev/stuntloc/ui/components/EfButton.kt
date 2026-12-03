@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.PillShape
@@ -124,23 +125,27 @@ fun EfButton(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // Lead line, stretching on press. Drawn, not laid out, so the press never re-measures.
-            Canvas(Modifier.width(22.dp).height(1.dp)) {
-                val w = (14 + 8 * press.value) * density
-                drawLine(fg, Offset(0f, 0f), Offset(w, 0f), 1.dp.toPx())
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val decorated = maxWidth >= 112.dp && LocalDensity.current.fontScale <= 1.3f
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (decorated) {
+                    Canvas(Modifier.width(22.dp).height(1.dp)) {
+                        val w = (14 + 8 * press.value) * density
+                        drawLine(fg, Offset(0f, 0f), Offset(w, 0f), 1.dp.toPx())
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    label,
+                    style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
+                    color = fg,
+                    modifier = Modifier.weight(1f),
+                )
+                if (decorated) {
+                    Spacer(Modifier.width(6.dp))
+                    RingIcon(fg)
+                }
             }
-            Spacer(Modifier.width(4.dp))
-            Text(
-                label,
-                style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
-                color = fg,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.width(6.dp))
-            RingIcon(fg)
         }
     }
 }

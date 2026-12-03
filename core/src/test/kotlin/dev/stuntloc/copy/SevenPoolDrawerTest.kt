@@ -277,4 +277,29 @@ class SevenPoolDrawerTest {
         assertNotEquals("L1", pickedL)
         assertNotEquals(reshuffleState.lastSelectionIds, reshuffleDraw.nextState.lastSelectionIds)
     }
+
+    @Test
+    fun `replacing the last remaining ID finishes the existing cycle with new ID`() {
+        val pools = CopyPool.entries.associateWith { pool ->
+            listOf("1", "2", "4").map { suffix ->
+                PoolCopyEntry("${pool.code}$suffix", pool, suffix)
+            }
+        }
+        val previous = SevenPoolBagState(
+            pools = CopyPool.entries.associateWith { pool ->
+                PoolBagState(
+                    remainingIds = listOf("${pool.code}3"),
+                    lastDrawnId = "${pool.code}2",
+                    drawnIds = setOf("${pool.code}1", "${pool.code}2"),
+                )
+            },
+            lastSelectionIds = CopyPool.entries.associateWith { "${it.code}2" },
+        )
+        val drawer = SevenPoolDrawer(pools, Random(51))
+        val draw = drawer.draw(previous)
+        assertEquals(CopyPool.entries.map { "${it.code}4" }, draw.lines.map { it.id })
+        assertTrue(draw.nextState.pools.values.all { it.remainingIds.isEmpty() })
+        val following = drawer.draw(draw.nextState)
+        assertTrue(following.lines.none { it.id.endsWith("4") })
+    }
 }

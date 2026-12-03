@@ -127,6 +127,13 @@ class SevenPoolDrawer(
             .filter { it in catalogSet && it !in validRemaining }
             .toMutableSet()
 
+        // Splice any newly added catalog IDs into the active bag without disturbing already-drawn history.
+        val newlyAdded = catalogIds.filter { it !in validRemaining && it !in validDrawn }
+        for (newId in newlyAdded) {
+            val insertPos = random.nextInt(validRemaining.size + 1)
+            validRemaining.add(insertPos, newId)
+        }
+
         if (validRemaining.isEmpty()) {
             val refilled = shuffledAvoidingFirst(catalogIds, validLastDrawn)
             val pickedId = refilled.first()
@@ -135,13 +142,6 @@ class SevenPoolDrawer(
                 lastDrawnId = pickedId,
                 drawnIds = setOf(pickedId),
             )
-        }
-
-        // Splice any newly added catalog IDs into the active bag without disturbing already-drawn history.
-        val newlyAdded = catalogIds.filter { it !in validRemaining && it !in validDrawn }
-        for (newId in newlyAdded) {
-            val insertPos = random.nextInt(validRemaining.size + 1)
-            validRemaining.add(insertPos, newId)
         }
 
         val pickedId = validRemaining.removeAt(0)

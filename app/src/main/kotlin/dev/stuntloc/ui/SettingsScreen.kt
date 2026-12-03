@@ -17,9 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +34,9 @@ import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.data.SettingsIssue
+import dev.stuntloc.data.SettingsWrite
+import dev.stuntloc.data.WritePhase
+import dev.stuntloc.data.isObsoleteWrite
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.SectionHeading
@@ -54,7 +59,7 @@ import dev.stuntloc.ui.theme.UnitStyle
  * setting because the default tile host is donation-funded with no SLA (DESIGN.md §7). The panel look is here too:
  * light document panels or all-dark, following the system by default.
  */
-private enum class StyleFeedback {
+internal enum class StyleFeedback {
     Saved,
     Reset,
 }
@@ -62,17 +67,30 @@ private enum class StyleFeedback {
 @Composable
 fun SettingsScreen(
     settings: Settings,
-    onSaveMapStyle: (String, (Boolean) -> Unit) -> Unit,
+    onSaveMapStyle: (String) -> String,
     onPanelMode: (PanelMode) -> Unit,
     onAbout: () -> Unit,
     onRereadWarning: () -> Unit,
     onTech: () -> Unit,
     onLicense: () -> Unit,
     modifier: Modifier = Modifier,
-    settingsWriteError: Boolean = false,
+    mapStyleWrite: SettingsWrite? = null,
+    panelWrite: SettingsWrite? = null,
+    writeSessionId: String = "",
 ) {
-    var styleUrl by rememberSaveable(settings.mapStyleUrl) { mutableStateOf(settings.mapStyleUrl) }
-    var styleFeedback by rememberSaveable { mutableStateOf<StyleFeedback?>(null) }
+    var draft by rememberSaveable(stateSaver = MapStyleDraftSaver) {
+        mutableStateOf(MapStyleDraft(settings.mapStyleUrl))
+    }
+    LaunchedEffect(settings.mapStyleUrl, mapStyleWrite, writeSessionId, draft.pendingToken) {
+        draft = draft.reconcile(settings.mapStyleUrl, mapStyleWrite, writeSessionId)
+    }
+    val styleUrl = draft.text
+    val styleFeedback = draft.feedback
+    val mapStyleWriteError = mapStyleWrite?.phase == WritePhase.Failed
+    val settingsWriteError = mapStyleWriteError || panelWrite?.phase == WritePhase.Failed
+    fun submitStyle(url: String, feedback: StyleFeedback) {
+        draft = draft.submitted(url, onSaveMapStyle(url), feedback)
+    }
     val urlValidation = MapStyleLoader.validateUrl(styleUrl)
     val urlErrorText = when (urlValidation) {
         is MapStyleLoader.UrlValidation.Valid -> null
@@ -113,8 +131,7 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = styleUrl,
                 onValueChange = {
-                    styleUrl = it
-                    styleFeedback = null
+                    draft = draft.edited(it)
                 },
                 singleLine = true,
                 isError = urlErrorText != null,
@@ -138,9 +155,7 @@ fun SettingsScreen(
                     enabled = urlValidation is MapStyleLoader.UrlValidation.Valid,
                     onClick = {
                         if (urlValidation is MapStyleLoader.UrlValidation.Valid) {
-                            onSaveMapStyle(urlValidation.url) { ok ->
-                                styleFeedback = if (ok) StyleFeedback.Saved else null
-                            }
+                            submitStyle(urlValidation.url, StyleFeedback.Saved)
                         }
                     },
                 )
@@ -148,14 +163,14 @@ fun SettingsScreen(
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 EfButton(stringResource(R.string.settings_reset), onClick = {
-                    styleUrl = SettingsDefaults.MAP_STYLE_URL
-                    onSaveMapStyle(SettingsDefaults.MAP_STYLE_URL) { ok ->
-                        styleFeedback = if (ok) StyleFeedback.Reset else null
-                    }
+                    submitStyle(SettingsDefaults.MAP_STYLE_URL, StyleFeedback.Reset)
                 })
             }
         }
-        if (!settingsWriteError && styleFeedback != null) {
+        if (draft.pendingToken != null || mapStyleWrite?.phase == WritePhase.Pending) {
+            Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
+        }
+        if (!mapStyleWriteError && styleFeedback != null) {
             Spacer(Modifier.height(8.dp))
             val (statusRes, quipContext) = when (styleFeedback!!) {
                 StyleFeedback.Saved -> R.string.settings_saved_status to QuipContext.SETTINGS_SAVED
@@ -196,6 +211,52 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
     }
 }
+
+/** The saved draft is not a receipt. Match both the process-unique request and observed persisted URL. */
+internal data class MapStyleDraft(
+    val text: String,
+    val dirty: Boolean = false,
+    val pendingToken: String? = null,
+    val submittedUrl: String? = null,
+    val requestedFeedback: StyleFeedback? = null,
+    val feedback: StyleFeedback? = null,
+) {
+    fun edited(value: String) = MapStyleDraft(value, dirty = true)
+
+    fun submitted(url: String, token: String, kind: StyleFeedback) =
+        MapStyleDraft(url, dirty = true, pendingToken = token, submittedUrl = url, requestedFeedback = kind)
+
+    fun reconcile(persisted: String, outcome: SettingsWrite?, sessionId: String): MapStyleDraft {
+        if (pendingToken != null) {
+            if (isObsoleteWrite(pendingToken, sessionId, outcome)) {
+                return MapStyleDraft(text, dirty = true)
+            }
+            if (outcome == null || outcome.token != pendingToken) return this
+            if (outcome.phase == WritePhase.Failed) return MapStyleDraft(text, dirty = true)
+            if (outcome.phase == WritePhase.Saved && persisted == submittedUrl) {
+                return MapStyleDraft(text, feedback = requestedFeedback)
+            }
+            return this
+        }
+        return if (!dirty && persisted != text) MapStyleDraft(persisted) else this
+    }
+}
+
+private val MapStyleDraftSaver = listSaver<MapStyleDraft, Any>(
+    save = { listOf(it.text, it.dirty, it.pendingToken.orEmpty(), it.submittedUrl.orEmpty(),
+        it.requestedFeedback?.name.orEmpty()) },
+    restore = { values ->
+        MapStyleDraft(
+            text = values[0] as String,
+            dirty = values[1] as Boolean,
+            pendingToken = (values[2] as String).ifEmpty { null },
+            submittedUrl = (values[3] as String).ifEmpty { null },
+            requestedFeedback = StyleFeedback.entries.firstOrNull { it.name == values[4] },
+            // A restored success label is not proof of a current-process receipt.
+            feedback = null,
+        )
+    },
+)
 
 /** A `surface.row` block. */
 @Composable

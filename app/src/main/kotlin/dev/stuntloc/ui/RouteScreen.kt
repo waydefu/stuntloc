@@ -81,6 +81,8 @@ fun RouteScreen(
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
     lastImportedRouteFile: String? = null,
+    playbackWriteError: Boolean = false,
+    playbackWritePending: Boolean = false,
 ) {
     val context = LocalContext.current
     val draft by RouteDraftStore.state.collectAsStateWithLifecycle()
@@ -160,9 +162,11 @@ fun RouteScreen(
             Spacer(Modifier.height(12.dp))
             // GPX has no reliable MIME type across file managers: accept anything and let the parser decide.
             EfButton(
-                stringResource(if (importing) R.string.route_importing else R.string.route_import),
-                enabled = !importing,
-                onClick = { picker.launch(arrayOf("*/*")) },
+                stringResource(if (importing) R.string.route_import_cancel else R.string.route_import),
+                onClick = {
+                    if (importing) RouteDraftStore.cancelImport()
+                    else picker.launch(arrayOf("*/*"))
+                },
             )
         }
 
@@ -170,6 +174,12 @@ fun RouteScreen(
 
         EfPanel(index = "02", code = "PLAYBACK // RATE", title = stringResource(R.string.route_playback_title), order = 1) {
             val ink = LocalInk.current
+            if (playbackWriteError) {
+                Text(stringResource(R.string.settings_issue_write_failed), style = UnitStyle, color = StuntColors.Failed)
+            }
+            if (playbackWritePending) {
+                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.route_speed), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
                 Text(String.format(Locale.ROOT, "%.0f km/h", settings.speedKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = ink.text)
@@ -194,11 +204,11 @@ fun RouteScreen(
             RouteProgress(fraction, completed = running.routeCompleted)
         }
         val selectedTrack = tracks.getOrNull(selected)?.track
-        val tooManyPoints = selectedTrack != null && selectedTrack.positions.size > RoutePayloadStore.MAX_ROUTE_POINTS
+        val tooManyPoints = selectedTrack != null && selectedTrack.points.size > RoutePayloadStore.MAX_ROUTE_POINTS
         if (tooManyPoints) {
             Spacer(Modifier.height(10.dp))
             Text(
-                stringResource(R.string.route_too_many_points, selectedTrack.positions.size, RoutePayloadStore.MAX_ROUTE_POINTS),
+                stringResource(R.string.route_too_many_points, selectedTrack.points.size, RoutePayloadStore.MAX_ROUTE_POINTS),
                 style = UnitStyle,
                 color = StuntColors.Failed,
             )

@@ -52,6 +52,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.data.Settings
+import dev.stuntloc.data.SettingsWrite
+import dev.stuntloc.data.WritePhase
+import dev.stuntloc.data.isObsoleteWrite
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.MAX_RADIUS_METRES
@@ -78,10 +81,11 @@ import java.util.Locale
 fun ScenarioScreen(
     state: MockState,
     settings: Settings,
-    onRadiusChange: (Double) -> Unit,
+    onRadiusChange: (Double) -> String,
     onPush: (LatLng) -> Unit,
     modifier: Modifier = Modifier,
-    settingsWriteError: Boolean = false,
+    radiusWrite: SettingsWrite? = null,
+    writeSessionId: String = "",
 ) {
     var radiusInput by rememberSaveable(stateSaver = ScenarioRadiusInputStateSaver) {
         mutableStateOf(
@@ -92,12 +96,20 @@ fun ScenarioScreen(
             ),
         )
     }
-    LaunchedEffect(settings.radiusM) {
-        radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
-    }
-    LaunchedEffect(settingsWriteError) {
-        if (settingsWriteError) {
-            radiusInput = clearPendingOnWriteError(radiusInput)
+    var pendingToken by rememberSaveable { mutableStateOf<String?>(null) }
+    val settingsWriteError = radiusWrite?.phase == WritePhase.Failed
+    LaunchedEffect(settings.radiusM, radiusWrite, writeSessionId, pendingToken) {
+        val token = pendingToken
+        if (token == null) {
+            // Preserve a failed or interrupted draft instead of washing out the typed text.
+            if (!settingsWriteError) radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
+        } else if (isObsoleteWrite(token, writeSessionId, radiusWrite) ||
+            (radiusWrite?.token == token && radiusWrite.phase == WritePhase.Failed)) {
+            radiusInput = clearPendingOnWriteError(radiusInput).copy(lastObservedSettingsRadius = settings.radiusM)
+            pendingToken = null
+        } else if (radiusWrite?.token == token && radiusWrite.phase == WritePhase.Saved) {
+            radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
+            if (radiusInput.pendingSubmittedRadius == null) pendingToken = null
         }
     }
     val radiusText = radiusInput.radiusText
@@ -122,7 +134,13 @@ fun ScenarioScreen(
                 onValueChange = { text ->
                     val (nextState, validRadius) = radiusInput.onUserInput(text)
                     radiusInput = nextState
-                    validRadius?.let(onRadiusChange)
+                    val retry = text.toDoubleOrNull()?.takeIf(::isValidScenarioRadius)
+                        ?.takeIf { settingsWriteError || radiusWrite?.phase == WritePhase.Pending }
+                    val submitted = validRadius ?: retry
+                    if (submitted != null) {
+                        radiusInput = radiusInput.copy(pendingSubmittedRadius = submitted)
+                        pendingToken = onRadiusChange(submitted)
+                    }
                 },
                 singleLine = true,
                 isError = radius == null,
@@ -139,6 +157,9 @@ fun ScenarioScreen(
                     R.string.scenario_radius_bad
                 }
                 Text(stringResource(errorRes), style = UnitStyle, color = StuntColors.Failed)
+            }
+            if (radiusWrite?.phase == WritePhase.Pending) {
+                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
             }
             if (settingsWriteError) {
                 Spacer(Modifier.height(6.dp))

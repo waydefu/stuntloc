@@ -101,6 +101,7 @@
     <string name="settings_issue_read_io">無法讀取設定檔，目前已暫時套用預設值。</string>
     <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值。</string>
     <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
+    <string name="settings_write_pending">正在儲存設定…</string>
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_saved_status">地圖樣式網址已更新。</string>
@@ -193,6 +194,7 @@
     <string name="push_route_completed_unverified">已抵達終點 · 尚未驗證</string>
     <string name="source_route_completed">路線 · 已抵達</string>
     <string name="route_importing">匯入中…</string>
+    <string name="route_import_cancel">取消匯入</string>
     <string name="route_loaded_file">目前路線：%1$s</string>
     <string name="route_parse_failed_file">無法匯入「%1$s」：%2$s</string>
     <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
