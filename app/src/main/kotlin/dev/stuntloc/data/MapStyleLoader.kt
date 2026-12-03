@@ -7,9 +7,16 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,9 +26,8 @@ import org.json.JSONObject
  *
  * Measured on the device: every 256-character CJK glyph range is ~200 KB and 0.35–0.5 s, and a Taipei street view
  * scatters its Chinese labels across dozens of ranges. maplibre-compose 0.20 does not expose
- * localIdeographFontFamily, so the only lever is drawing fewer, simpler labels:
- *  - drop the three general POI label layers, the most varied source of characters (transit POIs stay — the most
- *    recognisable landmarks here);
+ * localIdeographFontFamily. Keep the real POI layers while reducing duplicate text:
+ *  - retain general and transit POI labels; measure glyph cost and density on device;
  *  - show the native name only, instead of Latin + newline + native;
  *  - drop the natural_earth shaded-relief raster, one more stream of tile requests.
  *
@@ -30,16 +36,16 @@ import org.json.JSONObject
  * from coloured sprites or patterns are dropped. Target, route and position are not in here — they are our own
  * amber GeoJSON layers on top (MapLayers.kt).
  *
- * The style is remote input, so the download is size-capped and must parse as JSON; on any failure the caller falls
- * back to loading the URL unmodified.
+ * Remote style input is size-capped, deadline-bounded, and must parse as JSON.
+ * Failures remain visible; the caller never bypasses validation with a raw URL.
  */
 object MapStyleLoader {
 
     private const val TAG = "MapStyleLoader"
     private const val MAX_BYTES = 2_000_000
     internal const val MAX_CACHE_ENTRIES = 4
-    // Tradeoff for keeping poi_r1/r7/r20 pending W6 (VQ03/VQ08) on-device glyph cost measurements.
-    private val DROPPED_LAYERS = setOf("poi_r1", "poi_r7", "poi_r20", "natural_earth")
+    // Retain general POIs; final density and glyph cost remain device acceptance items.
+    private val DROPPED_LAYERS = setOf("natural_earth")
     private val HTTP_STATUS_MESSAGE = Regex("^HTTP \\d{3}$")
 
     /** Coloured sprites or patterns, which no recolouring can grey out. */
@@ -50,9 +56,17 @@ object MapStyleLoader {
     private val MAJOR_ROAD = Regex("motorway|trunk|primary|secondary|tertiary")
     private val CITY_OR_ABOVE = Regex("city|capital|country|state|continent")
 
+    private const val TOTAL_TIMEOUT_MS = 35_000L
+    private val cacheTtlNanos = TimeUnit.MINUTES.toNanos(30)
+    private data class CachedStyle(val json: String, val savedAt: Long)
+    private val networkPermits = Semaphore(2)
+    private val networkExecutor by lazy {
+        Executors.newFixedThreadPool(2) { task -> Thread(task, "stuntloc-style-fetch").apply { isDaemon = true } }
+    }
     private val cacheLock = Any()
-    private val cache = object : LinkedHashMap<String, String>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+    private var cacheEpoch = 0L
+    private val cache = object : LinkedHashMap<String, CachedStyle>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedStyle>): Boolean =
             size > MAX_CACHE_ENTRIES
     }
 
@@ -93,13 +107,22 @@ object MapStyleLoader {
         return e.javaClass.simpleName.ifBlank { "IOException" }
     }
 
-    internal fun clearCache() = synchronized(cacheLock) { cache.clear() }
+    internal fun clearCache() = synchronized(cacheLock) { cacheEpoch++; cache.clear() }
+
+    fun invalidateCache(url: String) {
+        synchronized(cacheLock) { cacheEpoch++; cache.remove(url.trim()) }
+    }
 
     internal fun cacheSize(): Int = synchronized(cacheLock) { cache.size }
 
     internal fun cachedKeys(): List<String> = synchronized(cacheLock) { cache.keys.toList() }
 
-    suspend fun load(url: String): Result<String> = load(url, fetcher = ::fetch, rewriter = ::rewrite)
+    suspend fun load(url: String): Result<String> =
+        withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
+            load(url, fetcher = { normalized ->
+                runBoundedBlocking(networkExecutor, networkPermits) { fetch(normalized) }
+            }, rewriter = ::rewrite)
+        } ?: Result.failure(SocketTimeoutException("style request timed out"))
 
     internal suspend fun load(
         url: String,
@@ -117,11 +140,21 @@ object MapStyleLoader {
                 return Result.failure(IllegalArgumentException("invalid style URL: ${validation.reason}"))
             }
         }
-        synchronized(cacheLock) { cache[normalized] }?.let { return Result.success(it) }
+        val epoch = synchronized(cacheLock) {
+            val cached = cache[normalized]
+            if (cached != null && System.nanoTime() - cached.savedAt < cacheTtlNanos) {
+                return Result.success(cached.json)
+            }
+            cache.remove(normalized)
+            cacheEpoch
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val rewritten = rewriter(fetcher(normalized))
-                synchronized(cacheLock) { cache[normalized] = rewritten }
+                currentCoroutineContext().ensureActive()
+                synchronized(cacheLock) {
+                    if (epoch == cacheEpoch) cache[normalized] = CachedStyle(rewritten, System.nanoTime())
+                }
                 Result.success(rewritten)
             } catch (e: CancellationException) {
                 throw e

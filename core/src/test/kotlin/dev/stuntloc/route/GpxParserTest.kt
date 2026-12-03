@@ -358,4 +358,31 @@ class GpxParserTest {
         assertEquals(tracks[0].positions.first(), walker.positionAt(0.0))
         assertEquals(tracks[0].positions.last(), walker.positionAt(walker.totalMetres))
     }
+
+    @Test
+    fun `ignores GPX-like descendants inside extensions`() {
+        val data = "<gpx><extensions><trk><trkseg><trkpt lat='3' lon='4'/></trkseg></trk></extensions>" +
+            "<trk><trkseg><extensions><trkpt lat='5' lon='6'/></extensions><trkpt lat='1' lon='2'/></trkseg></trk></gpx>"
+        assertEquals(listOf(LatLng(1.0, 2.0)), parse(data).getOrThrow().single().positions)
+        assertTrue(parse("<gpx><extensions><rte><rtept lat='1' lon='2'/></rte></extensions></gpx>").isFailure)
+    }
+
+    @Test
+    fun `rejects excessive nesting before allocating a DOM`() {
+        val xml = "<gpx>" + "<extensions>".repeat(GpxParser.MAX_DEPTH) +
+            "</extensions>".repeat(GpxParser.MAX_DEPTH) + "</gpx>"
+        assertTrue(parse(xml).exceptionOrNull()?.message?.contains("nesting limit") == true)
+    }
+
+    @Test
+    fun `counts empty segments toward file-wide budget`() {
+        val xml = "<gpx><trk>" + "<trkseg/>".repeat(GpxParser.MAX_SEGMENTS + 1) + "</trk></gpx>"
+        assertTrue(parse(xml).exceptionOrNull()?.message?.contains("segment limit") == true)
+    }
+
+    @Test
+    fun `counts invalid points toward file-wide budget`() {
+        val xml = "<gpx><trk><trkseg>" + "<trkpt/>".repeat(GpxParser.MAX_POINTS + 1) + "</trkseg></trk></gpx>"
+        assertTrue(parse(xml).exceptionOrNull()?.message?.contains("point limit") == true)
+    }
 }
