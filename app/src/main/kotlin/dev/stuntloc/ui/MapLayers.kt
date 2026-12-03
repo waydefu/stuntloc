@@ -1,6 +1,7 @@
 package dev.stuntloc.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.StuntColors
@@ -21,11 +22,13 @@ import org.maplibre.compose.sources.rememberGeoJsonSource
 @Composable
 internal fun AmberLayers(points: List<LatLng>, route: List<LatLng>?) {
     if (route != null && route.size >= 2) {
-        val source = rememberGeoJsonSource(GeoJsonData.JsonString(lineJson(route)))
+        val data = remember(route) { GeoJsonData.JsonString(lineJson(route)) }
+        val source = rememberGeoJsonSource(data)
         LineLayer(id = "stuntloc-route", source = source, color = const(StuntColors.Content), width = const(3.dp))
     }
     if (points.isNotEmpty()) {
-        val source = rememberGeoJsonSource(GeoJsonData.JsonString(pointsJson(points)))
+        val data = remember(points) { GeoJsonData.JsonString(pointsJson(points)) }
+        val source = rememberGeoJsonSource(data)
         CircleLayer(
             id = "stuntloc-points",
             source = source,
