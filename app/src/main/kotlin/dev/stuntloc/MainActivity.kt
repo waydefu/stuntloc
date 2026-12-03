@@ -49,7 +49,7 @@ import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.SettingsField
-import dev.stuntloc.data.SettingsWriteStatus
+import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
@@ -59,6 +59,7 @@ import dev.stuntloc.mock.MockStateHolder
 import dev.stuntloc.ui.StuntActions
 import dev.stuntloc.ui.StuntApp
 import dev.stuntloc.ui.components.SegmentedLoader
+import dev.stuntloc.ui.components.ActiveRunStopBanner
 import dev.stuntloc.ui.onboarding.AboutSessionStore
 import dev.stuntloc.ui.onboarding.FullNoticeScreen
 import dev.stuntloc.ui.onboarding.LicenseScreen
@@ -82,7 +83,8 @@ private data class PushRequest(
 
 class MainActivity : ComponentActivity() {
 
-    private val settingsStore by lazy { SettingsStore(applicationContext) }
+    private val settingsSession by lazy { SettingsSession.get(applicationContext) }
+    private val settingsStore get() = settingsSession.store
 
     /**
      * The request waiting on a gate (permission / location services). A scenario point or a route must survive a
@@ -90,7 +92,6 @@ class MainActivity : ComponentActivity() {
      */
     private var pending: PushRequest? = null
     private var awaitingDevOptions = false
-    private var settingsWriteStatus by mutableStateOf(SettingsWriteStatus())
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
+            val settingsWriteStatus by settingsSession.status.collectAsStateWithLifecycle()
             StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) {
@@ -162,7 +164,10 @@ class MainActivity : ComponentActivity() {
                             .background(StuntColors.Background),
                     ) {
                         when (val phase = resolveStartupPhase(s)) {
-                            StartupPhase.Loading -> StartupLoadingView(Modifier.fillMaxSize())
+                            StartupPhase.Loading -> Column(Modifier.fillMaxSize()) {
+                                ActiveRunStopBanner(state, ::cancelPendingAndStop, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                StartupLoadingView(Modifier.weight(1f).fillMaxWidth())
+                            }
                             is StartupPhase.NoticeRequired -> if (s != null) {
                                 NoticeGateHost(
                                     phase = phase,
@@ -178,7 +183,7 @@ class MainActivity : ComponentActivity() {
                                 StuntApp(
                                     state = state,
                                     settings = s,
-                                    settingsWriteErrors = settingsWriteStatus.failures,
+                                    settingsWriteStatus = settingsWriteStatus,
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
                                     actions = StuntActions(
@@ -198,7 +203,7 @@ class MainActivity : ComponentActivity() {
                                         allowNotifications = ::allowNotifications,
                                         setTarget = { save(SettingsField.Target) { setTarget(it) } },
                                         setRadius = { save(SettingsField.Radius) { setRadius(it) } },
-                                        setMapStyleUrl = { url, onResult -> save(SettingsField.MapStyle, onResult) { setMapStyleUrl(url) } },
+                                        setMapStyleUrl = { url -> save(SettingsField.MapStyle) { setMapStyleUrl(url) } },
                                         setPanelMode = { save(SettingsField.PanelMode) { setPanelMode(it) } },
                                         setSpeedKmh = { save(SettingsField.Speed) { setSpeedKmh(it) } },
                                         setLoopRoute = { save(SettingsField.Loop) { setLoopRoute(it) } },
@@ -368,21 +373,8 @@ class MainActivity : ComponentActivity() {
         permissions.launch(wanted.toTypedArray())
     }
 
-    private fun save(
-        field: SettingsField,
-        onResult: (Boolean) -> Unit = {},
-        block: suspend SettingsStore.() -> Result<Unit>,
-    ) {
-        settingsWriteStatus = settingsWriteStatus.begin(field)
-        val generation = settingsWriteStatus.generation(field)
-        lifecycleScope.launch {
-            val ok = settingsStore.block().isSuccess
-            if (settingsWriteStatus.generation(field) == generation) {
-                settingsWriteStatus = settingsWriteStatus.complete(field, generation, ok)
-                onResult(ok)
-            }
-        }
-    }
+    private fun save(field: SettingsField, block: suspend SettingsStore.() -> Result<Unit>): String =
+        settingsSession.submit(field, block)
 
     private fun open(action: String): Boolean = try {
         startActivity(Intent(action))
