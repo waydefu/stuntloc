@@ -3,7 +3,8 @@ package dev.stuntloc.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import dev.stuntloc.data.runBlockingCancellable
+import dev.stuntloc.data.runBoundedBlocking
+import dev.stuntloc.data.BlockingWorkerBusyException
 import dev.stuntloc.geo.RouteWalker
 import dev.stuntloc.route.GpxParser
 import dev.stuntloc.route.GpxTrack
@@ -95,7 +96,7 @@ internal object RouteDraftStore {
         val prev = slot.get()
         if (prev.importing) return null
         generation += 1L
-        val next = prev.copy(importing = true).normalized()
+        val next = prev.copy(importing = true, importError = null).normalized()
         slot.set(next)
         _state.value = next
         return generation
@@ -137,23 +138,32 @@ internal object RouteDraftStore {
         update { it.copy(importing = false) }
     }
 
-    @Synchronized
     fun importGpx(context: Context, uri: Uri) {
         val appContext = context.applicationContext
-        val token = tryBeginImport() ?: return
         val fallbackName = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "GPX"
+        importDraft(fallbackName) {
+            val fileName = resolveDisplayName(appContext, uri)
+            val parsed = appContext.contentResolver.openInputStream(uri)?.use { GpxParser.parse(it) }
+                ?: Result.failure(IllegalStateException("無法開啟檔案"))
+            val summaries = parsed.map { list ->
+                list.map { track -> TrackSummary(track, RouteWalker(track.positions).totalMetres) }
+            }
+            fileName to summaries
+        }
+    }
+
+    /** Shared entry point for platform import and deterministic JVM provider simulations. */
+    @Synchronized
+    internal fun importDraft(
+        fallbackName: String,
+        timeoutMs: Long = 60_000L,
+        load: () -> Pair<String, Result<List<TrackSummary>>>,
+    ) {
+        val token = tryBeginImport() ?: return
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val result = withTimeoutOrNull(60_000L) {
-                    runBlockingCancellable(executor = importExecutor, permits = importPermits) {
-                        val fileName = resolveDisplayName(appContext, uri)
-                        val parsed = appContext.contentResolver.openInputStream(uri)?.use { GpxParser.parse(it) }
-                            ?: Result.failure(IllegalStateException("無法開啟檔案"))
-                        val summaries = parsed.map { list ->
-                            list.map { track -> TrackSummary(track, RouteWalker(track.positions).totalMetres) }
-                        }
-                        fileName to summaries
-                    }
+                val result = withTimeoutOrNull(timeoutMs) {
+                    runBoundedBlocking(executor = importExecutor, permits = importPermits, block = load)
                 }
                 if (result == null) {
                     finishImportFailure(token, fallbackName, "匯入逾時，請重試")
@@ -168,7 +178,7 @@ internal object RouteDraftStore {
                 throw e
             } catch (e: Exception) {
                 // The worker pool can remain busy if a provider ignores interruption.
-                val message = if (e.message == "geocoder busy") "匯入資源忙碌，請稍後重試"
+                val message = if (e is BlockingWorkerBusyException) "匯入資源忙碌，請稍後重試"
                     else e.message ?: e.javaClass.simpleName
                 finishImportFailure(token, fallbackName, message)
             } finally {
