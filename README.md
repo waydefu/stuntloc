@@ -25,13 +25,14 @@
 ## 建置
 
 ```bash
-./gradlew :core:test            # 純 Kotlin 的座標、路線、情境單元測試
-./gradlew :app:assembleDebug
+./gradlew :core:test                                    # 純 Kotlin 座標、路線、情境與工作階段單元測試
+./gradlew :app:testDebugUnitTest :app:assembleDebug     # Android 單元測試與 debug APK
+./gradlew :app:lintDebug :app:assembleRelease           # Lint 與 release build 檢查
 ```
 
-需要 JDK 17+ 與 Android SDK（compileSdk 37）。在 aarch64 Linux 上建置請看 [tools/build-apk.sh](tools/build-apk.sh)。
-
-設計與技術細節見 [DESIGN.md](DESIGN.md)。
+- **JDK 21（必要）**：`:core` 固定使用 `jvmToolchain(21)`（Gradle 9.7.0）；請安裝 Eclipse Temurin 21（例如透過 `sdkman`、`apt` 或 GitHub Actions `actions/setup-java@v4`），並搭配 Android SDK（`compileSdk 37.2`，`targetSdk 36`，`minSdk 31`）。
+- 在 aarch64 Linux 上建置請看 [tools/build-apk.sh](tools/build-apk.sh)。
+- 設計細節見 [DESIGN.md](DESIGN.md)（現行以 §6.11 定稿為主，舊版衝突項已於 §6.11.5 列為作廢）；現行交付路線與問題追蹤見 [docs/reviews/2026-12-03-v3-delivery-roadmap.md](docs/reviews/2026-12-03-v3-delivery-roadmap.md)。
 
 ## 授權
 
