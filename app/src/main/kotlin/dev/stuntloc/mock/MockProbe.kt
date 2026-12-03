@@ -67,12 +67,21 @@ class MockProbe(
         }
 
         val reported = runCatching { LatLng(readBack.lat, readBack.lon) }.getOrNull() ?: run {
-            Log.w(TAG, "read back invalid coordinates: (${readBack.lat}, ${readBack.lon})")
+            Log.w(
+                TAG,
+                "read back invalid coordinates (latFinite=${readBack.lat.isFinite()}, lonFinite=${readBack.lon.isFinite()})",
+            )
             return Result.PositionMismatch
         }
 
-        if (distanceMetres(probePosition, reported) > TOLERANCE_M) {
-            Log.w(TAG, "read back a different position: $reported")
+        val distanceM = distanceMetres(probePosition, reported)
+        if (distanceM > TOLERANCE_M) {
+            val bucket = when {
+                distanceM < 10.0 -> "<10m"
+                distanceM <= 1_000.0 -> "10m-1km"
+                else -> ">1km"
+            }
+            Log.w(TAG, "read back a different position (distance=$bucket)")
             return Result.PositionMismatch
         }
 
