@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -111,8 +114,11 @@ fun RouteScreen(
                     Text(stringResource(R.string.route_loaded_file, file), style = UnitStyle, color = ink.text2)
                     Spacer(Modifier.height(6.dp))
                 }
-                Column(Modifier.selectableGroup()) {
-                    tracks.forEachIndexed { i, item ->
+                // Bound the nested scrolling viewport; only visible route rows are composed.
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).selectableGroup(),
+                ) {
+                    itemsIndexed(tracks) { i, item ->
                         TrackRow(
                             n = i + 1,
                             item = item,
