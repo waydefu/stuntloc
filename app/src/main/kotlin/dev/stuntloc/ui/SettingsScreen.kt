@@ -36,6 +36,7 @@ import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.SettingsWrite
 import dev.stuntloc.data.WritePhase
+import dev.stuntloc.data.isObsoleteWrite
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.SectionHeading
@@ -75,12 +76,13 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     mapStyleWrite: SettingsWrite? = null,
     panelWrite: SettingsWrite? = null,
+    writeSessionId: String = "",
 ) {
     var draft by rememberSaveable(stateSaver = MapStyleDraftSaver) {
         mutableStateOf(MapStyleDraft(settings.mapStyleUrl))
     }
-    LaunchedEffect(settings.mapStyleUrl, mapStyleWrite, draft.pendingToken) {
-        draft = draft.reconcile(settings.mapStyleUrl, mapStyleWrite)
+    LaunchedEffect(settings.mapStyleUrl, mapStyleWrite, writeSessionId, draft.pendingToken) {
+        draft = draft.reconcile(settings.mapStyleUrl, mapStyleWrite, writeSessionId)
     }
     val styleUrl = draft.text
     val styleFeedback = draft.feedback
@@ -165,7 +167,7 @@ fun SettingsScreen(
                 })
             }
         }
-        if (mapStyleWrite?.phase == WritePhase.Pending) {
+        if (draft.pendingToken != null || mapStyleWrite?.phase == WritePhase.Pending) {
             Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
         }
         if (!mapStyleWriteError && styleFeedback != null) {
@@ -224,11 +226,13 @@ internal data class MapStyleDraft(
     fun submitted(url: String, token: String, kind: StyleFeedback) =
         MapStyleDraft(url, dirty = true, pendingToken = token, submittedUrl = url, requestedFeedback = kind)
 
-    fun reconcile(persisted: String, outcome: SettingsWrite?): MapStyleDraft {
+    fun reconcile(persisted: String, outcome: SettingsWrite?, sessionId: String): MapStyleDraft {
         if (pendingToken != null) {
-            if (outcome?.token != pendingToken || outcome.phase == WritePhase.Failed) {
+            if (isObsoleteWrite(pendingToken, sessionId, outcome)) {
                 return MapStyleDraft(text, dirty = true)
             }
+            if (outcome == null || outcome.token != pendingToken) return this
+            if (outcome.phase == WritePhase.Failed) return MapStyleDraft(text, dirty = true)
             if (outcome.phase == WritePhase.Saved && persisted == submittedUrl) {
                 return MapStyleDraft(text, feedback = requestedFeedback)
             }
@@ -240,7 +244,7 @@ internal data class MapStyleDraft(
 
 private val MapStyleDraftSaver = listSaver<MapStyleDraft, Any>(
     save = { listOf(it.text, it.dirty, it.pendingToken.orEmpty(), it.submittedUrl.orEmpty(),
-        it.requestedFeedback?.name.orEmpty(), it.feedback?.name.orEmpty()) },
+        it.requestedFeedback?.name.orEmpty()) },
     restore = { values ->
         MapStyleDraft(
             text = values[0] as String,
