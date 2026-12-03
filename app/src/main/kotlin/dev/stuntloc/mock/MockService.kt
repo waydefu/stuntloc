@@ -23,6 +23,8 @@ import dev.stuntloc.StuntLocApp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.geo.RouteWalker
 import dev.stuntloc.session.SessionGate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +32,35 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/**
+ * In-process handoff table for route coordinates passed to [MockService].
+ *
+ * Keeps arbitrarily large routes (up to [MAX_ROUTE_POINTS]) out of the shared Binder transaction buffer.
+ */
+internal object RoutePayloadStore {
+    const val MAX_ROUTE_POINTS: Int = 200_000
+
+    private val nextToken = AtomicLong(1L)
+    private val payloads = ConcurrentHashMap<Long, List<LatLng>>()
+
+    fun put(points: List<LatLng>): Long? {
+        if (points.isEmpty() || points.size > MAX_ROUTE_POINTS) return null
+        val token = nextToken.getAndIncrement()
+        payloads[token] = points.toList()
+        return token
+    }
+
+    fun take(token: Long): List<LatLng>? = payloads.remove(token)
+
+    fun remove(token: Long) {
+        payloads.remove(token)
+    }
+
+    internal fun clearForTest() {
+        payloads.clear()
+    }
+}
 
 /**
  * Pushes mock locations for as long as it runs.
@@ -125,7 +156,7 @@ class MockService : LifecycleService() {
         }
 
         // 3. Foreground, within the few seconds the system allows.
-        val first = request.walker.positionAt(0.0)
+        val first = request.points.first()
         try {
             ServiceCompat.startForeground(
                 this,
@@ -178,7 +209,8 @@ class MockService : LifecycleService() {
             try {
                 // Never two loops pushing at once: the old one must be out of its binder call before this one starts.
                 previous?.join()
-                run(request, session)
+                val walker = RouteWalker(request.points)
+                run(request, walker, session)
                 // Returning is the normal exit once the session ended (stop, restart or end()); anything else is a bug.
                 gate.ifCurrent(session) { Log.w(TAG, "push loop returned without stopping the service") }
             } catch (e: CancellationException) {
@@ -200,10 +232,11 @@ class MockService : LifecycleService() {
         }
     }
 
-    private suspend fun run(request: Request, session: Long) {
+    private suspend fun run(request: Request, walker: RouteWalker, session: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         var pushes = 0L
         var verified = false
+        val totalMetres = walker.totalMetres
 
         // The first iteration probes rather than pushes blind, so a missing AppOps grant surfaces immediately
         // instead of after ten seconds of apparent success.
@@ -214,12 +247,18 @@ class MockService : LifecycleService() {
             }
             val elapsedMs = SystemClock.elapsedRealtime() - startedAt
             val travelled = request.speedMps * (elapsedMs / 1000.0)
-            val along = if (request.loopRoute && request.walker.totalMetres > 0.0) {
-                travelled % request.walker.totalMetres
+            val along = if (request.loopRoute && totalMetres > 0.0) {
+                travelled % totalMetres
             } else {
                 travelled
             }
-            val target = request.walker.positionAt(along)
+            val target = walker.positionAt(along)
+            val completed = isRouteCompleted(
+                source = request.source,
+                loopRoute = request.loopRoute,
+                travelledMetres = travelled,
+                totalMetres = totalMetres,
+            )
 
             if (pushes % PROBE_EVERY == 0L) {
                 val result = gate.runIfCurrent(session) {
@@ -290,7 +329,7 @@ class MockService : LifecycleService() {
             pushes++
             trace(pushes, "pushed")
 
-            val notification = buildNotification(target, verified)
+            val notification = buildNotification(target, verified, completed)
             trace(pushes, "notification built")
             val published = gate.ifCurrent(session) {
                 MockStateHolder.set(
@@ -301,8 +340,9 @@ class MockService : LifecycleService() {
                         verified = verified,
                         pushCount = pushes,
                         startedAtElapsedMs = startedAt,
-                        routeFraction = request.walker.fractionAt(along).toFloat()
+                        routeFraction = walker.fractionAt(along).toFloat()
                             .takeIf { request.source == MockSource.Route },
+                        routeCompleted = completed,
                     ),
                 )
                 notify(notification)
@@ -392,7 +432,11 @@ class MockService : LifecycleService() {
      * The notification is the only place the current coordinate is visible once the app is backgrounded, so it
      * carries the coordinate and whether the push is verified, not just "running".
      */
-    private fun buildNotification(position: LatLng, verified: Boolean): Notification {
+    private fun buildNotification(
+        position: LatLng,
+        verified: Boolean,
+        routeCompleted: Boolean = false,
+    ): Notification {
         val open = PendingIntent.getActivity(
             this,
             0,
@@ -408,13 +452,18 @@ class MockService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        val statusTextRes = when {
+            routeCompleted && verified -> R.string.push_route_completed_verified
+            routeCompleted -> R.string.push_route_completed_unverified
+            verified -> R.string.push_verified
+            else -> R.string.push_unverified
+        }
+
         return NotificationCompat.Builder(this, StuntLocApp.PUSH_CHANNEL_ID)
             // Placeholder: swap for a project drawable once there is one.
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle(position.format())
-            .setContentText(
-                getString(if (verified) R.string.push_verified else R.string.push_unverified),
-            )
+            .setContentText(getString(statusTextRes))
             .setContentIntent(open)
             .addAction(0, getString(R.string.push_stop), stop)
             .setOngoing(true)
@@ -424,7 +473,7 @@ class MockService : LifecycleService() {
 
     /** Fixed point and route playback are the same thing: a fixed point is a one-point route at zero speed. */
     private class Request(
-        val walker: RouteWalker,
+        val points: List<LatLng>,
         val speedMps: Double,
         val accuracyM: Float,
         val source: MockSource,
@@ -432,14 +481,13 @@ class MockService : LifecycleService() {
     ) {
         companion object {
             fun from(intent: Intent): Request? {
-                val flat = intent.getDoubleArrayExtra(EXTRA_POINTS) ?: return null
-                if (flat.isEmpty() || flat.size % 2 != 0) return null
-                val points = flat.toList().chunked(2).mapNotNull { (lat, lon) ->
-                    runCatching { LatLng(lat, lon) }.getOrNull()
-                }
+                if (!intent.hasExtra(EXTRA_ROUTE_TOKEN)) return null
+                val token = intent.getLongExtra(EXTRA_ROUTE_TOKEN, -1L)
+                if (token <= 0L) return null
+                val points = RoutePayloadStore.take(token) ?: return null
                 if (points.isEmpty()) return null
                 return Request(
-                    walker = RouteWalker(points),
+                    points = points,
                     speedMps = intent.getDoubleExtra(EXTRA_SPEED_MPS, 0.0),
                     accuracyM = intent.getFloatExtra(EXTRA_ACCURACY_M, DEFAULT_ACCURACY_M),
                     source = runCatching {
@@ -464,11 +512,26 @@ class MockService : LifecycleService() {
         private const val DEFAULT_ACCURACY_M = 5f
         private const val TRACE_PUSHES = 3L
 
-        private const val EXTRA_POINTS = "points"
+        private const val EXTRA_ROUTE_TOKEN = "route_token"
         private const val EXTRA_SPEED_MPS = "speed"
         private const val EXTRA_ACCURACY_M = "accuracy"
         private const val EXTRA_SOURCE = "source"
         private const val EXTRA_LOOP = "loop"
+
+        /**
+         * Returns `true` when a non-looping [MockSource.Route] run has reached or passed the end of the route.
+         */
+        internal fun isRouteCompleted(
+            source: MockSource,
+            loopRoute: Boolean,
+            travelledMetres: Double,
+            totalMetres: Double,
+        ): Boolean =
+            source == MockSource.Route &&
+                !loopRoute &&
+                travelledMetres.isFinite() &&
+                totalMetres.isFinite() &&
+                travelledMetres >= totalMetres
 
         /** Must be called from a visible activity: `location` is a while-in-use foreground service type. */
         fun start(
@@ -479,13 +542,27 @@ class MockService : LifecycleService() {
             accuracyM: Float = DEFAULT_ACCURACY_M,
             loopRoute: Boolean = false,
         ) {
+            val token = RoutePayloadStore.put(points) ?: run {
+                val reason = if (points.isEmpty()) {
+                    context.getString(R.string.failed_route_empty)
+                } else {
+                    context.getString(R.string.failed_route_too_large)
+                }
+                MockStateHolder.set(MockState.Failed(reason))
+                return
+            }
             val intent = Intent(context, MockService::class.java)
-                .putExtra(EXTRA_POINTS, points.flatMap { listOf(it.lat, it.lon) }.toDoubleArray())
+                .putExtra(EXTRA_ROUTE_TOKEN, token)
                 .putExtra(EXTRA_SPEED_MPS, speedMps)
                 .putExtra(EXTRA_ACCURACY_M, accuracyM)
                 .putExtra(EXTRA_SOURCE, source.name)
                 .putExtra(EXTRA_LOOP, loopRoute)
-            context.startForegroundService(intent)
+            try {
+                context.startForegroundService(intent)
+            } catch (t: Throwable) {
+                RoutePayloadStore.remove(token)
+                throw t
+            }
         }
 
         /** Debug builds only (checked in onStartCommand): hold the push loop for a few seconds. */

@@ -437,8 +437,11 @@ private fun Readouts(running: MockState.Running?, now: State<Long>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val metres = stringResource(R.string.unit_metres)
         val source = running?.let { r ->
-            r.routeFraction?.let { stringResource(R.string.source_route_pct, (it * 100).toInt()) }
-                ?: stringResource(r.source.labelRes())
+            when {
+                r.routeCompleted -> stringResource(R.string.source_route_completed)
+                r.routeFraction != null -> stringResource(R.string.source_route_pct, (r.routeFraction * 100).toInt())
+                else -> stringResource(r.source.labelRes())
+            }
         }
         ReadoutTile("SOURCE", source ?: "—", Modifier.weight(1f))
         ReadoutTile("ACC", running?.let { String.format(Locale.ROOT, "±%.1f %s", it.accuracyM, metres) } ?: "—", Modifier.weight(1f))

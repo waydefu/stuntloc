@@ -48,6 +48,8 @@ sealed interface MockState {
         val startedAtElapsedMs: Long,
         /** Share of the current lap covered, 0..1; only when [source] is Route (a loop restarts it each lap). */
         val routeFraction: Float? = null,
+        /** True once a non-looping route has reached its end and is holding the final point. */
+        val routeCompleted: Boolean = false,
     ) : MockState
 
     /** Service teardown is draining in-flight pushes/probes and removing test providers. */

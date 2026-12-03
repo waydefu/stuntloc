@@ -30,8 +30,14 @@ object GpxParser {
     const val MAX_BYTES: Int = 16 * 1024 * 1024
 
     /** Lat/lon is all GPX 1.1 requires on a track point. */
+    private const val TRKSEG = "trkseg"
     private const val TRKPT = "trkpt"
     private const val RTEPT = "rtept"
+
+    private val ALLOWED_NAMESPACES = setOf(
+        "http://www.topografix.com/GPX/1/0",
+        "http://www.topografix.com/GPX/1/1",
+    )
 
     fun parse(bytes: ByteArray): Result<List<GpxTrack>> = runCatching {
         require(bytes.isNotEmpty()) { "file is empty" }
@@ -89,47 +95,61 @@ object GpxParser {
         }
 
         val document = factory.newDocumentBuilder().parse(input)
-        document.documentElement.normalize()
+        val root = document.documentElement
+        root.normalize()
 
-        val tracks = document.elements("trk").mapNotNull { trk ->
-            val points = trk.elements(TRKPT).mapNotNull { it.toPoint() }
-            if (points.isEmpty()) null else GpxTrack(trk.childText("name"), points)
-        }
-        if (tracks.isNotEmpty()) return tracks
+        require(root.localName == "gpx") { "not a GPX document: root is <${root.tagName}>" }
+        val ns = root.namespaceURI?.takeIf { it.isNotEmpty() }
+        require(ns == null || ns in ALLOWED_NAMESPACES) { "unsupported GPX namespace: $ns" }
 
-        // No usable <trk>. Route-planner exports often carry <rte>/<rtept>
-        // instead, and a valid file that imports as nothing reads as a bug.
-        val routes = document.elements("rte").mapNotNull { rte ->
-            val points = rte.elements(RTEPT).mapNotNull { it.toPoint() }
-            if (points.isEmpty()) null else GpxTrack(rte.childText("name"), points)
+        val tracks = root.elements(ns, "trk").flatMap { trk ->
+            val trackName = trk.childText(ns, "name")
+            val nonEmptySegs = trk.elements(ns, TRKSEG).mapNotNull { seg ->
+                seg.elements(ns, TRKPT).mapNotNull { it.toPoint(ns) }.takeIf { it.isNotEmpty() }
+            }
+            when (nonEmptySegs.size) {
+                0 -> emptyList()
+                1 -> listOf(GpxTrack(trackName, nonEmptySegs[0], GpxTrack.Kind.Track))
+                else -> nonEmptySegs.mapIndexed { idx, points ->
+                    val segName = trackName?.let { "$it (${idx + 1}/${nonEmptySegs.size})" }
+                        ?: "(${idx + 1}/${nonEmptySegs.size})"
+                    GpxTrack(segName, points, GpxTrack.Kind.Track)
+                }
+            }
         }
-        require(routes.isNotEmpty()) { "no track or route points found" }
-        return routes
+
+        // Preserve both <trk> and <rte> entries in mixed GPX files.
+        val routes = root.elements(ns, "rte").mapNotNull { rte ->
+            val points = rte.elements(ns, RTEPT).mapNotNull { it.toPoint(ns) }
+            if (points.isEmpty()) null else GpxTrack(rte.childText(ns, "name"), points, GpxTrack.Kind.Route)
+        }
+
+        val result = tracks + routes
+        require(result.isNotEmpty()) { "no track or route points found" }
+        return result
     }
 
     /** Returns null for a point we cannot use, so one bad row cannot fail the file. */
-    private fun Element.toPoint(): GpxPoint? {
+    private fun Element.toPoint(ns: String?): GpxPoint? {
         val lat = getAttribute("lat").toDoubleOrNull() ?: return null
         val lon = getAttribute("lon").toDoubleOrNull() ?: return null
         val position = runCatching { LatLng(lat, lon) }.getOrNull() ?: return null
-        return GpxPoint(position, childText("ele")?.toDoubleOrNull())
+        val ele = childText(ns, "ele")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        return GpxPoint(position, ele)
     }
 }
 
-private fun org.w3c.dom.Document.elements(localName: String): List<Element> =
-    getElementsByTagNameNS("*", localName).toElementList()
-
-private fun Element.elements(localName: String): List<Element> =
-    getElementsByTagNameNS("*", localName).toElementList()
+private fun Element.elements(ns: String?, localName: String): List<Element> =
+    getElementsByTagNameNS(ns, localName).toElementList()
 
 private fun org.w3c.dom.NodeList.toElementList(): List<Element> =
     (0 until length).mapNotNull { item(it) as? Element }
 
-/** First direct child with this local name, trimmed; null when absent or blank. */
-private fun Element.childText(localName: String): String? {
+/** First direct child with this namespace and local name, trimmed; null when absent or blank. */
+private fun Element.childText(ns: String?, localName: String): String? {
     var node: Node? = firstChild
     while (node != null) {
-        if (node is Element && node.localName == localName) {
+        if (node is Element && node.localName == localName && node.namespaceURI?.takeIf { it.isNotEmpty() } == ns) {
             return node.textContent?.trim()?.takeIf { it.isNotEmpty() }
         }
         node = node.nextSibling

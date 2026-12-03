@@ -52,6 +52,7 @@ import dev.stuntloc.R
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.geo.MAX_RADIUS_METRES
 import dev.stuntloc.geo.Scenario
 import dev.stuntloc.geo.ScenarioKind
 import dev.stuntloc.geo.distanceMetres
@@ -80,10 +81,13 @@ fun ScenarioScreen(
     modifier: Modifier = Modifier,
 ) {
     var radiusText by rememberSaveable(settings.radiusM) { mutableStateOf(trim(settings.radiusM)) }
-    val radius = radiusText.toDoubleOrNull()?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES }
+    val parsedRadius = radiusText.toDoubleOrNull()
+    val radius = parsedRadius?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
+    val fallbackRadius = settings.radiusM.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
+        ?: (EDGE_MARGIN_METRES + 49.0)
     // Uses the last valid radius while the field is mid-edit.
-    val points = remember(settings.target, radius ?: settings.radiusM) {
-        scenarios(settings.target, radius ?: settings.radiusM)
+    val points = remember(settings.target, radius ?: fallbackRadius) {
+        scenarios(settings.target, radius ?: fallbackRadius)
     }
     // The card being pushed right now: a scenario run whose current point is that card's.
     val running = (state as? MockState.Running)?.takeIf { it.source == MockSource.Scenario }
@@ -97,7 +101,9 @@ fun ScenarioScreen(
                 value = radiusText,
                 onValueChange = { text ->
                     radiusText = text
-                    text.toDoubleOrNull()?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES }?.let(onRadiusChange)
+                    text.toDoubleOrNull()
+                        ?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
+                        ?.let(onRadiusChange)
                 },
                 singleLine = true,
                 isError = radius == null,
@@ -107,7 +113,14 @@ fun ScenarioScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (radius == null) Text(stringResource(R.string.scenario_radius_bad), style = UnitStyle, color = StuntColors.Failed)
+            if (radius == null) {
+                val errorRes = if (parsedRadius != null && parsedRadius > MAX_RADIUS_METRES) {
+                    R.string.scenario_radius_too_large
+                } else {
+                    R.string.scenario_radius_bad
+                }
+                Text(stringResource(errorRes), style = UnitStyle, color = StuntColors.Failed)
+            }
         }
 
         // 2×2 cards (§6.11.3). Each row shares one height so the grid stays even.

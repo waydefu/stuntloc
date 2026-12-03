@@ -31,6 +31,20 @@ fun interpolate(from: LatLng, to: LatLng, fraction: Double): LatLng {
     // slerp weights blow up. The two ends are the same place anyway.
     if (omega < 1e-9) return from
 
+    // Antipodal or near-antipodal points: sin(omega) approaches zero and slerp cancels out
+    // into the zero vector; pick a deterministic orthogonal great-circle axis instead.
+    if (omega > Math.PI - 1e-7) {
+        val ortho = orthogonalUnit(x1, y1, z1)
+        val angle = f * Math.PI
+        val c = cos(angle)
+        val s = sin(angle)
+        return vectorToLatLng(
+            c * x1 + s * ortho.x,
+            c * y1 + s * ortho.y,
+            c * z1 + s * ortho.z,
+        )
+    }
+
     val sinOmega = sin(omega)
     val w1 = sin((1 - f) * omega) / sinOmega
     val w2 = sin(f * omega) / sinOmega
@@ -101,6 +115,12 @@ class RouteWalker(points: List<LatLng>) {
 }
 
 private data class Vec3(val x: Double, val y: Double, val z: Double)
+
+private fun orthogonalUnit(x: Double, y: Double, z: Double): Vec3 {
+    val (ox, oy, oz) = if (abs(x) < 0.9) Vec3(0.0, z, -y) else Vec3(-z, 0.0, x)
+    val length = sqrt(ox * ox + oy * oy + oz * oz)
+    return Vec3(ox / length, oy / length, oz / length)
+}
 
 private fun LatLng.toVector(): Vec3 {
     val latRad = lat * DEG_TO_RAD

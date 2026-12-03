@@ -165,4 +165,17 @@
     <string name="scenario_title">測試情境</string>
     <string name="settings_map_title">地圖</string>
     <string name="settings_info_title">說明</string>
+
+    <!-- W2 -->
+    <string name="failed_route_empty">路線沒有任何座標點，無法啟動模擬定位。</string>
+    <string name="push_route_completed_verified">已抵達終點 · 標記正常</string>
+    <string name="push_route_completed_unverified">已抵達終點 · 尚未驗證</string>
+    <string name="source_route_completed">路線 · 已抵達</string>
+    <string name="route_importing">匯入中…</string>
+    <string name="route_loaded_file">目前路線：%1$s</string>
+    <string name="route_parse_failed_file">無法匯入「%1$s」：%2$s</string>
+    <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
+    <string name="route_completed">已抵達終點</string>
+    <string name="route_stop">停止推送</string>
+    <string name="scenario_radius_too_large">半徑上限為 1,000,000 公尺</string>
 </resources>
