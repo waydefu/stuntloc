@@ -20,6 +20,7 @@ data class SettingsWrite(val token: String, val phase: WritePhase)
 
 data class SettingsWriteStatus(
     val writes: Map<SettingsField, SettingsWrite> = emptyMap(),
+    val sessionId: String = "",
 ) {
     operator fun get(field: SettingsField): SettingsWrite? = writes[field]
     val failures: Set<SettingsField>
@@ -43,7 +44,9 @@ internal class SettingsWriter(private val scope: CoroutineScope) {
     private val lock = Any()
     private val pending = linkedMapOf<SettingsField, Request>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val mutableStatus = MutableStateFlow(SettingsWriteStatus())
+    private val sessionId = UUID.randomUUID().toString()
+    private var nextSequence = 0L
+    private val mutableStatus = MutableStateFlow(SettingsWriteStatus(sessionId = sessionId))
     val status: StateFlow<SettingsWriteStatus> = mutableStatus.asStateFlow()
 
     init {
@@ -70,7 +73,7 @@ internal class SettingsWriter(private val scope: CoroutineScope) {
     }
 
     fun submit(field: SettingsField, write: suspend () -> Result<Unit>): String = synchronized(lock) {
-        val token = UUID.randomUUID().toString()
+        val token = "$sessionId:${++nextSequence}"
         mutableStatus.value = mutableStatus.value.begin(field, token)
         pending[field] = Request(field, token, write)
         wake.trySend(Unit).getOrThrow()
@@ -92,4 +95,14 @@ internal class SettingsSession private constructor(context: Context) {
         fun get(context: Context): SettingsSession =
             instance ?: SettingsSession(context.applicationContext).also { instance = it }
     }
+}
+
+/** An earlier StateFlow observation may arrive after submit(). Only another process session
+ * or a strictly newer request for this field invalidates a saved request token.
+ */
+internal fun isObsoleteWrite(token: String, sessionId: String, observed: SettingsWrite?): Boolean {
+    if (token.substringBefore(':') != sessionId) return true
+    val requested = token.substringAfter(':').toLongOrNull() ?: return true
+    val observedSequence = observed?.token?.substringAfter(':')?.toLongOrNull() ?: return false
+    return observedSequence > requested
 }
