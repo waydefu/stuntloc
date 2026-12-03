@@ -57,6 +57,7 @@ data class StuntActions(
     val openLocationSettings: () -> Unit,
     val openDevOptions: () -> Unit,
     val allowBackground: () -> Unit,
+    val allowNotifications: () -> Unit,
     val setTarget: (LatLng) -> Unit,
     val setRadius: (Double) -> Unit,
     val setMapStyleUrl: (String) -> Unit,
@@ -91,6 +92,7 @@ fun StuntApp(
     state: MockState,
     settings: Settings,
     backgroundRestricted: Boolean,
+    notificationMissing: Boolean,
     actions: StuntActions,
     modifier: Modifier = Modifier,
 ) {
@@ -175,6 +177,8 @@ fun StuntApp(
                     onOpenDevOptions = actions.openDevOptions,
                     backgroundRestricted = backgroundRestricted,
                     onAllowBackground = actions.allowBackground,
+                    notificationMissing = notificationMissing,
+                    onAllowNotifications = actions.allowNotifications,
                     tiles = { openPicker ->
                         MenuTiles(
                             listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)

@@ -21,8 +21,14 @@ class MockProbe(private val engine: MockEngine) {
         /** The pushed coordinate came back, flagged as mock. */
         data object Verified : Result
 
-        /** Nothing came back, or a different coordinate did: the AppOps op is not allowed. */
-        data object NotGranted : Result
+        /** Nothing was read back (`lastKnown()` returned null); cause is unconfirmed (no grant or not yet written). */
+        data object NoReadback : Result
+
+        /** A location older than this push was read back; this push did not take effect (often missing mock-app grant). */
+        data object StaleReadback : Result
+
+        /** A fresh location was read back, but its coordinates do not match what was pushed. */
+        data object PositionMismatch : Result
 
         /** The coordinate came back but without the mock flag. Should be impossible; worth knowing if it happens. */
         data object UnflaggedReadback : Result
@@ -47,22 +53,24 @@ class MockProbe(private val engine: MockEngine) {
         val pushed = engine.push(probePosition, accuracyM)
         pushed.exceptionOrNull()?.let { return Result.Error(it) }
 
-        val readBack = engine.lastKnown() ?: run {
+        val readBack = engine.lastKnown().getOrElse { return Result.Error(it) } ?: run {
             Log.w(TAG, "no location read back after push")
-            return Result.NotGranted
+            return Result.NoReadback
         }
 
         if (readBack.elapsedRealtimeNanos < pushedAfter) {
             Log.w(TAG, "read back a stale location (${readBack.elapsedRealtimeNanos} < $pushedAfter): push did not land")
-            return Result.NotGranted
+            return Result.StaleReadback
         }
 
-        val reported = runCatching { LatLng(readBack.latitude, readBack.longitude) }.getOrNull()
-            ?: return Result.NotGranted
+        val reported = runCatching { LatLng(readBack.latitude, readBack.longitude) }.getOrNull() ?: run {
+            Log.w(TAG, "read back invalid coordinates: (${readBack.latitude}, ${readBack.longitude})")
+            return Result.PositionMismatch
+        }
 
         if (distanceMetres(probePosition, reported) > TOLERANCE_M) {
             Log.w(TAG, "read back a different position: $reported")
-            return Result.NotGranted
+            return Result.PositionMismatch
         }
 
         // isMock() is API 31; isFromMockProvider() is deprecated from the same level. minSdk is 31.

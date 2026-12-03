@@ -13,6 +13,9 @@ sealed interface MockState {
     /** Nothing is being pushed. */
     data object Idle : MockState
 
+    /** Service start requested; waiting for foreground startup, provider registration and first push. */
+    data object Starting : MockState
+
     /** No ACCESS_FINE_LOCATION yet. A `location` foreground service cannot even start without it. */
     data object NeedLocationPermission : MockState
 
@@ -22,9 +25,10 @@ sealed interface MockState {
     /**
      * Not selected as the mock location app, i.e. the AppOps op is not allowed.
      *
-     * This is reported from [MockProbe], never from catching an exception: AOSP's implementation is
-     * `if (!noteOp(OP_MOCK_LOCATION, identity)) return;`, so a refusal can arrive as a silent no-op rather than a
-     * SecurityException. Trusting try/catch here would show "running" while nothing was being pushed.
+     * Reported when `addTestProvider` / `push` throws [SecurityException] while `ACCESS_FINE_LOCATION` is held.
+     * Note that AOSP can also silently ignore a push (`if (!noteOp(OP_MOCK_LOCATION, identity)) return;`) without
+     * throwing, in which case [MockProbe] reports an honest readback failure ([MockProbe.Result.NoReadback] /
+     * [MockProbe.Result.StaleReadback]) rather than claiming proof of an AppOps denial.
      */
     data object NeedDevOptionsSelection : MockState
 
@@ -46,6 +50,9 @@ sealed interface MockState {
         val routeFraction: Float? = null,
     ) : MockState
 
+    /** Service teardown is draining in-flight pushes/probes and removing test providers. */
+    data object Stopping : MockState
+
     data class Failed(val reason: String) : MockState
 }
 
@@ -62,5 +69,29 @@ object MockStateHolder {
 
     internal fun set(value: MockState) {
         _state.value = value
+    }
+
+    /**
+     * Atomically transitions from a non-transitioning state into [MockState.Starting].
+     * Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress.
+     */
+    internal fun tryStart(): Boolean {
+        while (true) {
+            val current = _state.value
+            if (current is MockState.Starting || current is MockState.Stopping) return false
+            if (_state.compareAndSet(current, MockState.Starting)) return true
+        }
+    }
+
+    /**
+     * Atomically transitions from [MockState.Starting] or [MockState.Running] into [MockState.Stopping].
+     * Returns `true` if this call initiated the transition.
+     */
+    internal fun tryStop(): Boolean {
+        while (true) {
+            val current = _state.value
+            if (current !is MockState.Starting && current !is MockState.Running) return false
+            if (_state.compareAndSet(current, MockState.Stopping)) return true
+        }
     }
 }

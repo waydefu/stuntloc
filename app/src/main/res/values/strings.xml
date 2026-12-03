@@ -12,6 +12,8 @@
     <string name="flag_ok">標記正常</string>
     <string name="flag_unverified">推送中，尚未驗證</string>
     <string name="flag_off">未推送</string>
+    <string name="flag_starting">啟動中</string>
+    <string name="flag_stopping">停止中</string>
     <string name="token_mock_true">isMock = true</string>
     <string name="token_mock_unknown">isMock = ?</string>
     <string name="token_mock_idle">isMock = —</string>
@@ -31,12 +33,18 @@
     <string name="need_dev_options">還沒被選為模擬位置應用程式。推送會被系統靜默丟掉——這是實際推一筆讀回來驗證出來的，不是靠例外判斷。</string>
     <string name="need_dev_options_action">開啟開發人員選項</string>
     <string name="failed_prefix">失敗：%1$s</string>
+    <string name="failed_fgs_not_allowed">系統目前不允許啟動定位前景服務，請切回 App 畫面後再試。</string>
+    <string name="failed_security">缺少啟動定位前景服務所需的系統權限。</string>
+    <string name="failed_route_too_large">路線資料過大，無法傳遞給定位服務，請縮減路線點數後再試。</string>
+    <string name="failed_start_runtime">啟動定位服務失敗：%1$s</string>
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
     <string name="tab_home">首頁</string>
     <string name="strip_running_ok">推送中 · 標記正常</string>
     <string name="strip_running_unverified">推送中 · 尚未驗證</string>
     <string name="strip_pending">需要授權</string>
+    <string name="strip_starting">啟動中…</string>
+    <string name="strip_stopping">停止中…</string>
     <string name="strip_failed">失敗 · 點此查看</string>
     <string name="tab_picker">選點</string>
     <string name="tab_route">路線</string>
@@ -57,6 +65,8 @@
     <string name="warn_bad_for">不適合：任何會檢查那張貼紙的 App（它一眼就看到，不用找）</string>
     <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
     <string name="need_background_action">允許背景執行</string>
+    <string name="need_notifications">未允許通知權限：切換到背景時不會顯示通知列的停止按鈕，請回 App 內停止。</string>
+    <string name="need_notifications_action">允許通知</string>
     <string name="warn_accept">好啦我知道了</string>
     <string name="tech_details">技術細節 →</string>
 
@@ -121,6 +131,8 @@
     <string name="band_target">目標</string>
     <string name="band_start">▶ 開始</string>
     <string name="band_stop">■ 停止</string>
+    <string name="band_starting">啟動中</string>
+    <string name="band_stopping">停止中</string>
     <string name="picker_search_title">搜尋地點</string>
     <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
     <string name="picker_search">搜尋</string>

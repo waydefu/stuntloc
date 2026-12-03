@@ -38,6 +38,8 @@ fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modif
     val running = state as? MockState.Running
     val (color, hollow, text) = when (state) {
         MockState.Idle -> Triple(StuntColors.TextSecondary, true, stringResource(R.string.flag_off))
+        MockState.Starting -> Triple(StuntColors.Pending, true, stringResource(R.string.strip_starting))
+        MockState.Stopping -> Triple(StuntColors.Pending, true, stringResource(R.string.strip_stopping))
         MockState.NeedLocationPermission,
         MockState.NeedLocationEnabled,
         MockState.NeedDevOptionsSelection,

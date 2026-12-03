@@ -51,6 +51,13 @@ class MockService : LifecycleService() {
     private lateinit var probe: MockProbe
     private var loop: Job? = null
 
+    /**
+     * Whether any test provider was potentially registered by this service instance.
+     * Used in [onDestroy] to distinguish "SecurityException on cleanup when start() itself was denied before
+     * registering anything" from "SecurityException after providers were already registered".
+     */
+    @Volatile private var providersStarted = false
+
     /** elapsedRealtime until which the loop skips pushing (debug stall, see onStartCommand). */
     @Volatile private var stallUntil = 0L
 
@@ -95,23 +102,25 @@ class MockService : LifecycleService() {
         }
 
         val request = intent?.let(Request::from) ?: run {
-            fail("沒有收到推送參數")
+            val session = gate.begin()
+            end(session, MockState.Failed("沒有收到推送參數"))
             return START_NOT_STICKY
         }
         // From here the old loop (if any) is superseded: it may finish its current call but publishes nothing.
         val session = gate.begin()
+        if (MockStateHolder.state.value !is MockState.Starting) {
+            gate.ifCurrent(session) { MockStateHolder.set(MockState.Starting) }
+        }
 
         // 1. Permission, before startForeground. Getting this order wrong is a crash, not a warning.
         if (!hasLocationPermission()) {
-            MockStateHolder.set(MockState.NeedLocationPermission)
-            stopSelf()
+            end(session, MockState.NeedLocationPermission)
             return START_NOT_STICKY
         }
 
         // 2. Location services on system-wide, or the providers go nowhere.
         if (!engine.isLocationEnabled()) {
-            MockStateHolder.set(MockState.NeedLocationEnabled)
-            stopSelf()
+            end(session, MockState.NeedLocationEnabled)
             return START_NOT_STICKY
         }
 
@@ -126,24 +135,37 @@ class MockService : LifecycleService() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
-            fail("前景服務啟動失敗：${e.javaClass.simpleName}")
-            stopSelf()
+            end(session, MockState.Failed("前景服務啟動失敗：${e.javaClass.simpleName}"))
             return START_NOT_STICKY
         }
 
-        // 4. Providers, then the loop.
-        engine.start().exceptionOrNull()?.let {
-            Log.e(TAG, "addTestProvider failed", it)
-            MockStateHolder.set(MockState.NeedDevOptionsSelection)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
-        wakeLock.acquire()
-
+        // 4. Providers, then the loop. Cancel the old loop first and serialize engine.start() behind any
+        // in-flight binder call from the old loop via the session gate.
         val previous = loop
         previous?.cancel()
+
+        val startResult = gate.runIfCurrent(session) {
+            engine.start().also { result ->
+                if (result.isSuccess || result.exceptionOrNull() !is SecurityException) {
+                    providersStarted = true
+                }
+                if (result.isSuccess) {
+                    @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
+                    wakeLock.acquire()
+                }
+            }
+        } ?: return START_NOT_STICKY
+
+        startResult.exceptionOrNull()?.let {
+            Log.e(TAG, "addTestProvider failed", it)
+            val failureState = if (it is SecurityException) {
+                MockState.NeedDevOptionsSelection
+            } else {
+                MockState.Failed("註冊模擬提供者失敗：${it.javaClass.simpleName}")
+            }
+            end(session, failureState)
+            return START_NOT_STICKY
+        }
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
         // service stayed foreground with its notification up — and logged nothing, because a coroutine ended by
         // cancellation is silent. A tool whose failure mode is "looks fine, does nothing" must not be quiet.
@@ -200,12 +222,32 @@ class MockService : LifecycleService() {
             val target = request.walker.positionAt(along)
 
             if (pushes % PROBE_EVERY == 0L) {
-                val result = probe.verify(target, request.accuracyM)
+                val result = gate.runIfCurrent(session) {
+                    probe.verify(target, request.accuracyM)
+                } ?: return
                 Log.i(TAG, "probe at push $pushes: $result")
                 when (result) {
                     MockProbe.Result.Verified -> verified = true
-                    MockProbe.Result.NotGranted -> {
-                        end(session, MockState.NeedDevOptionsSelection)
+                    MockProbe.Result.NoReadback -> {
+                        val reason = if (pushes == 0L) {
+                            "首次推送後未讀回任何位置，請確認開發人員選項與定位服務"
+                        } else {
+                            "未讀回任何位置，請確認開發人員選項與定位服務"
+                        }
+                        end(session, MockState.Failed(reason))
+                        return
+                    }
+                    MockProbe.Result.StaleReadback -> {
+                        val reason = if (pushes == 0L) {
+                            "首次推送後讀回過期位置，本次推送未生效，請確認是否已於開發人員選項選為模擬位置應用程式"
+                        } else {
+                            "讀回過期位置，本次推送未生效，請確認開發人員選項與定位服務"
+                        }
+                        end(session, MockState.Failed(reason))
+                        return
+                    }
+                    MockProbe.Result.PositionMismatch -> {
+                        end(session, MockState.Failed("讀回座標與推送值不符，無法確認模擬定位生效"))
                         return
                     }
                     // Never reported as verified: a location without the mock flag is the one thing this tool must
@@ -215,14 +257,33 @@ class MockService : LifecycleService() {
                         return
                     }
                     is MockProbe.Result.Error -> {
-                        end(session, MockState.Failed("推送被拒：${result.cause.javaClass.simpleName}"))
+                        val nextState = when {
+                            result.cause is SecurityException && !hasLocationPermission() ->
+                                MockState.NeedLocationPermission
+                            result.cause is SecurityException ->
+                                MockState.NeedDevOptionsSelection
+                            else ->
+                                MockState.Failed("推送或讀回失敗：${result.cause.javaClass.simpleName}")
+                        }
+                        end(session, nextState)
                         return
                     }
                 }
             } else {
                 // A failed push is not counted: pushCount drives the clock ring's lit cells.
-                engine.push(target, request.accuracyM).exceptionOrNull()?.let {
-                    end(session, MockState.Failed("推送被拒：${it.javaClass.simpleName}"))
+                val pushResult = gate.runIfCurrent(session) {
+                    engine.push(target, request.accuracyM)
+                } ?: return
+                pushResult.exceptionOrNull()?.let {
+                    val nextState = when {
+                        it is SecurityException && !hasLocationPermission() ->
+                            MockState.NeedLocationPermission
+                        it is SecurityException ->
+                            MockState.NeedDevOptionsSelection
+                        else ->
+                            MockState.Failed("推送被拒：${it.javaClass.simpleName}")
+                    }
+                    end(session, nextState)
                     return
                 }
             }
@@ -255,23 +316,50 @@ class MockService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        // First: from here on no loop can publish anything (see gate).
-        gate.stop()
-        loop?.cancel()
-        // Belt and braces: removes a notification the loop posted just before the flag was set, which would
-        // otherwise outlive the foreground service as a plain ongoing notification.
-        NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
-        if (wakeLock.isHeld) wakeLock.release()
-        // Must happen on every exit path: a test provider left registered freezes the device's GPS on the last
-        // fake coordinate for every other app, invisibly.
-        engine.stop()
-        if (MockStateHolder.state.value is MockState.Running) {
-            MockStateHolder.set(MockState.Idle)
+        MockStateHolder.tryStop()
+        // First: mark the gate stopped immediately, wait for any active push/verify/publish to drain, then clean up
+        // notifications, wakelock and test providers strictly after the last resource operation finishes.
+        val cleanup = gate.stop {
+            loop?.cancel()
+            // Belt and braces: removes a notification the loop posted just before the flag was set, which would
+            // otherwise outlive the foreground service as a plain ongoing notification.
+            NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+            if (wakeLock.isHeld) wakeLock.release()
+            // Must happen on every exit path: a test provider left registered freezes the device's GPS on the last
+            // fake coordinate for every other app, invisibly.
+            engine.stop()
+        }
+
+        when (cleanup) {
+            CleanupResult.Cleaned -> {
+                providersStarted = false
+                val current = MockStateHolder.state.value
+                if (current is MockState.Running || current is MockState.Starting || current is MockState.Stopping) {
+                    MockStateHolder.set(MockState.Idle)
+                }
+            }
+            is CleanupResult.Failed -> {
+                val current = MockStateHolder.state.value
+                val onlySecurityBeforeStart = !providersStarted &&
+                    (current is MockState.NeedLocationPermission ||
+                        current is MockState.NeedLocationEnabled ||
+                        current is MockState.NeedDevOptionsSelection) &&
+                    cleanup.failures.values.all { it is SecurityException }
+                if (onlySecurityBeforeStart) {
+                    Log.w(TAG, "cleanup unconfirmed before providers started: ${cleanup.failures.keys}")
+                } else {
+                    val details = cleanup.failures.entries.joinToString { (provider, error) ->
+                        "$provider: ${error.javaClass.simpleName}"
+                    }
+                    Log.e(TAG, "cleanup failed: $details")
+                    MockStateHolder.set(
+                        MockState.Failed("停止時清理模擬提供者失敗（$details），真實定位可能尚未恢復"),
+                    )
+                }
+            }
         }
         super.onDestroy()
     }
-
-    private fun fail(reason: String) = MockStateHolder.set(MockState.Failed(reason))
 
     /**
      * Step-by-step trace of the first few loop iterations, to find which call the loop stalls in on HyperOS
@@ -401,7 +489,11 @@ class MockService : LifecycleService() {
 
         /** stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why). */
         fun stop(context: Context) {
-            context.stopService(Intent(context, MockService::class.java))
+            val transitioned = MockStateHolder.tryStop()
+            val stopped = context.stopService(Intent(context, MockService::class.java))
+            if (!stopped && transitioned && MockStateHolder.state.value is MockState.Stopping) {
+                MockStateHolder.set(MockState.Idle)
+            }
         }
     }
 }

@@ -124,6 +124,7 @@ fun ScenarioScreen(
                         order = n,
                         onClick = { onPush(scenario.position) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
+                        enabled = state !is MockState.Starting && state !is MockState.Stopping,
                     )
                 }
             }
@@ -145,6 +146,7 @@ private fun ScenarioCard(
     order: Int,
     onClick: () -> Unit,
     modifier: Modifier,
+    enabled: Boolean = true,
 ) {
     val (name, expect) = when (scenario.kind) {
         ScenarioKind.Centre -> R.string.scenario_centre to R.string.scenario_centre_expect
@@ -160,7 +162,7 @@ private fun ScenarioCard(
             .clip(PanelShape)
             .background(ink.fill)
             .border(1.dp, ink.line, PanelShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Column(Modifier.weight(1f).padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {

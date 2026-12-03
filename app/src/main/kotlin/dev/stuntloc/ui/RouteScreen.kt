@@ -152,7 +152,7 @@ fun RouteScreen(
         EfButton(
             stringResource(R.string.route_start),
             style = EfButtonStyle.Primary,
-            enabled = selected in tracks.indices,
+            enabled = selected in tracks.indices && state !is MockState.Starting && state !is MockState.Stopping,
             onClick = { onStart(tracks[selected].positions, settings.speedKmh / 3.6, settings.loopRoute) },
         )
     }

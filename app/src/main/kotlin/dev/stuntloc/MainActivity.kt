@@ -3,6 +3,7 @@ package dev.stuntloc
 import kotlinx.coroutines.flow.first
 import android.content.pm.ApplicationInfo
 import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,7 +12,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.TransactionTooLargeException
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -73,12 +76,14 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
+        refreshCapabilities()
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) pending?.let(::push)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        refreshCapabilities()
         setContent {
             val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
             StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
@@ -96,6 +101,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 settings = s,
                                 backgroundRestricted = backgroundRestricted,
+                                notificationMissing = notificationMissing,
                                 actions = StuntActions(
                                     startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                     startPoints = { points, source, speedMps, loop ->
@@ -106,6 +112,7 @@ class MainActivity : ComponentActivity() {
                                     openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                                     openDevOptions = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
                                     allowBackground = ::requestBackgroundExemption,
+                                    allowNotifications = ::allowNotifications,
                                     setTarget = { save { setTarget(it) } },
                                     setRadius = { save { setRadius(it) } },
                                     setMapStyleUrl = { save { setMapStyleUrl(it) } },
@@ -146,7 +153,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
-        backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        refreshCapabilities()
         when (MockStateHolder.state.value) {
             MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> pending?.let(::push)
             // Clearing this one needs a probe, which only the service runs; offer "start" again instead.
@@ -166,6 +173,8 @@ class MainActivity : ComponentActivity() {
      * catch it first.
      */
     private fun push(request: PushRequest) {
+        val current = MockStateHolder.state.value
+        if (current is MockState.Starting || current is MockState.Stopping) return
         pending = request
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION,
@@ -178,17 +187,36 @@ class MainActivity : ComponentActivity() {
             MockStateHolder.set(MockState.NeedLocationEnabled)
             return
         }
-        // Clear the gate before starting. The permission dialog's result callback calls this, and onResume runs
-        // right after it; leaving the gate state in place would make onResume start the service a second time.
+        // Transition atomically before starting so interleaved permission callbacks and onResume() cannot launch a
+        // second service. Clear pending only after tryStart() succeeds.
+        if (!MockStateHolder.tryStart()) return
         pending = null
-        MockStateHolder.set(MockState.Idle)
-        MockService.start(
-            context = this,
-            points = request.points,
-            source = request.source,
-            speedMps = request.speedMps,
-            loopRoute = request.loop,
-        )
+        try {
+            MockService.start(
+                context = this,
+                points = request.points,
+                source = request.source,
+                speedMps = request.speedMps,
+                loopRoute = request.loop,
+            )
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            Log.e(TAG, "foreground service start not allowed", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_fgs_not_allowed)))
+        } catch (e: SecurityException) {
+            Log.e(TAG, "mock service start security exception", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_security)))
+        } catch (e: TransactionTooLargeException) {
+            Log.e(TAG, "mock service start transaction too large", e)
+            MockStateHolder.set(MockState.Failed(getString(R.string.failed_route_too_large)))
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "mock service start failed", e)
+            val reason = if (e.cause is TransactionTooLargeException) {
+                getString(R.string.failed_route_too_large)
+            } else {
+                getString(R.string.failed_start_runtime, e.javaClass.simpleName)
+            }
+            MockStateHolder.set(MockState.Failed(reason))
+        }
     }
 
     private fun requestPermissions() {
@@ -214,6 +242,35 @@ class MainActivity : ComponentActivity() {
      */
     private var backgroundRestricted by mutableStateOf(false)
 
+    /**
+     * True while POST_NOTIFICATIONS is missing on API 33+. Pushing still works, but the ongoing notification
+     * (and its Stop action) will not appear when backgrounded.
+     */
+    private var notificationMissing by mutableStateOf(false)
+
+    private fun refreshCapabilities() {
+        backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        notificationMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Re-prompts when rationale is appropriate; otherwise opens notification settings (or app details). */
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            return
+        }
+        val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(settings)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
     /** The system's one-tap dialog; the app's own settings page if a vendor ROM does not offer it. */
     private fun requestBackgroundExemption() {
         val dialog = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
@@ -222,6 +279,10 @@ class MainActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
+    }
+
+    companion object {
+        private const val TAG = "MainActivity"
     }
 }
 

@@ -130,6 +130,8 @@ fun HomeScreen(
     onOpenDevOptions: () -> Unit,
     backgroundRestricted: Boolean,
     onAllowBackground: () -> Unit,
+    notificationMissing: Boolean,
+    onAllowNotifications: () -> Unit,
     tiles: @Composable (openPicker: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -200,17 +202,19 @@ fun HomeScreen(
             if (backgroundRestricted) {
                 // Not a gate — pushing works while this app is on screen — but the tool's whole use is another app
                 // in front, so the warning stays up until the exemption is granted.
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.need_background),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StuntColors.Pending,
-                        maxLines = 3,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(150.dp)) { EfButton(stringResource(R.string.need_background_action), onAllowBackground) }
-                }
+                CapabilityBanner(
+                    message = stringResource(R.string.need_background),
+                    action = stringResource(R.string.need_background_action),
+                    onAction = onAllowBackground,
+                )
+            }
+
+            if (notificationMissing) {
+                CapabilityBanner(
+                    message = stringResource(R.string.need_notifications),
+                    action = stringResource(R.string.need_notifications_action),
+                    onAction = onAllowNotifications,
+                )
             }
 
             // Diameter = min(width − 32dp, what is left): the ring takes the slack, so small screens shrink it. Ring,
@@ -274,9 +278,14 @@ private fun StatusBlock(state: MockState, glow: State<Float>?) {
                 label = stringResource(
                     when (state) {
                         MockState.Idle -> R.string.flag_off
+                        MockState.Starting -> R.string.flag_starting
+                        MockState.Stopping -> R.string.flag_stopping
                         is MockState.Running -> if (state.verified) R.string.strip_running_ok else R.string.strip_running_unverified
                         is MockState.Failed -> R.string.strip_failed
-                        else -> R.string.strip_pending
+                        MockState.NeedLocationPermission,
+                        MockState.NeedLocationEnabled,
+                        MockState.NeedDevOptionsSelection,
+                        -> R.string.strip_pending
                     },
                 ),
                 token = stringResource(
@@ -294,7 +303,11 @@ private fun StatusBlock(state: MockState, glow: State<Float>?) {
             MockState.NeedLocationEnabled -> stringResource(R.string.need_location_enabled) to StuntColors.Pending
             MockState.NeedDevOptionsSelection -> stringResource(R.string.need_dev_options) to StuntColors.Pending
             is MockState.Failed -> stringResource(R.string.failed_prefix, state.reason) to StuntColors.Failed
-            else -> null to Color.Unspecified
+            MockState.Idle,
+            MockState.Starting,
+            MockState.Stopping,
+            is MockState.Running,
+            -> null to Color.Unspecified
         }
         if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
     }
@@ -321,7 +334,11 @@ private fun Band(
         MockState.NeedLocationEnabled -> R.string.need_location_enabled_action to onOpenLocationSettings
         MockState.NeedDevOptionsSelection -> R.string.need_dev_options_action to onOpenDevOptions
         is MockState.Failed -> R.string.home_start to onStart
-        else -> null
+        MockState.Idle,
+        MockState.Starting,
+        MockState.Stopping,
+        is MockState.Running,
+        -> null
     }
     BoxWithConstraints(modifier.clip(BandShape)) {
         if (gate != null) {
@@ -357,15 +374,27 @@ private fun Band(
                 }
             }
             Spacer(Modifier.width(2.dp))
+            val transitioning = state is MockState.Starting || state is MockState.Stopping
             Box(
                 Modifier.fillMaxHeight().weight(1f)
-                    .background(StuntColors.Content)
-                    .clickable(role = Role.Button, onClick = if (running != null) onStop else onStart),
+                    .background(if (transitioning) StuntColors.Idle else StuntColors.Content)
+                    .clickable(
+                        enabled = !transitioning,
+                        role = Role.Button,
+                        onClick = if (running != null) onStop else onStart,
+                    ),
             ) {
                 Text(
-                    stringResource(if (running != null) R.string.band_stop else R.string.band_start),
+                    stringResource(
+                        when (state) {
+                            MockState.Starting -> R.string.band_starting
+                            MockState.Stopping -> R.string.band_stopping
+                            is MockState.Running -> R.string.band_stop
+                            else -> R.string.band_start
+                        },
+                    ),
                     style = BandActionStyle,
-                    color = StuntColors.OnBrand,
+                    color = if (transitioning) StuntColors.TextSecondary else StuntColors.OnBrand,
                     modifier = Modifier.padding(start = 8.dp, top = 12.dp),
                 )
             }
@@ -533,8 +562,25 @@ private fun DrawScope.tick(pos: Float, from: Float, to: Float, width: Float, col
     drawLine(colour, Offset(center.x + dx * from, center.y + dy * from), Offset(center.x + dx * to, center.y + dy * to), width)
 }
 
+@Composable
+private fun CapabilityBanner(message: String, action: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = StuntColors.Pending,
+            maxLines = 3,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.width(150.dp)) { EfButton(action, onAction) }
+    }
+}
+
 private fun MockState.toStatus(): StuntStatus = when (this) {
     MockState.Idle -> StuntStatus.Idle
+    MockState.Starting,
+    MockState.Stopping,
     MockState.NeedLocationPermission,
     MockState.NeedLocationEnabled,
     MockState.NeedDevOptionsSelection,
