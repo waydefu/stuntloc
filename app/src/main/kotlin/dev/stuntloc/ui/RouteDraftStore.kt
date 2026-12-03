@@ -9,11 +9,11 @@ import dev.stuntloc.route.GpxParser
 import dev.stuntloc.route.GpxTrack
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
