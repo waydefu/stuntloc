@@ -10,12 +10,10 @@ import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -104,76 +102,7 @@ internal suspend fun <T> runBlockingCancellable(
     executor: Executor = blockingGeocoderExecutor,
     permits: Semaphore = blockingLookupPermits,
     block: () -> T,
-): T {
-    if (!permits.tryAcquire()) {
-        throw IOException("geocoder busy")
-    }
-    val released = AtomicBoolean(false)
-    fun releasePermitOnce() {
-        if (released.compareAndSet(false, true)) {
-            permits.release()
-        }
-    }
-    return suspendCancellableCoroutine { cont ->
-        val threadLock = Any()
-        var workerThread: Thread? = null
-        var cancelled = false
-        cont.invokeOnCancellation {
-            synchronized(threadLock) {
-                cancelled = true
-                workerThread?.interrupt()
-            }
-        }
-        val task = Runnable {
-            var completed = false
-            var resultValue: T? = null
-            var failure: Throwable? = null
-            try {
-                val shouldSkip = synchronized(threadLock) {
-                    if (cancelled || !cont.isActive) {
-                        true
-                    } else {
-                        workerThread = Thread.currentThread()
-                        false
-                    }
-                }
-                if (shouldSkip) return@Runnable
-                try {
-                    resultValue = block()
-                    completed = true
-                } catch (t: Throwable) {
-                    failure = t
-                    completed = true
-                } finally {
-                    synchronized(threadLock) {
-                        workerThread = null
-                        Thread.interrupted()
-                    }
-                }
-            } finally {
-                releasePermitOnce()
-            }
-            if (completed && cont.isActive) {
-                val err = failure
-                if (err != null) {
-                    cont.resumeWithException(err)
-                } else {
-                    @Suppress("UNCHECKED_CAST")
-                    cont.resume(resultValue as T)
-                }
-            }
-        }
-        try {
-            executor.execute(task)
-        } catch (t: Throwable) {
-            releasePermitOnce()
-            if (cont.isActive) {
-                val failure = if (t is RejectedExecutionException) IOException("geocoder busy", t) else t
-                cont.resumeWithException(failure)
-            }
-        }
-    }
-}
+): T = runBoundedBlocking(executor, permits, block)
 
 private suspend fun geocodePlatform(geocoder: Geocoder, query: String): List<Place> {
     val addresses: List<Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
