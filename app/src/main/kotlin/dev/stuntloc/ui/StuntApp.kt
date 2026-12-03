@@ -254,7 +254,7 @@ fun StuntApp(
                     notificationMissing = notificationMissing,
                     onAllowNotifications = actions.allowNotifications,
                     styleError = (styleState as? StyleState.Failed)?.message,
-                    onRetryStyle = { retryTick++ },
+                    onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                     tiles = { openPicker ->
                         MenuTiles(
                             listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
@@ -279,7 +279,7 @@ fun StuntApp(
                             onSetTarget = actions.setTarget,
                             targetWrite = settingsWriteStatus[SettingsField.Target],
                             styleState = styleState,
-                            onRetryStyle = { retryTick++ },
+                            onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
                         )
                         Dest.Route -> RouteScreen(
