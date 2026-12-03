@@ -4,12 +4,17 @@ import androidx.datastore.preferences.core.preferencesOf
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.PanelMode
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -103,6 +108,47 @@ class SettingsStoreValidationTest {
             rethrown = true
         }
         assertTrue(rethrown)
+    }
+
+    @Test
+    fun `long-lived collector recovers from IOException after subsequent editSafely write`() = runBlocking {
+        val shouldFail = AtomicBoolean(true)
+        val stored = AtomicReference(preferencesOf())
+        val store = SettingsStore(
+            data = flow {
+                if (shouldFail.get()) throw IOException("transient read error")
+                emit(stored.get())
+            },
+            writePrefs = { block ->
+                val mutable = stored.get().toMutablePreferences()
+                block(mutable)
+                stored.set(mutable.toPreferences())
+                shouldFail.set(false)
+            },
+        )
+        val collected = mutableListOf<Settings>()
+        val firstReceived = CompletableDeferred<Unit>()
+        val recoveredReceived = CompletableDeferred<Unit>()
+        val collector = launch {
+            store.settings.collect { value ->
+                collected.add(value)
+                when (collected.size) {
+                    1 -> firstReceived.complete(Unit)
+                    2 -> recoveredReceived.complete(Unit)
+                }
+            }
+        }
+        try {
+            withTimeout(2_000L) { firstReceived.await() }
+            assertEquals(SettingsDefaults.fallback(SettingsIssue.ReadIoError), collected[0])
+
+            assertTrue(store.setRadius(250.0).isSuccess)
+            withTimeout(2_000L) { recoveredReceived.await() }
+            assertEquals(250.0, collected[1].radiusM)
+            assertNull(collected[1].loadIssue)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

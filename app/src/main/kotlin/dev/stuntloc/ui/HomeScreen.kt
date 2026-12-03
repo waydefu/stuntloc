@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +76,7 @@ import dev.stuntloc.ui.theme.BigNumberStyle
 import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.LocalPanelInk
+import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.StuntStatus
@@ -134,6 +136,8 @@ fun HomeScreen(
     onAllowNotifications: () -> Unit,
     tiles: @Composable (openPicker: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    styleError: String? = null,
+    onRetryStyle: (() -> Unit)? = null,
 ) {
     val running = state as? MockState.Running
     val resumed = rememberIsResumed()
@@ -236,6 +240,41 @@ fun HomeScreen(
                             Modifier.align(Alignment.Center).size(holeR * 2).clip(CircleShape)
                                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tab_picker), onClick = openPicker),
                         )
+                        if (mapState == null && styleError != null) {
+                            Column(
+                                Modifier
+                                    .align(Alignment.Center)
+                                    .size(holeR * 2)
+                                    .clip(CircleShape)
+                                    .padding(horizontal = 24.dp)
+                                    .padding(bottom = band),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    stringResource(R.string.picker_map_failed, styleError),
+                                    style = UnitStyle,
+                                    color = StuntColors.Failed,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (onRetryStyle != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        stringResource(R.string.picker_map_retry),
+                                        style = UnitStyle.copy(fontWeight = FontWeight.Bold),
+                                        color = StuntColors.Brand,
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(StuntColors.Row)
+                                            .border(1.dp, StuntColors.GridLine, PillShape)
+                                            .clickable(role = Role.Button, onClick = onRetryStyle)
+                                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                         Band(
                             state = state,
                             target = target,

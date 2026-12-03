@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -75,12 +76,16 @@ class MapStyleUrlAndCacheTest {
     fun `sanitizeUrlForLog strips userInfo query and fragment`() {
         val raw = "https://user:secret@tiles.example.com:8443/styles/liberty.json?apiKey=TOPSECRET#section"
         assertEquals(
-            "https://tiles.example.com:8443/styles/liberty.json",
+            "https://tiles.example.com:8443/<redacted>",
             MapStyleLoader.sanitizeUrlForLog(raw),
         )
         assertEquals(
-            "https://tiles.openfreemap.org/styles/liberty",
+            "https://tiles.openfreemap.org/<redacted>",
             MapStyleLoader.sanitizeUrlForLog("https://tiles.openfreemap.org/styles/liberty"),
+        )
+        assertEquals(
+            "https://tiles.openfreemap.org",
+            MapStyleLoader.sanitizeUrlForLog("https://tiles.openfreemap.org"),
         )
         assertEquals(
             "<invalid-url>",
@@ -171,5 +176,19 @@ class MapStyleUrlAndCacheTest {
             cancelled = true
         }
         assertTrue(cancelled)
+    }
+
+    @Test
+    fun `load redacts path and query secrets from failure result message`() = runBlocking {
+        val secretUrl = "https://example.com/v2/secret-token/style.json?apiKey=topsecret"
+        val failed = MapStyleLoader.load(
+            url = secretUrl,
+            fetcher = { throw IOException("network error for $secretUrl") },
+            rewriter = { it },
+        )
+        assertTrue(failed.isFailure)
+        val message = failed.exceptionOrNull()?.message.orEmpty()
+        assertFalse(message.contains("secret-token"), "message leaked path token: $message")
+        assertFalse(message.contains("topsecret"), "message leaked query secret: $message")
     }
 }

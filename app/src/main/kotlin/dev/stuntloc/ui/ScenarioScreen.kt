@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,12 @@ fun ScenarioScreen(
     onPush: (LatLng) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var radiusText by rememberSaveable(settings.radiusM) { mutableStateOf(trim(settings.radiusM)) }
+    var radiusText by rememberSaveable { mutableStateOf(trim(settings.radiusM)) }
+    LaunchedEffect(settings.radiusM) {
+        if (radiusText.toDoubleOrNull() != settings.radiusM) {
+            radiusText = trim(settings.radiusM)
+        }
+    }
     val parsedRadius = radiusText.toDoubleOrNull()
     val radius = parsedRadius?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
     val fallbackRadius = settings.radiusM.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }

@@ -51,7 +51,12 @@ import dev.stuntloc.ui.theme.UnitStyle
  * At large font scales only the panel body scrolls; the accept button stays pinned to the panel's bottom.
  */
 @Composable
-fun WelcomeScreen(onAccept: () -> Unit, onTech: () -> Unit, modifier: Modifier = Modifier) {
+fun WelcomeScreen(
+    onAccept: () -> Unit,
+    onTech: () -> Unit,
+    modifier: Modifier = Modifier,
+    writeError: Boolean = false,
+) {
     val ink = LocalPanelInk.current
     Column(modifier.fillMaxSize().background(StuntColors.Background).padding(horizontal = 16.dp, vertical = 12.dp)) {
         // Tiny code line and a 1dp white arc above the panel: decoration, static.
@@ -108,6 +113,14 @@ fun WelcomeScreen(onAccept: () -> Unit, onTech: () -> Unit, modifier: Modifier =
                     Text("✕ " + stringResource(R.string.warn_bad_for), style = MaterialTheme.typography.bodyMedium, color = ink.text)
                 }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (writeError) {
+                        Text(
+                            stringResource(R.string.settings_issue_write_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StuntColors.Failed,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                     EfButton(stringResource(R.string.warn_accept), onAccept, style = EfButtonStyle.Primary)
                     Text(
                         stringResource(R.string.tech_details),

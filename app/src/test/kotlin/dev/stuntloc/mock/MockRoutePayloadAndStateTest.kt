@@ -62,6 +62,26 @@ class MockRoutePayloadAndStateTest {
     }
 
     @Test
+    fun `single-slot store overwrites prior unconsumed payload and guards remove against stale tokens`() {
+        val firstRoute = listOf(LatLng(25.0, 121.0))
+        val secondRoute = listOf(LatLng(25.1, 121.1), LatLng(25.2, 121.2))
+        val firstToken = RoutePayloadStore.put(firstRoute)!!
+        val secondToken = RoutePayloadStore.put(secondRoute)!!
+
+        assertNull(RoutePayloadStore.take(firstToken))
+
+        RoutePayloadStore.remove(firstToken)
+        assertEquals(secondRoute, RoutePayloadStore.take(secondToken))
+    }
+
+    @Test
+    fun `clear discards any unconsumed payload`() {
+        val token = RoutePayloadStore.put(listOf(origin))!!
+        RoutePayloadStore.clear()
+        assertNull(RoutePayloadStore.take(token))
+    }
+
+    @Test
     fun `concurrent put produces distinct tokens`() {
         val threads = 8
         val perThread = 50

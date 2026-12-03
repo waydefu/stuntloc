@@ -102,6 +102,15 @@ class InterpolateTest {
         assertEquals(quarterTurn, distanceMetres(from, mid), 5.0)
         assertEquals(quarterTurn, distanceMetres(mid, to), 5.0)
     }
+
+    @Test
+    fun `non-finite fraction is rejected`() {
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                interpolate(taipeiStation, taipei101, bad)
+            }
+        }
+    }
 }
 
 class RouteWalkerTest {
@@ -212,5 +221,14 @@ class RouteWalkerTest {
         assertEquals(walker.positionAt(0.0), walker.positionAt(total % total))
         val justAfterWrap = walker.positionAt((total + 1.0) % total)
         assertTrue(distanceMetres(equatorLeg.first(), justAfterWrap) < 1.5)
+    }
+
+    @Test
+    fun `non-finite distance is rejected by positionAt and fractionAt`() {
+        val walker = RouteWalker(equatorLeg)
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) { walker.positionAt(bad) }
+            assertThrows(IllegalArgumentException::class.java) { walker.fractionAt(bad) }
+        }
     }
 }

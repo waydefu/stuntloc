@@ -177,5 +177,6 @@
     <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
     <string name="route_completed">已抵達終點</string>
     <string name="route_stop">停止推送</string>
+    <string name="route_too_many_points">此路線包含 %1$,d 個座標點，超過 %2$,d 點上限，無法沿路線推送。</string>
     <string name="scenario_radius_too_large">半徑上限為 1,000,000 公尺</string>
 </resources>

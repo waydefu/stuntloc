@@ -38,6 +38,7 @@ import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
+import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.ui.components.MenuTile
 import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.TileIcon
@@ -196,6 +197,8 @@ fun StuntApp(
                     onAllowBackground = actions.allowBackground,
                     notificationMissing = notificationMissing,
                     onAllowNotifications = actions.allowNotifications,
+                    styleError = (styleState as? StyleState.Failed)?.message,
+                    onRetryStyle = { retryTick++ },
                     tiles = { openPicker ->
                         MenuTiles(
                             listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
@@ -228,7 +231,9 @@ fun StuntApp(
                             onSpeedChange = actions.setSpeedKmh,
                             onLoopChange = actions.setLoopRoute,
                             onStart = { points, speedMps, loop ->
-                                route = points
+                                if (points.size in 1..RoutePayloadStore.MAX_ROUTE_POINTS) {
+                                    route = points
+                                }
                                 actions.startPoints(points, MockSource.Route, speedMps, loop)
                                 go(Dest.Home)
                             },

@@ -7,12 +7,13 @@ import android.os.Build
 import dev.stuntloc.geo.LatLng
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class Place(val name: String, val detail: String, val position: LatLng)
@@ -70,6 +71,24 @@ class PlaceSearch private constructor(
     }
 }
 
+internal suspend fun <T> runBlockingCancellable(
+    executor: Executor = Dispatchers.IO.asExecutor(),
+    block: () -> T,
+): T = suspendCancellableCoroutine { cont ->
+    try {
+        executor.execute {
+            try {
+                val result = block()
+                if (cont.isActive) cont.resume(result)
+            } catch (t: Throwable) {
+                if (cont.isActive) cont.resumeWithException(t)
+            }
+        }
+    } catch (t: Throwable) {
+        if (cont.isActive) cont.resumeWithException(t)
+    }
+}
+
 private suspend fun geocodePlatform(geocoder: Geocoder, query: String): List<Place> {
     val addresses: List<Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         suspendCancellableCoroutine { cont ->
@@ -90,8 +109,8 @@ private suspend fun geocodePlatform(geocoder: Geocoder, query: String): List<Pla
             )
         }
     } else {
-        // API 31–32 only have the blocking call; keep it off the main thread.
-        withContext(Dispatchers.IO) {
+        // API 31–32 only have the blocking call; dispatch without tying cancellation/timeout to thread completion.
+        runBlockingCancellable {
             @Suppress("DEPRECATION")
             geocoder.getFromLocationName(query, PlaceSearch.MAX_RESULTS) ?: emptyList()
         }
