@@ -99,12 +99,12 @@ class RouteDraftStoreTest {
         val prior = listOf(track("Existing"))
         RouteDraftStore.set(RouteDraftState(tracks = prior, selectedIndex = 0, loadedFileName = "existing.gpx"))
 
-        assertTrue(RouteDraftStore.tryBeginImport())
+        val firstToken = requireNotNull(RouteDraftStore.tryBeginImport())
         assertTrue(RouteDraftStore.get().importing)
-        assertFalse(RouteDraftStore.tryBeginImport())
+        assertNull(RouteDraftStore.tryBeginImport())
 
         // Failed import keeps prior tracks intact while clearing importing.
-        RouteDraftStore.finishImportFailure("broken.gpx", "invalid XML")
+        RouteDraftStore.finishImportFailure(firstToken, "broken.gpx", "invalid XML")
         val afterFail = RouteDraftStore.get()
         assertFalse(afterFail.importing)
         assertEquals(1, afterFail.tracks.size)
@@ -112,13 +112,28 @@ class RouteDraftStoreTest {
         assertEquals("broken.gpx" to "invalid XML", afterFail.importError)
 
         // New import can now start and succeed.
-        assertTrue(RouteDraftStore.tryBeginImport())
-        RouteDraftStore.finishImportSuccess("fresh.gpx", listOf(track("Fresh-1"), track("Fresh-2")))
+        val secondToken = requireNotNull(RouteDraftStore.tryBeginImport())
+        RouteDraftStore.finishImportSuccess(secondToken, "fresh.gpx", listOf(track("Fresh-1"), track("Fresh-2")))
         val afterSuccess = RouteDraftStore.get()
         assertFalse(afterSuccess.importing)
         assertEquals(2, afterSuccess.tracks.size)
         assertEquals(0, afterSuccess.selectedIndex)
         assertEquals("fresh.gpx", afterSuccess.loadedFileName)
         assertNull(afterSuccess.importError)
+    }
+
+    @Test
+    fun `cancelled import cannot replace a newer draft or clear its busy state`() {
+        val old = requireNotNull(RouteDraftStore.tryBeginImport())
+        RouteDraftStore.cancelImport()
+        assertFalse(RouteDraftStore.get().importing)
+        val current = requireNotNull(RouteDraftStore.tryBeginImport())
+        RouteDraftStore.finishImportSuccess(old, "stale.gpx", listOf(track("Stale")))
+        RouteDraftStore.finishImportFailure(old, "stale.gpx", "late error")
+        assertTrue(RouteDraftStore.get().importing)
+        assertNull(RouteDraftStore.get().loadedFileName)
+        RouteDraftStore.finishImportSuccess(current, "fresh.gpx", listOf(track("Fresh")))
+        assertFalse(RouteDraftStore.get().importing)
+        assertEquals("fresh.gpx", RouteDraftStore.get().loadedFileName)
     }
 }
