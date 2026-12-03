@@ -74,8 +74,8 @@ internal class SettingsWriter(private val scope: CoroutineScope) {
 
     fun submit(field: SettingsField, write: suspend () -> Result<Unit>): String = synchronized(lock) {
         val token = "$sessionId:${++nextSequence}"
-        mutableStatus.value = mutableStatus.value.begin(field, token)
         pending[field] = Request(field, token, write)
+        mutableStatus.value = mutableStatus.value.begin(field, token)
         wake.trySend(Unit).getOrThrow()
         token
     }
