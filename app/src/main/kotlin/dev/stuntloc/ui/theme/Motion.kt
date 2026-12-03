@@ -1,5 +1,8 @@
 package dev.stuntloc.ui.theme
 
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -7,14 +10,18 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 
 /**
  * The animation values, and the rule that governs them: **animation is instrumentation, not decoration.**
@@ -62,7 +69,7 @@ class RunningMotion(
  */
 @Composable
 fun rememberRunningMotion(running: Boolean): RunningMotion? {
-    if (!running || !rememberIsResumed()) return null
+    if (!running || !rememberIsResumed() || rememberReducedMotion()) return null
 
     val transition = rememberInfiniteTransition(label = "running")
 
@@ -98,4 +105,48 @@ internal fun rememberIsResumed(): Boolean {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return resumed
+}
+
+internal fun isReducedMotionScale(scale: Float): Boolean =
+    !scale.isFinite() || scale <= 0f
+
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    val resumed = rememberIsResumed()
+    var reduced by remember(context) { mutableStateOf(readReducedMotion(context)) }
+    LaunchedEffect(context, resumed) {
+        if (resumed) {
+            reduced = readReducedMotion(context)
+        }
+    }
+    return reduced
+}
+
+private fun readReducedMotion(context: Context): Boolean = runCatching {
+    val scale = Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    )
+    isReducedMotionScale(scale)
+}.getOrDefault(false)
+
+/**
+ * Independent 1-second monotonic ticker ([SystemClock.elapsedRealtime]) active only while [active] and RESUMED.
+ */
+@Composable
+internal fun rememberMonotonicElapsedMs(active: Boolean): State<Long> {
+    val resumed = rememberIsResumed()
+    val nowMs = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(active, resumed) {
+        nowMs.longValue = SystemClock.elapsedRealtime()
+        if (active && resumed) {
+            while (true) {
+                delay(1_000L)
+                nowMs.longValue = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+    return nowMs
 }

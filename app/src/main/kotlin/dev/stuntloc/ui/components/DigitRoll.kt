@@ -2,6 +2,7 @@ package dev.stuntloc.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -10,21 +11,36 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
+import dev.stuntloc.ui.theme.rememberReducedMotion
+
+internal data class DigitSlot(
+    val slotKey: Int,
+    val char: Char,
+    val isNumeric: Boolean,
+)
 
 /**
- * Rolls each character independently when it changes, so a coordinate updating reads as a mechanical counter
+ * Assigns stable right-aligned slot keys so integer digit growth (`9.999999 -> 10.000000`) or sign flips
+ * (`0.100000 -> -0.100000`) never shift the decimal point or fractional digit slots (STL-35).
+ */
+internal fun digitRollSlots(text: String): List<DigitSlot> =
+    text.mapIndexed { index, ch ->
+        DigitSlot(
+            slotKey = text.length - 1 - index,
+            char = ch,
+            isNumeric = ch.isDigit(),
+        )
+    }
+
+/**
+ * Rolls each numeric digit independently when it changes, so a coordinate updating reads as a mechanical counter
  * rather than text being replaced.
- *
- * One [AnimatedContent] per character position. There is no dedicated number API in Compose; the official
- * counter example is exactly this, and the content lambda must use the value it is handed because that value is
- * the key.
- *
- * Caller's job: keep the string length stable. Coordinates are formatted to a fixed six decimals precisely so the
- * composition structure here does not churn — a varying length would recreate these children on every change and
- * animate nothing.
  */
 @Composable
 fun DigitRoll(
@@ -33,19 +49,47 @@ fun DigitRoll(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier) {
-        text.forEachIndexed { index, _ ->
-            AnimatedContent(
-                targetState = text[index],
-                transitionSpec = {
-                    val up = targetState > initialState
-                    val enter = slideInVertically { h -> if (up) h else -h } + fadeIn()
-                    val exit = slideOutVertically { h -> if (up) -h else h } + fadeOut()
-                    (enter togetherWith exit).using(SizeTransform(clip = false))
-                },
-                label = "digit$index",
-            ) { character ->
-                Text(character.toString(), style = style, color = color)
+    val tabularStyle = style.copy(fontFeatureSettings = "tnum")
+    val reducedMotion = rememberReducedMotion()
+    val semanticsModifier = modifier.clearAndSetSemantics { contentDescription = text }
+
+    if (reducedMotion) {
+        Text(
+            text = text,
+            style = tabularStyle,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = semanticsModifier,
+        )
+        return
+    }
+
+    Row(semanticsModifier) {
+        digitRollSlots(text).forEach { slot ->
+            key(slot.slotKey) {
+                AnimatedContent(
+                    targetState = slot.char,
+                    transitionSpec = {
+                        if (targetState.isDigit() && initialState.isDigit()) {
+                            val up = targetState > initialState
+                            val enter = slideInVertically { h -> if (up) h else -h } + fadeIn()
+                            val exit = slideOutVertically { h -> if (up) -h else h } + fadeOut()
+                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                        } else {
+                            (fadeIn(tween(90)) togetherWith fadeOut(tween(90))).using(SizeTransform(clip = false))
+                        }
+                    },
+                    label = "digit_${slot.slotKey}",
+                ) { character ->
+                    Text(
+                        text = character.toString(),
+                        style = tabularStyle,
+                        color = color,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

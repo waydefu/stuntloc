@@ -22,6 +22,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -130,13 +131,21 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
                     val s = settings
-                    Box(Modifier.fillMaxSize().padding(padding).background(StuntColors.Background)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .consumeWindowInsets(padding)
+                            .background(StuntColors.Background),
+                    ) {
                         when {
                             // First frame, before DataStore answers: blank rather than flashing the warning at a
                             // user who already read it.
                             s == null -> Unit
                             !s.warningRead -> Warning(
+                                state = state,
                                 onAccept = { save { setWarningRead(true) } },
+                                onStop = ::cancelPendingAndStop,
                                 writeError = settingsWriteError,
                             )
                             else -> StuntApp(
@@ -405,9 +414,20 @@ private fun MockState.isGateState(): Boolean =
 
 /** The warning page, with the technical page one tap away. Back from the technical page returns here. */
 @Composable
-private fun Warning(onAccept: () -> Unit, writeError: Boolean = false) {
+private fun Warning(
+    state: MockState,
+    onAccept: () -> Unit,
+    onStop: () -> Unit,
+    writeError: Boolean = false,
+) {
     var showTech by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showTech) { showTech = false }
-    if (showTech) TechDetailScreen(onClose = { showTech = false })
-    else WelcomeScreen(onAccept = onAccept, onTech = { showTech = true }, writeError = writeError)
+    if (showTech) TechDetailScreen(onClose = { showTech = false }, state = state, onStop = onStop)
+    else WelcomeScreen(
+        onAccept = onAccept,
+        onTech = { showTech = true },
+        writeError = writeError,
+        state = state,
+        onStop = onStop,
+    )
 }

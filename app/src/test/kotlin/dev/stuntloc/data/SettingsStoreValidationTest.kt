@@ -200,4 +200,88 @@ class SettingsStoreValidationTest {
         }
         assertTrue(cancelled)
     }
+
+    @Test
+    fun `retry notification is never lost before retryWhen waits and wakes multiple collectors`() = runBlocking {
+        val shouldFail = AtomicBoolean(true)
+        val stored = AtomicReference(preferencesOf())
+        lateinit var store: SettingsStore
+        val triggeredDuringEmit = AtomicBoolean(false)
+        store = SettingsStore(
+            data = flow {
+                if (shouldFail.get()) throw IOException("transient read error")
+                emit(stored.get())
+            },
+            writePrefs = { block ->
+                val mutable = stored.get().toMutablePreferences()
+                block(mutable)
+                stored.set(mutable.toPreferences())
+            },
+        )
+
+        val firstRecovered = CompletableDeferred<Double>()
+        val secondRecovered = CompletableDeferred<Double>()
+
+        val collector1 = launch {
+            store.settings.collect { s ->
+                if (s.loadIssue == SettingsIssue.ReadIoError && triggeredDuringEmit.compareAndSet(false, true)) {
+                    // Called synchronously while retryWhen is emitting fallback (before retryEpoch.first waits).
+                    shouldFail.set(false)
+                    store.retryRead()
+                } else if (s.loadIssue == null) {
+                    firstRecovered.complete(s.radiusM)
+                }
+            }
+        }
+        val collector2 = launch {
+            store.settings.collect { s ->
+                if (s.loadIssue == null) {
+                    secondRecovered.complete(s.radiusM)
+                }
+            }
+        }
+        try {
+            assertEquals(SettingsDefaults.RADIUS_M, withTimeout(2_000L) { firstRecovered.await() })
+            assertEquals(SettingsDefaults.RADIUS_M, withTimeout(2_000L) { secondRecovered.await() })
+        } finally {
+            collector1.cancel()
+            collector2.cancel()
+        }
+    }
+
+    @Test
+    fun `editSafely notification is never lost when triggered synchronously during IOError fallback emit`() = runBlocking {
+        val shouldFail = AtomicBoolean(true)
+        val stored = AtomicReference(preferencesOf())
+        lateinit var store: SettingsStore
+        store = SettingsStore(
+            data = flow {
+                if (shouldFail.get()) throw IOException("transient read error")
+                emit(stored.get())
+            },
+            writePrefs = { block ->
+                val mutable = stored.get().toMutablePreferences()
+                block(mutable)
+                stored.set(mutable.toPreferences())
+                shouldFail.set(false)
+            },
+        )
+        val wroteDuringEmit = AtomicBoolean(false)
+        val recovered = CompletableDeferred<Double>()
+        val collector = launch {
+            store.settings.collect { s ->
+                if (s.loadIssue == SettingsIssue.ReadIoError && wroteDuringEmit.compareAndSet(false, true)) {
+                    // Launch write before retryEpoch.first starts awaiting if fast, or trigger write directly.
+                    assertTrue(store.setRadius(320.0).isSuccess)
+                } else if (s.loadIssue == null) {
+                    recovered.complete(s.radiusM)
+                }
+            }
+        }
+        try {
+            assertEquals(320.0, withTimeout(2_000L) { recovered.await() })
+        } finally {
+            collector.cancel()
+        }
+    }
 }

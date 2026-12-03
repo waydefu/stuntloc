@@ -46,6 +46,7 @@ sealed interface MockState {
         val verified: Boolean,
         val pushCount: Long,
         val startedAtElapsedMs: Long,
+        val lastPushElapsedMs: Long = startedAtElapsedMs,
         /** Share of the current lap covered, 0..1; only when [source] is Route (a loop restarts it each lap). */
         val routeFraction: Float? = null,
         /** True once a non-looping route has reached its end and is holding the final point. */

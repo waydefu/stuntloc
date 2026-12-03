@@ -23,7 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
+import dev.stuntloc.mock.MockState
 import dev.stuntloc.ui.OverlayHeader
+import dev.stuntloc.ui.components.ActiveRunStopBanner
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfPanel
 import dev.stuntloc.ui.theme.LocalInk
@@ -44,9 +46,19 @@ private val FONTS = listOf(
  * OFL text expandable in full (§6.11.3) — there is no separate licence page.
  */
 @Composable
-fun TechDetailScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun TechDetailScreen(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    state: MockState = MockState.Idle,
+    onStop: () -> Unit = {},
+) {
     Column(modifier.fillMaxSize().background(StuntColors.Background)) {
         OverlayHeader(code = "TECH // MOCK FLAG", title = stringResource(R.string.tech_title), onClose = onClose)
+        ActiveRunStopBanner(
+            state = state,
+            onStop = onStop,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
             EfPanel(index = "01", code = "AOSP // MockLocationProvider", order = 0) {
                 Text(

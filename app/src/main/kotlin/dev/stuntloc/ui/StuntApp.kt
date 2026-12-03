@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stuntloc.R
 import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.data.PlaceSearch
@@ -41,11 +42,13 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.ui.components.MenuTile
 import dev.stuntloc.ui.components.MenuTiles
+import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.components.TopStrip
 import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.rememberReducedMotion
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.style.BaseStyle
@@ -111,7 +114,13 @@ fun StuntApp(
     val go = { to: Dest -> lastDest = dest; dest = to }
     var showTech by rememberSaveable { mutableStateOf(false) }
     var pickerVisited by rememberSaveable { mutableStateOf(false) }
+    var lastImportedRouteFile by rememberSaveable { mutableStateOf<String?>(null) }
+    val routeDraft by RouteDraftStore.state.collectAsStateWithLifecycle()
+    LaunchedEffect(routeDraft.loadedFileName) {
+        routeDraft.loadedFileName?.let { lastImportedRouteFile = it }
+    }
     LaunchedEffect(dest) { if (dest == Dest.Picker) pickerVisited = true }
+    val reducedMotion = rememberReducedMotion()
 
     val context = LocalContext.current
     val placeSearch = remember { PlaceSearch(context.applicationContext) }
@@ -164,17 +173,21 @@ fun StuntApp(
             targetState = dest,
             // §6.11.4: the old page fades out on dark in 120ms, the new one fades in after it and slides 12dp.
             transitionSpec = {
-                when {
-                    // Home has already grown its mask hole over the whole screen (320ms); the picker fades in over
-                    // that full map and rises 8dp.
-                    initialState == Dest.Home && targetState == Dest.Picker ->
-                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { risePx }) togetherWith ExitTransition.KeepUntilTransitionsFinished
-                    // Home comes back at once with its hole at full size and shrinks it (280ms) itself.
-                    initialState == Dest.Picker && targetState == Dest.Home -> EnterTransition.None togetherWith fadeOut(tween(120))
-                    else -> {
-                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        (fadeIn(tween(200, delayMillis = 120)) + slideInHorizontally(tween(200, delayMillis = 120)) { dir * slidePx }) togetherWith
-                            fadeOut(tween(120))
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    when {
+                        // Home has already grown its mask hole over the whole screen (320ms); the picker fades in over
+                        // that full map and rises 8dp.
+                        initialState == Dest.Home && targetState == Dest.Picker ->
+                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { risePx }) togetherWith ExitTransition.KeepUntilTransitionsFinished
+                        // Home comes back at once with its hole at full size and shrinks it (280ms) itself.
+                        initialState == Dest.Picker && targetState == Dest.Home -> EnterTransition.None togetherWith fadeOut(tween(120))
+                        else -> {
+                            val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                            (fadeIn(tween(200, delayMillis = 120)) + slideInHorizontally(tween(200, delayMillis = 120)) { dir * slidePx }) togetherWith
+                                fadeOut(tween(120))
+                        }
                     }
                 }
             },
@@ -237,12 +250,15 @@ fun StuntApp(
                                 actions.startPoints(points, MockSource.Route, speedMps, loop)
                                 go(Dest.Home)
                             },
+                            onStop = actions.stop,
+                            lastImportedRouteFile = lastImportedRouteFile,
                         )
                         Dest.Scenario -> ScenarioScreen(
                             state = state,
                             settings = settings,
                             onRadiusChange = actions.setRadius,
                             onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
+                            settingsWriteError = settingsWriteError,
                         )
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
@@ -257,9 +273,10 @@ fun StuntApp(
                         )
                     }
                 }
+                SubpageBottomBar(state = state, onHome = home, onStop = actions.stop)
             }
         }
 
-        if (showTech) TechDetailScreen(onClose = { showTech = false })
+        if (showTech) TechDetailScreen(onClose = { showTech = false }, state = state, onStop = actions.stop)
     }
 }

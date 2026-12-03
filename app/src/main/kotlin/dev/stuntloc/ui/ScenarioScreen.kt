@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,16 +81,29 @@ fun ScenarioScreen(
     onRadiusChange: (Double) -> Unit,
     onPush: (LatLng) -> Unit,
     modifier: Modifier = Modifier,
+    settingsWriteError: Boolean = false,
 ) {
-    var radiusText by rememberSaveable { mutableStateOf(trim(settings.radiusM)) }
+    var radiusInput by rememberSaveable(stateSaver = ScenarioRadiusInputStateSaver) {
+        mutableStateOf(
+            ScenarioRadiusInputState(
+                radiusText = trim(settings.radiusM),
+                pendingSubmittedRadius = null,
+                lastObservedSettingsRadius = settings.radiusM,
+            ),
+        )
+    }
     LaunchedEffect(settings.radiusM) {
-        if (radiusText.toDoubleOrNull() != settings.radiusM) {
-            radiusText = trim(settings.radiusM)
+        radiusInput = reconcileRadiusFromSettings(radiusInput, settings.radiusM)
+    }
+    LaunchedEffect(settingsWriteError) {
+        if (settingsWriteError) {
+            radiusInput = clearPendingOnWriteError(radiusInput)
         }
     }
+    val radiusText = radiusInput.radiusText
     val parsedRadius = radiusText.toDoubleOrNull()
-    val radius = parsedRadius?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
-    val fallbackRadius = settings.radiusM.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
+    val radius = parsedRadius?.takeIf(::isValidScenarioRadius)
+    val fallbackRadius = settings.radiusM.takeIf(::isValidScenarioRadius)
         ?: (EDGE_MARGIN_METRES + 49.0)
     // Uses the last valid radius while the field is mid-edit.
     val points = remember(settings.target, radius ?: fallbackRadius) {
@@ -106,10 +120,9 @@ fun ScenarioScreen(
             OutlinedTextField(
                 value = radiusText,
                 onValueChange = { text ->
-                    radiusText = text
-                    text.toDoubleOrNull()
-                        ?.takeIf { it.isFinite() && it > EDGE_MARGIN_METRES && it <= MAX_RADIUS_METRES }
-                        ?.let(onRadiusChange)
+                    val (nextState, validRadius) = radiusInput.onUserInput(text)
+                    radiusInput = nextState
+                    validRadius?.let(onRadiusChange)
                 },
                 singleLine = true,
                 isError = radius == null,
@@ -126,6 +139,14 @@ fun ScenarioScreen(
                     R.string.scenario_radius_bad
                 }
                 Text(stringResource(errorRes), style = UnitStyle, color = StuntColors.Failed)
+            }
+            if (settingsWriteError) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(R.string.settings_issue_write_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StuntColors.Failed,
+                )
             }
         }
 
@@ -243,3 +264,65 @@ private fun distanceLabel(metres: Double): String =
 /** 50.0 → "50", 12.5 → "12.5": what a person would type. */
 private fun trim(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+
+internal fun isValidScenarioRadius(metres: Double): Boolean =
+    metres.isFinite() && metres > EDGE_MARGIN_METRES && metres <= MAX_RADIUS_METRES
+
+internal data class ScenarioRadiusInputState(
+    val radiusText: String,
+    val pendingSubmittedRadius: Double? = null,
+    val lastObservedSettingsRadius: Double,
+) {
+    fun onUserInput(text: String): Pair<ScenarioRadiusInputState, Double?> {
+        val valid = text.toDoubleOrNull()?.takeIf(::isValidScenarioRadius)
+        if (pendingSubmittedRadius == null && valid != null && valid == lastObservedSettingsRadius) {
+            return copy(
+                radiusText = text,
+                pendingSubmittedRadius = null,
+            ) to null
+        }
+        return copy(
+            radiusText = text,
+            pendingSubmittedRadius = valid ?: pendingSubmittedRadius,
+        ) to valid
+    }
+}
+
+internal fun clearPendingOnWriteError(state: ScenarioRadiusInputState): ScenarioRadiusInputState =
+    state.copy(pendingSubmittedRadius = null)
+
+internal fun reconcileRadiusFromSettings(
+    state: ScenarioRadiusInputState,
+    settingsRadiusM: Double,
+): ScenarioRadiusInputState {
+    val pending = state.pendingSubmittedRadius
+    if (pending != null) {
+        return if (settingsRadiusM == pending) {
+            state.copy(
+                pendingSubmittedRadius = null,
+                lastObservedSettingsRadius = settingsRadiusM,
+            )
+        } else {
+            state.copy(lastObservedSettingsRadius = settingsRadiusM)
+        }
+    }
+    if (settingsRadiusM != state.lastObservedSettingsRadius) {
+        return state.copy(
+            radiusText = trim(settingsRadiusM),
+            lastObservedSettingsRadius = settingsRadiusM,
+        )
+    }
+    return state
+}
+
+private val ScenarioRadiusInputStateSaver = listSaver<ScenarioRadiusInputState, Any>(
+    save = { listOf(it.radiusText, it.pendingSubmittedRadius ?: Double.NaN, it.lastObservedSettingsRadius) },
+    restore = { list ->
+        val pending = (list[1] as Double).takeIf { !it.isNaN() }
+        ScenarioRadiusInputState(
+            radiusText = list[0] as String,
+            pendingSubmittedRadius = pending,
+            lastObservedSettingsRadius = list[2] as Double,
+        )
+    },
+)

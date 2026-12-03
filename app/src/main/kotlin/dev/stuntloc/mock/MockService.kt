@@ -341,6 +341,7 @@ class MockService : LifecycleService() {
 
             val notification = buildNotification(target, verified, completed)
             trace(pushes, "notification built")
+            val pushElapsedMs = SystemClock.elapsedRealtime()
             val published = gate.ifCurrent(session) {
                 MockStateHolder.set(
                     MockState.Running(
@@ -350,6 +351,7 @@ class MockService : LifecycleService() {
                         verified = verified,
                         pushCount = pushes,
                         startedAtElapsedMs = startedAt,
+                        lastPushElapsedMs = pushElapsedMs,
                         routeFraction = walker.fractionAt(along).toFloat()
                             .takeIf { request.source == MockSource.Route },
                         routeCompleted = completed,

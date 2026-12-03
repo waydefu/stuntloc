@@ -1,12 +1,9 @@
 package dev.stuntloc.ui
 
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -18,34 +15,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stuntloc.R
 import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.geo.RouteWalker
 import dev.stuntloc.mock.MockService
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.RoutePayloadStore
-import dev.stuntloc.route.GpxParser
-import dev.stuntloc.route.GpxTrack
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
@@ -57,15 +50,6 @@ import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-/** Precomputed summary so TrackRow never constructs a RouteWalker during Composition. */
-private data class TrackSummary(
-    val track: GpxTrack,
-    val metres: Double,
-)
 
 /** Speed presets in km/h. Presets instead of a free slider: the useful speeds are a handful, and a tap is faster. */
 private val PRESETS = listOf(
@@ -90,53 +74,34 @@ fun RouteScreen(
     onLoopChange: (Boolean) -> Unit,
     onStart: (points: List<LatLng>, speedMps: Double, loop: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onStop: (() -> Unit)? = null,
+    lastImportedRouteFile: String? = null,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var tracks by remember { mutableStateOf<List<TrackSummary>>(emptyList()) }
-    var selected by remember { mutableIntStateOf(-1) }
-    var loadedFileName by remember { mutableStateOf<String?>(null) }
-    var importError by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var importing by remember { mutableStateOf(false) }
+    val draft by RouteDraftStore.state.collectAsStateWithLifecycle()
+    val tracks = draft.tracks
+    val selected = draft.selectedIndex
+    val loadedFileName = draft.loadedFileName
+    val importError = draft.importError
+    val importing = draft.importing
+    val clearedFile = clearedAfterProcessDeathFile(lastImportedRouteFile, draft)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        if (importing) return@rememberLauncherForActivityResult
-        importing = true
-        scope.launch {
-            try {
-                val (fileName, result) = withContext(Dispatchers.IO) {
-                    val name = resolveDisplayName(context, uri)
-                    val parsed = runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { GpxParser.parse(it) }
-                            ?: Result.failure(IllegalStateException("cannot open file"))
-                    }.getOrElse { Result.failure(it) }
-                    val summaries = parsed.map { list ->
-                        list.map { track -> TrackSummary(track, RouteWalker(track.positions).totalMetres) }
-                    }
-                    name to summaries
-                }
-                result.fold(
-                    onSuccess = {
-                        tracks = it
-                        selected = if (it.isNotEmpty()) 0 else -1
-                        loadedFileName = fileName
-                        importError = null
-                    },
-                    onFailure = {
-                        // Keep the previously loaded valid tracks intact while surfacing which file failed.
-                        importError = fileName to (it.message ?: it.javaClass.simpleName)
-                    },
-                )
-            } finally {
-                importing = false
-            }
-        }
+        RouteDraftStore.importGpx(context.applicationContext, uri)
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         EfPanel(index = "01", code = "ROUTE // GPX IMPORT", title = stringResource(R.string.route_import_title), order = 0) {
             val ink = LocalInk.current
+            if (clearedFile != null) {
+                Text(
+                    stringResource(R.string.route_cleared_after_reclaim, clearedFile),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StuntColors.Pending,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             if (tracks.isEmpty()) {
                 Text(stringResource(R.string.route_empty), style = MaterialTheme.typography.bodyMedium, color = ink.text2)
             } else {
@@ -144,8 +109,20 @@ fun RouteScreen(
                     Text(stringResource(R.string.route_loaded_file, file), style = UnitStyle, color = ink.text2)
                     Spacer(Modifier.height(6.dp))
                 }
-                tracks.forEachIndexed { i, item ->
-                    TrackRow(i + 1, item, settings.speedKmh, selected = i == selected, onClick = { selected = i })
+                Column(Modifier.selectableGroup()) {
+                    tracks.forEachIndexed { i, item ->
+                        TrackRow(
+                            n = i + 1,
+                            item = item,
+                            speedKmh = settings.speedKmh,
+                            selected = i == selected,
+                            onClick = {
+                                RouteDraftStore.update { prev ->
+                                    if (i in prev.tracks.indices) prev.copy(selectedIndex = i) else prev
+                                }
+                            },
+                        )
+                    }
                 }
             }
             importError?.let { (failedFile, reason) ->
@@ -224,7 +201,7 @@ fun RouteScreen(
             Spacer(Modifier.height(10.dp))
             EfButton(
                 stringResource(R.string.route_stop),
-                onClick = { MockService.stop(context) },
+                onClick = { onStop?.invoke() ?: MockService.stop(context) },
             )
         }
     }
@@ -255,7 +232,9 @@ private fun TrackRow(n: Int, item: TrackSummary, speedKmh: Double, selected: Boo
     val metres = item.metres
     val ink = LocalInk.current
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = if (selected) ink.text else ink.text2)
@@ -277,19 +256,6 @@ private fun TrackRow(n: Int, item: TrackSummary, speedKmh: Double, selected: Boo
         // Selected = amber end block (ref. 07), not amber text: amber on a light panel is unreadable.
         if (selected) Spacer(Modifier.width(6.dp).fillMaxHeight().background(StuntColors.Content))
     }
-}
-
-private fun resolveDisplayName(context: Context, uri: Uri): String {
-    runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && cursor.moveToFirst()) {
-                    cursor.getString(idx)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-                }
-            }
-    }
-    return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: uri.toString()
 }
 
 /** "1:05:30" style, for one traversal at the given speed. */

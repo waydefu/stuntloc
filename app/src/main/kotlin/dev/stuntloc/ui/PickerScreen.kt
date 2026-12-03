@@ -4,17 +4,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.data.Place
@@ -162,144 +168,162 @@ fun PickerScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
-            val ink = LocalInk.current
-            if (!placeSearch.available) {
-                Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val outerHeight = maxHeight
+        val fontScale = LocalDensity.current.fontScale
+        val compact = outerHeight < 640.dp || fontScale > 1.3f || results.isNotEmpty() || showCoords
+        val columnModifier = if (compact) {
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)
+        } else {
+            Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
+        }
+
+        Column(columnModifier) {
+            val mapModifier = if (compact) {
+                Modifier.fillMaxWidth().height((outerHeight * 0.45f).coerceIn(180.dp, 320.dp))
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { search() }),
-                        colors = inkFieldColors(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(124.dp)) {
-                        EfButton(
-                            stringResource(if (searching) R.string.picker_search_cancel else R.string.picker_search),
-                            onClick = if (searching) ::cancelSearch else ::search,
-                            style = if (searching) EfButtonStyle.Secondary else EfButtonStyle.Primary,
-                            enabled = searching || query.isNotBlank(),
+                Modifier.weight(1f).heightIn(min = 180.dp).fillMaxWidth()
+            }
+            EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
+                val ink = LocalInk.current
+                if (!placeSearch.available) {
+                    Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { search() }),
+                            colors = inkFieldColors(),
+                            modifier = Modifier.weight(1f),
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.width(124.dp)) {
+                            EfButton(
+                                stringResource(if (searching) R.string.picker_search_cancel else R.string.picker_search),
+                                onClick = if (searching) ::cancelSearch else ::search,
+                                style = if (searching) EfButtonStyle.Secondary else EfButtonStyle.Primary,
+                                enabled = searching || query.isNotBlank(),
+                            )
+                        }
                     }
                 }
-            }
-            status?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = UnitStyle, color = ink.text)
-            }
-            results.forEachIndexed { i, place ->
-                Spacer(Modifier.height(6.dp))
-                ResultRow(i + 1, place, onClick = { choose(place.position, place.name); results = emptyList() })
+                status?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, style = UnitStyle, color = ink.text)
+                }
+                results.forEachIndexed { i, place ->
+                    Spacer(Modifier.height(6.dp))
+                    ResultRow(i + 1, place, onClick = { choose(place.position, place.name); results = emptyList() })
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
+                    style = UnitStyle,
+                    color = ink.text2,
+                    modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
+                )
+                if (showCoords) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = coords,
+                            onValueChange = { coords = it; coordsError = false },
+                            singleLine = true,
+                            isError = coordsError,
+                            label = { Text(stringResource(R.string.picker_input), style = UnitStyle) },
+                            textStyle = ReadoutStyle,
+                            colors = inkFieldColors(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.width(124.dp)) {
+                            EfButton(stringResource(R.string.picker_go), onClick = {
+                                // LatLng.parse never throws; null means it could not read the text.
+                                val parsed = LatLng.parse(coords)
+                                if (parsed == null) coordsError = true else choose(parsed, parsed.format())
+                            })
+                        }
+                    }
+                    if (coordsError) Text(stringResource(R.string.picker_bad_input), style = UnitStyle, color = StuntColors.Failed)
+                }
             }
 
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
-                style = UnitStyle,
-                color = ink.text2,
-                modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
-            )
-            if (showCoords) {
+            Spacer(Modifier.height(10.dp))
+
+            // The map, framed like a panel. Loader while the style is still being fetched and rewritten.
+            Box(
+                mapModifier
+                    .reveal(1)
+                    .panelChrome()
+                    .clip(PanelShape),
+            ) {
+                if (mapState != null) {
+                    MaplibreMap(Modifier.fillMaxSize(), mapState)
+                    Crosshair(Modifier.align(Alignment.Center))
+                } else if (styleState is StyleState.Failed) {
+                    Column(
+                        Modifier.align(Alignment.Center).padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.picker_map_failed, styleState.message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StuntColors.Failed,
+                            maxLines = 3,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                EfButton(
+                                    stringResource(R.string.picker_map_retry),
+                                    onClick = onRetryStyle,
+                                    style = EfButtonStyle.Primary,
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                EfButton(
+                                    stringResource(R.string.picker_map_settings),
+                                    onClick = onOpenSettings,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    SegmentedLoader("LOADING MAP // ZH-TW", Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                }
+                Text(
+                    "02  MAP // FINE TUNE",
+                    style = UnitStyle,
+                    color = StuntColors.Brand,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.reveal(2)) {
+                EfButton(
+                    stringResource(R.string.picker_set),
+                    style = EfButtonStyle.Primary,
+                    enabled = mapState != null,
+                    onClick = { mapState?.let { s -> centreOf(s)?.let { choose(it, it.format()) } } },
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = coords,
-                        onValueChange = { coords = it; coordsError = false },
-                        singleLine = true,
-                        isError = coordsError,
-                        label = { Text(stringResource(R.string.picker_input), style = UnitStyle) },
-                        textStyle = ReadoutStyle,
-                        colors = inkFieldColors(),
+                    Text(
+                        savedName?.let { stringResource(R.string.picker_saved) + "：" + it } ?: stringResource(R.string.picker_target),
+                        style = UnitStyle,
+                        color = if (savedName != null) StuntColors.Running else StuntColors.TextSecondary,
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(124.dp)) {
-                        EfButton(stringResource(R.string.picker_go), onClick = {
-                            // LatLng.parse never throws; null means it could not read the text.
-                            val parsed = LatLng.parse(coords)
-                            if (parsed == null) coordsError = true else choose(parsed, parsed.format())
-                        })
-                    }
+                    Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary, maxLines = 1)
                 }
-                if (coordsError) Text(stringResource(R.string.picker_bad_input), style = UnitStyle, color = StuntColors.Failed)
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // The map, framed like a panel. Loader while the style is still being fetched and rewritten.
-        Box(
-            Modifier.weight(1f).fillMaxWidth()
-                .reveal(1)
-                .panelChrome()
-                .clip(PanelShape),
-        ) {
-            if (mapState != null) {
-                MaplibreMap(Modifier.fillMaxSize(), mapState)
-                Crosshair(Modifier.align(Alignment.Center))
-            } else if (styleState is StyleState.Failed) {
-                Column(
-                    Modifier.align(Alignment.Center).padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.picker_map_failed, styleState.message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StuntColors.Failed,
-                        maxLines = 3,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            EfButton(
-                                stringResource(R.string.picker_map_retry),
-                                onClick = onRetryStyle,
-                                style = EfButtonStyle.Primary,
-                            )
-                        }
-                        Box(Modifier.weight(1f)) {
-                            EfButton(
-                                stringResource(R.string.picker_map_settings),
-                                onClick = onOpenSettings,
-                            )
-                        }
-                    }
-                }
-            } else {
-                SegmentedLoader("LOADING MAP // ZH-TW", Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-            }
-            Text(
-                "02  MAP // FINE TUNE",
-                style = UnitStyle,
-                color = StuntColors.Brand,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp),
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Column(Modifier.reveal(2)) {
-            EfButton(
-                stringResource(R.string.picker_set),
-                style = EfButtonStyle.Primary,
-                enabled = mapState != null,
-                onClick = { mapState?.let { s -> centreOf(s)?.let { choose(it, it.format()) } } },
-            )
-            Spacer(Modifier.height(8.dp))
-            Row {
-                Text(
-                    savedName?.let { stringResource(R.string.picker_saved) + "：" + it } ?: stringResource(R.string.picker_target),
-                    style = UnitStyle,
-                    color = if (savedName != null) StuntColors.Running else StuntColors.TextSecondary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary)
             }
         }
     }
