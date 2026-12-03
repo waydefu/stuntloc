@@ -160,9 +160,11 @@ fun RouteScreen(
             Spacer(Modifier.height(12.dp))
             // GPX has no reliable MIME type across file managers: accept anything and let the parser decide.
             EfButton(
-                stringResource(if (importing) R.string.route_importing else R.string.route_import),
-                enabled = !importing,
-                onClick = { picker.launch(arrayOf("*/*")) },
+                stringResource(if (importing) R.string.route_import_cancel else R.string.route_import),
+                onClick = {
+                    if (importing) RouteDraftStore.cancelImport()
+                    else picker.launch(arrayOf("*/*"))
+                },
             )
         }
 
@@ -194,11 +196,11 @@ fun RouteScreen(
             RouteProgress(fraction, completed = running.routeCompleted)
         }
         val selectedTrack = tracks.getOrNull(selected)?.track
-        val tooManyPoints = selectedTrack != null && selectedTrack.positions.size > RoutePayloadStore.MAX_ROUTE_POINTS
+        val tooManyPoints = selectedTrack != null && selectedTrack.points.size > RoutePayloadStore.MAX_ROUTE_POINTS
         if (tooManyPoints) {
             Spacer(Modifier.height(10.dp))
             Text(
-                stringResource(R.string.route_too_many_points, selectedTrack.positions.size, RoutePayloadStore.MAX_ROUTE_POINTS),
+                stringResource(R.string.route_too_many_points, selectedTrack.points.size, RoutePayloadStore.MAX_ROUTE_POINTS),
                 style = UnitStyle,
                 color = StuntColors.Failed,
             )
