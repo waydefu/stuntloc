@@ -191,4 +191,17 @@ class MapStyleUrlAndCacheTest {
         assertFalse(message.contains("secret-token"), "message leaked path token: $message")
         assertFalse(message.contains("topsecret"), "message leaked query secret: $message")
     }
+
+    @Test
+    fun `invalidating a style forces a fresh fetch without evicting other entries`() = runBlocking {
+        val url = "https://example.com/style.json"
+        val other = "https://example.com/other.json"
+        var calls = 0
+        val fetcher: suspend (String) -> String = { (++calls).toString() }
+        assertEquals("1", MapStyleLoader.load(url, fetcher) { it }.getOrThrow())
+        assertEquals("2", MapStyleLoader.load(other, fetcher) { it }.getOrThrow())
+        MapStyleLoader.invalidateCache(url)
+        assertEquals("3", MapStyleLoader.load(url, fetcher) { it }.getOrThrow())
+        assertEquals("2", MapStyleLoader.load(other, fetcher) { it }.getOrThrow())
+    }
 }
