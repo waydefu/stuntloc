@@ -193,6 +193,7 @@
     <string name="push_route_completed_unverified">已抵達終點 · 尚未驗證</string>
     <string name="source_route_completed">路線 · 已抵達</string>
     <string name="route_importing">匯入中…</string>
+    <string name="route_import_cancel">取消匯入</string>
     <string name="route_loaded_file">目前路線：%1$s</string>
     <string name="route_parse_failed_file">無法匯入「%1$s」：%2$s</string>
     <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
