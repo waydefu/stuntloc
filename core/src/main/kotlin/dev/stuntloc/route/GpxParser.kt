@@ -4,35 +4,27 @@ import dev.stuntloc.geo.LatLng
 import dev.stuntloc.io.readAtMost
 import java.io.ByteArrayInputStream
 import java.io.InputStream
-import javax.xml.parsers.DocumentBuilderFactory
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import javax.xml.XMLConstants
+import javax.xml.parsers.SAXParserFactory
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.SAXParseException
+import org.xml.sax.ext.DefaultHandler2
 
 /**
- * Reads GPX 1.1 track data.
- *
- * Uses `javax.xml.parsers` (DOM) rather than `XmlPullParser` because DOM is
- * present on both Android and a plain JVM, so this parser is testable without
- * the Android SDK and without a test-only XML dependency. DOM holds the whole
- * document in memory, which is why [MAX_BYTES] exists.
- *
- * GPX files are user-supplied input, so everything here treats them as
- * untrusted: DOCTYPE declarations are rejected outright (XXE), size is capped,
- * and malformed points are skipped rather than failing the import.
+ * Event-based GPX 1.0/1.1 reader. Retain the byte cap and pre-scan, but never
+ * construct a DOM. All accepted points and segments share one file-wide budget.
+ * A failure returns no partial routes. Foreign namespaces and extensions do not
+ * contribute points. Track segments stay separate and precede route entries.
  */
 object GpxParser {
-
-    /**
-     * Largest file accepted. A recorded track of 100k points is well under
-     * 10 MB; anything past this is either not a route or is trying to
-     * exhaust memory through the DOM tree.
-     */
-    const val MAX_BYTES: Int = 16 * 1024 * 1024
-
-    /** Lat/lon is all GPX 1.1 requires on a track point. */
-    private const val TRKSEG = "trkseg"
-    private const val TRKPT = "trkpt"
-    private const val RTEPT = "rtept"
+    const val MAX_BYTES = 16 * 1024 * 1024
+    const val MAX_POINTS = 200_000
+    const val MAX_SEGMENTS = 4_096
+    const val MAX_DEPTH = 64
+    private const val MAX_ELEMENTS = 1_000_000
+    private const val MAX_FIELD_CHARS = 8_192
 
     private val ALLOWED_NAMESPACES = setOf(
         "http://www.topografix.com/GPX/1/0",
@@ -41,31 +33,22 @@ object GpxParser {
 
     fun parse(bytes: ByteArray): Result<List<GpxTrack>> = runCatching {
         require(bytes.isNotEmpty()) { "file is empty" }
-        require(bytes.size <= MAX_BYTES) {
-            "file is ${bytes.size} bytes, limit is $MAX_BYTES"
-        }
+        require(bytes.size <= MAX_BYTES) { "file is ${bytes.size} bytes, limit is $MAX_BYTES" }
         require(!containsDoctype(bytes)) { "DOCTYPE is not allowed in a GPX file" }
         parseDocument(ByteArrayInputStream(bytes))
     }
 
-    /** Reads at most [MAX_BYTES] + 1 to detect oversize without buffering it all. */
+    /** Bounded byte snapshot preserves the encoding-aware pre-scan on JVM and Android. */
     fun parse(input: InputStream): Result<List<GpxTrack>> = runCatching {
         val bytes = input.readAtMost(MAX_BYTES + 1)
         require(bytes.size <= MAX_BYTES) { "file exceeds $MAX_BYTES bytes" }
         parse(bytes).getOrThrow()
     }
 
-    /**
-     * DOCTYPE check done by us, before any parser sees the bytes. The JVM's Xerces
-     * also refuses it via a feature flag below, but Android's DocumentBuilderFactory
-     * throws on that flag (it supports only the namespace and validation features),
-     * which made every import fail on the device. Stride 2 covers UTF-16 in either
-     * byte order. shortcut: UTF-32 files are not scanned; Android's parser does not
-     * read UTF-32 anyway, revisit if it ever does.
-     */
+    /** Conservative pre-scan covers UTF-8, UTF-16 and UTF-32 in either byte order. */
     internal fun containsDoctype(bytes: ByteArray): Boolean {
         val p = "<!DOCTYPE"
-        for (stride in 1..2) {
+        for (stride in intArrayOf(1, 2, 4)) {
             for (start in 0 until stride) {
                 var i = start
                 while (i + (p.length - 1) * stride < bytes.size) {
@@ -78,81 +61,157 @@ object GpxParser {
     }
 
     private fun parseDocument(input: InputStream): List<GpxTrack> {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            // Second line of defence behind containsDoctype(). Xerces (JVM) knows these;
-            // Android's factory throws on any of them, so each is best-effort. Android's
-            // parser (KXml) never fetches external entities, and containsDoctype() keeps
-            // internal entity expansion (billion laughs) out.
+        val factory = SAXParserFactory.newInstance().apply {
+            isNamespaceAware = true
+            isValidating = false
+            runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
             runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-            // Off by default; Android's factory throws UnsupportedOperationException on the setter.
             runCatching { isXIncludeAware = false }
-            isExpandEntityReferences = false
-            // Wildcard namespace lookups below need this; it also makes files
-            // that use a prefix (gpx:trkpt) parse the same as those that don't.
-            isNamespaceAware = true
+        }
+        val handler = GpxHandler()
+        val reader = factory.newSAXParser().xmlReader
+        // Mandatory lexical callback: if unsupported, fail closed rather than
+        // allow an unverified parser to process internal DTDs.
+        reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+        reader.contentHandler = handler
+        reader.errorHandler = handler
+        reader.entityResolver = handler
+        reader.parse(InputSource(input))
+        return handler.result()
+    }
+
+    private enum class Kind { Root, Track, Segment, Route, Point, Name, Elevation, Ignore }
+
+    private class GpxHandler : DefaultHandler2() {
+        private val stack = ArrayList<Kind>()
+        private val tracks = ArrayList<GpxTrack>()
+        private val routes = ArrayList<GpxTrack>()
+        private var namespace = ""
+        private var elements = 0
+        private var pointCount = 0
+        private var segmentCount = 0
+        private var trackSegments = ArrayList<List<GpxPoint>>()
+        private var currentPoints = ArrayList<GpxPoint>()
+        private var name: String? = null
+        private var nameSeen = false
+        private var elevationSeen = false
+        private var position: LatLng? = null
+        private var elevation: Double? = null
+        private var field = StringBuilder()
+
+        override fun startDTD(name: String?, publicId: String?, systemId: String?) {
+            throw SAXException("DOCTYPE is not allowed in a GPX file")
         }
 
-        val document = factory.newDocumentBuilder().parse(input)
-        val root = document.documentElement
-        root.normalize()
+        override fun resolveEntity(publicId: String?, systemId: String?): InputSource {
+            throw SAXException("External XML entities are not allowed")
+        }
 
-        require(root.localName == "gpx") { "not a GPX document: root is <${root.tagName}>" }
-        val ns = root.namespaceURI?.takeIf { it.isNotEmpty() }
-        require(ns == null || ns in ALLOWED_NAMESPACES) { "unsupported GPX namespace: $ns" }
+        override fun resolveEntity(name: String?, publicId: String?, baseURI: String?, systemId: String?): InputSource {
+            throw SAXException("External XML entities are not allowed")
+        }
 
-        val tracks = root.elements(ns, "trk").flatMap { trk ->
-            val trackName = trk.childText(ns, "name")
-            val nonEmptySegs = trk.elements(ns, TRKSEG).mapNotNull { seg ->
-                seg.elements(ns, TRKPT).mapNotNull { it.toPoint(ns) }.takeIf { it.isNotEmpty() }
+        override fun error(e: SAXParseException) { throw e }
+        override fun fatalError(e: SAXParseException) { throw e }
+
+        override fun startElement(uri: String, localName: String, qName: String, attributes: Attributes) {
+            require(++elements <= MAX_ELEMENTS) { "XML element limit exceeded" }
+            require(stack.size < MAX_DEPTH) { "XML nesting limit exceeded" }
+            val parent = stack.lastOrNull()
+            val kind = if (parent == null) {
+                require(localName == "gpx") { "not a GPX document: root is <$qName>" }
+                require(uri.isEmpty() || uri in ALLOWED_NAMESPACES) { "unsupported GPX namespace" }
+                namespace = uri
+                Kind.Root
+            } else if (uri != namespace) {
+                Kind.Ignore
+            } else when {
+                parent == Kind.Root && localName == "trk" -> Kind.Track
+                parent == Kind.Root && localName == "rte" -> Kind.Route
+                parent == Kind.Track && localName == "trkseg" -> Kind.Segment
+                (parent == Kind.Segment && localName == "trkpt") ||
+                    (parent == Kind.Route && localName == "rtept") -> Kind.Point
+                (parent == Kind.Track || parent == Kind.Route) && localName == "name" && !nameSeen -> Kind.Name
+                parent == Kind.Point && localName == "ele" && !elevationSeen -> Kind.Elevation
+                else -> Kind.Ignore
             }
-            when (nonEmptySegs.size) {
-                0 -> emptyList()
-                1 -> listOf(GpxTrack(trackName, nonEmptySegs[0], GpxTrack.Kind.Track))
-                else -> nonEmptySegs.mapIndexed { idx, points ->
-                    val segName = trackName?.let { "$it (${idx + 1}/${nonEmptySegs.size})" }
-                        ?: "(${idx + 1}/${nonEmptySegs.size})"
-                    GpxTrack(segName, points, GpxTrack.Kind.Track)
+            stack.add(kind)
+            when (kind) {
+                Kind.Track -> {
+                    name = null
+                    nameSeen = false
+                    trackSegments = ArrayList()
                 }
+                Kind.Segment, Kind.Route -> {
+                    require(++segmentCount <= MAX_SEGMENTS) { "GPX segment limit exceeded" }
+                    currentPoints = ArrayList()
+                    if (kind == Kind.Route) {
+                        name = null
+                        nameSeen = false
+                    }
+                }
+                Kind.Point -> {
+                    require(++pointCount <= MAX_POINTS) { "GPX point limit exceeded" }
+                    val lat = attributes.getValue("", "lat")?.toDoubleOrNull()
+                    val lon = attributes.getValue("", "lon")?.toDoubleOrNull()
+                    position = if (lat != null && lon != null) runCatching { LatLng(lat, lon) }.getOrNull() else null
+                    elevation = null
+                    elevationSeen = false
+                }
+                Kind.Name, Kind.Elevation -> field = StringBuilder()
+                else -> Unit
             }
         }
 
-        // Preserve both <trk> and <rte> entries in mixed GPX files.
-        val routes = root.elements(ns, "rte").mapNotNull { rte ->
-            val points = rte.elements(ns, RTEPT).mapNotNull { it.toPoint(ns) }
-            if (points.isEmpty()) null else GpxTrack(rte.childText(ns, "name"), points, GpxTrack.Kind.Route)
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+            when (stack.lastOrNull()) {
+                Kind.Name, Kind.Elevation -> {
+                    require(length <= MAX_FIELD_CHARS - field.length) { "GPX text field limit exceeded" }
+                    field.append(ch, start, length)
+                }
+                else -> Unit
+            }
         }
 
-        val result = tracks + routes
-        require(result.isNotEmpty()) { "no track or route points found" }
-        return result
-    }
-
-    /** Returns null for a point we cannot use, so one bad row cannot fail the file. */
-    private fun Element.toPoint(ns: String?): GpxPoint? {
-        val lat = getAttribute("lat").toDoubleOrNull() ?: return null
-        val lon = getAttribute("lon").toDoubleOrNull() ?: return null
-        val position = runCatching { LatLng(lat, lon) }.getOrNull() ?: return null
-        val ele = childText(ns, "ele")?.toDoubleOrNull()?.takeIf { it.isFinite() }
-        return GpxPoint(position, ele)
-    }
-}
-
-private fun Element.elements(ns: String?, localName: String): List<Element> =
-    getElementsByTagNameNS(ns, localName).toElementList()
-
-private fun org.w3c.dom.NodeList.toElementList(): List<Element> =
-    (0 until length).mapNotNull { item(it) as? Element }
-
-/** First direct child with this namespace and local name, trimmed; null when absent or blank. */
-private fun Element.childText(ns: String?, localName: String): String? {
-    var node: Node? = firstChild
-    while (node != null) {
-        if (node is Element && node.localName == localName && node.namespaceURI?.takeIf { it.isNotEmpty() } == ns) {
-            return node.textContent?.trim()?.takeIf { it.isNotEmpty() }
+        override fun endElement(uri: String, localName: String, qName: String) {
+            when (stack.removeAt(stack.lastIndex)) {
+                Kind.Name -> {
+                    name = field.toString().trim().takeIf { it.isNotEmpty() }
+                    nameSeen = true
+                }
+                Kind.Elevation -> {
+                    elevation = field.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+                    elevationSeen = true
+                }
+                Kind.Point -> {
+                    position?.let { currentPoints.add(GpxPoint(it, elevation)) }
+                    position = null
+                }
+                Kind.Segment -> {
+                    if (currentPoints.isNotEmpty()) trackSegments.add(currentPoints)
+                    currentPoints = ArrayList()
+                }
+                Kind.Track -> {
+                    val count = trackSegments.size
+                    trackSegments.forEachIndexed { index, points ->
+                        val label = if (count == 1) name
+                            else name?.let { "$it (${index + 1}/$count)" } ?: "(${index + 1}/$count)"
+                        tracks.add(GpxTrack(label, points, GpxTrack.Kind.Track))
+                    }
+                    trackSegments = ArrayList()
+                }
+                Kind.Route -> {
+                    if (currentPoints.isNotEmpty()) routes.add(GpxTrack(name, currentPoints, GpxTrack.Kind.Route))
+                    currentPoints = ArrayList()
+                }
+                else -> Unit
+            }
         }
-        node = node.nextSibling
+
+        fun result(): List<GpxTrack> = (tracks + routes).also {
+            require(it.isNotEmpty()) { "no track or route points found" }
+        }
     }
-    return null
 }
