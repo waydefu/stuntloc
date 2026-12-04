@@ -1,6 +1,6 @@
 # StuntLoc V3 剩餘交付路線與工作包（2026-12-03）
 
-基準：main `eec965cb1abea25bf0b08cb08980cb725102a3a5`（PR #1–4 已合併）。此文件是下一輪實作的單一入口，不表示本輪已修改產品或完成驗收。僅供自有或授權定位測試，保留 Android 模擬標記及可用停止操作，不新增反偵測或規避第三方系統的功能。
+初始規劃基準：main `eec965cb1abea25bf0b08cb08980cb725102a3a5`（當時 PR #1–4 已合併）。目前狀態以 §6、§7 與最新證據登記為準；§1 保留初始歷史快照。此文件是下一輪實作的單一入口，不表示本輪已修改產品或完成驗收。僅供自有或授權定位測試，保留 Android 模擬標記及可用停止操作，不新增反偵測或規避第三方系統的功能。
 
 ## 1. 已交付與剩餘狀態
 
@@ -60,7 +60,7 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
 | W3.5 品質收斂（W1–W3 交叉修補） | **IMPLEMENTED / JVM VERIFIED** | [PR #11](https://github.com/waydefu/stuntloc/pull/11) / `fccff96` | DataStore `ReplaceFileCorruptionHandler` 復原、開場寫入失敗回饋、API 31/32 `Geocoder` 逾時隔離、有界單槽 `RoutePayloadStore`、樣式 URL 脫敏與安全錯誤摘要。三項殘留風險於 W4（PR #13）完成收斂修復。 |
 | W4 介面狀態與導航（STL-31–36、U15、W3.5 殘留風險） | **IMPLEMENTED / JVM VERIFIED** | [PR #13](https://github.com/waydefu/stuntloc/pull/13) / `21ba0bb` | `RouteDraftStore` 跨頁／旋轉保留與 single-flight 匯入、行程回收提示；`MockState.Running.lastPushElapsedMs` 與單調計時 `PushFreshness`（`Fresh`/`Stalled`/`Stale`）；`ConsoleBars`（子頁底部固定置中 `SubpageBottomBar`、首頁無重複導航、覆層 `ActiveRunStopBanner`）；精簡／橫向／大字體適應與地圖 `DpPadding` 夾限；`DigitRoll` 右對齊 `tnum` 與合併語意；`ANIMATOR_DURATION_SCALE` 減動效與 `selectableGroup`/`RadioButton` 語意；修復 `SettingsStore` `retryEpoch`、`PlaceSearch` 有界並發與 permit 先釋放再 resume、`ScenarioScreen` 半徑輸入競態。獨立 `ponytail-review` + [CI 47086267199](https://github.com/waydefu/stuntloc/actions/runs/47086267199) 全綠（`:core:test` 100/100、`:app:testDebugUnitTest` 77/77、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：F8 Ultra 實機 360dp／橫向／2.0x 字體、左右手單手操作、TalkBack、`ANIMATOR_DURATION_SCALE=0`、`debugStall` 實機畫面與 API 31/32 真機 `Geocoder`。 |
 | W5 聲明與 ABOUT（U16、U17、OB01–06、U17-01–06） | **IMPLEMENTED / JVM VERIFIED** | [PR #14](https://github.com/waydefu/stuntloc/pull/14) / `ff448f2` | `:core` `CopyCatalog` 納入全部 146 項核准文案（L=44 含原句與預設版、A=14、B=5、C=10、D=14、E=9、F=15，111 隨機／58,212,000 理論組合；9 固定聲明 `N01..N09`；8 幽默成分 `H01..H08`；18 情境吐槽 `Q01..Q18`），機器逐字比對 146/146 零誤差、零「隱形」字串殘留；`SevenPoolDrawer` 七池獨立 shuffle bag、跨版本增刪遷移、邊界與相鄰防重複、可注入 `Random`、`SevenPoolBagCodec`；`SettingsStore` `CURRENT_NOTICE_VERSION=1` 與舊 `warning_read` 明確遷移；`StartupCoordinator` / `AboutSessionController`（冷啟動就緒後自動顯示一次、運行／異常抑制且停止後不突襲、旋轉／重組／背景返回不重抽、寫入失敗降級記憶體、owner token 防跨實例 `onDestroy` 競態）；實作 `UsageNoticeScreen`、`FullNoticeScreen`、`AboutOverlay`、`TechDetailScreen`、`LicenseScreen`（內附 `LICENSE-Apache-2.0.txt` + `OFL-*.txt`）與觸控／TalkBack 隔離。獨立 `ponytail-review` + [CI 47091994047](https://github.com/waydefu/stuntloc/actions/runs/47091994047) 全綠（`:core:test` 113/113、`:app:testDebugUnitTest` 85/85、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：F8 Ultra／API 31+ 實機驗證（OB04、OB06、U17-06：視覺、長文捲動、大字體、TalkBack、左右手底部關閉、覆層上直接停止與熱／冷啟動切換）。 |
-| W6–W7（高精度 V3 視覺、發布驗收） | **PLANNED（待啟動）** | — | 依本輪邊界停於 W5，未進入 W6/W7，未動 PR #12 或全域代理框架。W6 前置條件：延續 W4/W5 已凍結契約（`ConsoleBars`、`ActiveRunStopBanner`、`blockOverlayTouch`、`CopyCatalog`、地圖道路／地標／`poi_transit`／OSM 署名），並補齊實機視覺與無障礙矩陣驗證。 |
+| W6–W7（高精度 V3 視覺、發布驗收） | **PARTIAL（候選已合併）** | #25–28、#12；見 §7 | 保留 W4/W5 契約；實機、效能、視覺及發布驗收尚未完成。 |
 
 - **主追蹤 40 項最新口徑**：**40/40 項（`STL-01–40`）皆已有合併修復涵蓋**，另涵蓋 `U15`、`U16`、`U17`、`OB01–06` 與 `U17-01–06` 實作與 JVM 測試；**合併涵蓋與 CI 全綠 ≠ 實機驗收完成**，所有 `NOT_RUN` 實機項目（F8 Ultra 與 API 31/32 矩陣）留待實機驗證與 W7 發布閘門。
 - **共享介面契約（已凍結並落地）**：
@@ -69,3 +69,18 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
   - `ConsoleBars` 凍結 `MockState.isStoppable()`、`shouldSuppressAutoAbout(state)`、`ActiveRunStopBanner`、`SubpageBottomBar`（僅子頁、首頁不重複）與 `Modifier.blockOverlayTouch()`。
   - `SettingsStore` 凍結 `CURRENT_NOTICE_VERSION = 1`、`acknowledged_notice_version`、舊 `warning_read` 不自動視為新版同意之遷移規則，以及 `about_copy_bag_v1` 降級持久化契約；`:core` `dev.stuntloc.copy` 為 146 項文案唯一資料來源。
   - `StuntApp` 保持地圖道路、地標、`poi_transit` 與 OSM 版權署名可見。
+
+## 7. W6/W7 最新交付狀態（2026-12-04）
+
+查核快照：main `712c8af2`；[Core/Android CI](https://github.com/waydefu/stuntloc/actions/runs/47168717140) 與 [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47168717135) 通過，無待合併 PR，Issues #17–24 全數保持 open。40/40 STL 是合併修復涵蓋，不是全部實機驗收。
+
+| PR | 合併 commit | 交付 |
+|---|---|---|
+| #16 | `237ad6ae` | 固定停止操作、ABOUT 持久化、惰性 GPX 列表、覆層觸控修正 |
+| #25 | `b5c52b7e` | W6 視覺基準與自然 ABOUT 規格 |
+| #26 | `d5f37ff6` | 設定寫入生命週期、回饋、GPX 取消與有界工作者、樣式狀態 |
+| #27 | `f34f7f39` | SAX 解析、地圖載入及快取、POI、ABOUT、環框／材質候選與響應排版 |
+| #28 | `dd207d17` | Compose instrumentation 基礎、APK 證據、CodeQL、依賴審查 |
+| #12 | `712c8af2` | L0–L3 記憶與裝置驗證 Skill；不改全域代理設定 |
+
+下一輪先完成 #17/#23 實機基準與回歸證據，再依 #18–22 實測結果調整候選。#24 安全工作流程已有成功執行紀錄，正式簽署、版本、完整驗收及發布仍待決定。詳細 OPT-01–20、APK hash/大小、VQ01–08 與 NOT_RUN 以 [W6/W7 證據登記](2026-12-04-w6-w7-evidence-register.md) 為準。不得將 CI、測試 APK 編譯或候選視覺視為實機驗收。
