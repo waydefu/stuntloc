@@ -72,7 +72,35 @@ Measured on ARM64 host, OpenJDK `21.0.12`, `-Xms512m -Xmx512m`, 3 warmups + 10 r
 
 The uploaded CI artifact contains evidence reports, not installable APKs. These are build outputs, not a release or a device performance baseline.
 
-## Device acceptance (NOT_RUN)
+## POCO F8 Ultra on-device evidence (2026-12-04, Debug candidate `51e005c`)
+
+- **Device & environment**: Xiaomi POCO F8 Ultra (`25102PCBEG`, `myron`), Android 16 (SDK 36, `OS3.0.303.0.WPMTWXM`), `1200×2608` @ `480 dpi` (`400×869 dp`), `120 Hz` (Skia Vulkan), `font_scale = 1.25`, `animator_duration_scale = 1.0`, dark theme, Debug variant.
+- **Installed APKs verified via `sha256sum`**:
+  - `dev.stuntloc`: `4ade5a3980d6e857d31d444c4be9981a66a3ace84e4a337f535ae84a144e780e` (`PR #31`, `51e005c`)
+  - `dev.stuntloc.test`: `c93767266ec96384d77d849988aeb993c3c6b51417b3a5eda46a8edcd4f737df`
+- **Connected Instrumentation (`am instrument -w`, 16 tests, 22.124 s)**: **15/16 PASS**
+  - `GpxParserAndroidRuntimeTest`: **4/4 PASS** — real Android `ExpatReader` SAX runtime passed GPX 1.0/1.1, prefix, no-ns, `<extensions>`, multi-`<trkseg>`, mixed `<trk>`/`<rte>`, non-finite `<ele>`, UTF-8/16LE/32LE DOCTYPE rejection, `MAX_DEPTH`, and parsed **100,000 synthetic points (5,701,221 bytes) in 1,587 ms**.
+  - `OnboardingAndAboutTest`: **4/4 PASS** (real `AssetManager` `LICENSE-Apache-2.0.txt` & `OFL-*.txt` expansion, natural 7-pool `L→A→B→C→D→E→F` ABOUT with zero leaked internal IDs across 2 seeds, recomposition stability, `Running` suppression).
+  - `ResponsiveAndAccessibilityTest`: **3/3 PASS** (`360dp × 520dp`, `fontScale = 2.0f`).
+  - `ConsoleSmokeTest`: **1/1 PASS**.
+  - `ConsoleNavigationAndStopTest`: **3/4 PASS**; 1 failure (`aboutOverlayBlocksTouchPassThroughAndHidesUnderlyingAccessibility`) was caused by `tile_route`'s bottom-of-screen coordinates overlapping `AboutOverlay`'s `about_close_button` on `1200×2608` (touch legitimately closed the overlay, not pass-through). Fixed in #30 follow-up commit (split into deterministic 17 tests; rerun on updated test APK is `NOT_RUN`).
+- **Startup, Memory, Frame Timing & Thermal (`tools/device-evidence.sh`, Debug APK — not a Release benchmark)**:
+  - **Cold start** (`am force-stop` + `am start -W`, N=5): `min = 315 ms`, **`median = 336.0 ms`**, `max = 356 ms`, `mean = 334.0 ms` (`WaitTime median = 338.0 ms`).
+  - **Hot/Warm start** (`MAIN/HOME` intent + `am start -W`, N=5): `min = 65 ms`, **`median = 72.0 ms`**, `max = 73 ms`, `mean = 70.6 ms` (`WaitTime median = 74.0 ms`). Note: HyperOS blocks `input keyevent KEYCODE_HOME` (`INJECT_EVENTS SecurityException`); `tools/device-evidence.sh` updated to use `HOME` intent.
+  - **Memory (`dumpsys meminfo`)**:
+    - Post-cold idle: `TOTAL PSS = 281,140 KB` (~274.6 MiB), `TOTAL RSS = 430,820 KB`, `Native Heap = 100.7 MB`, `Dalvik Heap = 18.0 MB`, `Graphics = 57.2 MB` (`EGL mtrack = 48.5 MB`, `GL mtrack = 1.0 MB`).
+    - Post-warm idle: `TOTAL PSS = 275,050 KB` (~268.6 MiB), `TOTAL RSS = 422,648 KB`, `Graphics = 44.3 MB`.
+    - Active mock run (5 s): `TOTAL PSS = 297,623 KB` (~290.6 MiB), `TOTAL RSS = 442,180 KB`, `Graphics = 63.9 MB`.
+  - **Frame timing (`dumpsys gfxinfo framestats`, Skia Vulkan, 120 Hz)**:
+    - Idle + cold/warm launch window (146 frames): `p50 = 10 ms`, `p90 = 113 ms`, `p95 = 150 ms`, `p99 = 300 ms`, `Janky frames = 22 (15.07%)`; **GPU**: `p50 = 5 ms`, `p90 = 8 ms`, `p95 = 9 ms`, `p99 = 12 ms`, `Total GPU memory = 15.06 MB`, `Glyph Cache = 1.12 MB (67 glyphs)`, `Slow bitmap uploads = 0`.
+    - Active mock run 5 s (502 frames): `p50 = 14 ms`, `p90 = 44 ms`, `p95 = 77 ms`, `p99 = 200 ms`, `Janky frames = 31 (6.18%)`, `Slow UI thread = 30`, `Slow issue draw commands = 24`.
+  - **Map style & Mock service live verification**:
+    - `MapStyleLoader` live log: `style rewritten: 111 -> 102 layers, 20 labels native-only, 8 sprite/pattern layers dropped, 102 recoloured` (confirms general POI retention on live map style).
+    - `--es debug start` → `gps provider [mock]`, `network provider [mock]`, `isForeground=true types=0x8`, `probe at push 0: Verified`, 1 s push loop (3–4 ms/push). `--es debug stop` → `mock_providers_after_stop = 0`.
+  - **Thermal & battery**: battery `5% → 4%`, `40.2°C → 40.4°C`, `Thermal Status: 0 (NONE)`, `skin = 45.8°C`.
+  - **Screenshots inspected**: `AboutOverlay` (idle & active run with top `ActiveRunStopBanner` `推送中 · 標記正常` + `停止推送` verified visually).
+
+## Remaining device acceptance (NOT_RUN)
 
 Only self-owned/authorized test data and apps; never third-party attendance or mock-indicator evasion. Collect exact APK SHA-256, commit, OS, device, refresh rate, physical screen and dp, font scale, animation scale, theme, build variant. Use public/synthetic test data; redact personal location/credentials.
 
