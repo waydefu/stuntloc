@@ -4,39 +4,57 @@
 
 ## Scope and source baselines
 
-- Verified main snapshot: `712c8af2c33f55ec61c04f4fc5999d919576376e` (#12); [core-test and android-build PASS](https://github.com/waydefu/stuntloc/actions/runs/47168717140), [java-kotlin PASS](https://github.com/waydefu/stuntloc/actions/runs/47168717135). Android unit tests FROM-CACHE on this docs/rules-only head, previous product CI actually executed them. No open PRs at snapshot; all eight Issues #17–24 open.
-- #16 merged `237ad6ae`; #25 merged `b5c52b7e` (visual baseline); #26 merged `d5f37ff6` (preflight); #27 merged `f34f7f39` (GPX/map/UI candidate); #28 merged `dd207d17` (CI evidence/security); #12 merged `712c8af2` (memory).
-- #27 product [CI](https://github.com/waydefu/stuntloc/actions/runs/47160521486) passed core, Android tests, lint and builds. #28 [CI](https://github.com/waydefu/stuntloc/actions/runs/47161157473), [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47161157468) and [Dependency Review attempt 2](https://github.com/waydefu/stuntloc/actions/runs/47161157576) passed. The first dependency review failed because the dependency graph was disabled; rerun succeeded after enablement. No claim of full dependency coverage or absence of vulnerabilities.
+- Verified main snapshot: `42453d8f4701164fca25919c2f92468fbf405eaf` (#29); [CI PASS](https://github.com/waydefu/stuntloc/actions/runs/47250547627), [CodeQL PASS](https://github.com/waydefu/stuntloc/actions/runs/47250547702) (`56 out of 88` Kotlin files scanned = **56/56 main Kotlin source files**, 76 rules, 0 alerts). Issues #17–24 remain open.
+- Open reviewable candidate PRs (unmerged):
+  - **PR #30** (`feat/w6-bench-tests-hardening`, `b60843e`): GPX single-pass pre-scan + `StringBuilder` reuse, 4 new Compose/Android SAX `androidTest` suites, `libs.versions.toml` test catalog, Manifest `usesCleartextTraffic=false` + API 31+ `dataExtractionRules`, CI `validate-wrappers`, `tools/device-evidence.sh`. GitHub checks (`core-test`, `android-build`, `CodeQL`, `java-kotlin`, `dependency-review`) all **PASS**.
+  - **PR #31** (`feat/w6-console-craft-and-perf`, `51e005c`, stacked on #30): Z0–Z5 high-craft industrial console (`RingHousing` API 33+ AGSL + API 31/32 fallback, recessed aperture shadow, `Band`/`MenuTiles`/`ReadoutTile`/`Cables`), cross-page UX/a11y/`>=48dp` touch targets, recomposition/overlay-pause/`Reveal`/`Motion`/`MapStyleLoader` per-URL invalidation. Local `:core:test` 118/118, `:app:testDebugUnitTest` 98/98, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease` (`lintVitalRelease` + R8) **PASS**.
+- #16 merged `237ad6ae`; #25 merged `b5c52b7e` (visual baseline); #26 merged `d5f37ff6` (preflight); #27 merged `f34f7f39` (GPX/map/UI candidate); #28 merged `dd207d17` (CI evidence/security); #12 merged `712c8af2` (memory); #29 merged `42453d8f` (docs sync).
 - Original user-approved reference was available locally and inspected for multilayer casing, directional reflected light, environment depth and metal module plates. No reference bitmap was committed. No fabricated telemetry or location imagery is accepted.
 
 ## Optimization register
 
 | ID | Work package | Candidate implementation / remaining evidence |
 |---|---|---|
-| OPT-01 | #19 | #27 remembers serialization by route and marker data. Measure main-thread cost and native source updates. |
-| OPT-02 | #22 | #27 SAX event reader retains bounded byte snapshot. Compare baseline DOM vs candidate on identical JVM/Android fixture and device peak memory. |
-| OPT-03 | #22 | #27 direct hierarchy, DTD/external entity defense, file-wide budgets and negative tests. Android provider/API compatibility pending. |
-| OPT-04 | #22 | #26 uses point count directly for count-only checks. Audit allocations with profiling, no unverified global allocation claim. |
-| OPT-05 | #19 | #27 bounded network workers and 35 s logical deadline. Actual offline/stalled network behavior pending. |
-| OPT-06 | #19 | #27 30 min cache lifetime, explicit invalidation and cancellation guard. Validate delayed fetch/retry and network recovery. |
-| OPT-07 | #19 | Full-screen map mask still exists. Measure overdraw/frame time before choosing a renderer or aperture architecture. NOT_RUN. |
-| OPT-08 | #19 | Two remembered map states remain. Measure native allocation and navigation before changing retention. NOT_RUN. |
-| OPT-09 | #21 | #27 fixed tick geometry cached and housing separated. Frame trace pending. |
-| OPT-10 | #21 | Cache expensive calculations; isolate draw reads. Full recomposition trace pending, not a claim that all unnecessary recompositions were removed. |
-| OPT-11 | #21 | Existing lifecycle-aware animation/tickers retained. Measure duplicated collectors/tickers before redesign. NOT_RUN. |
-| OPT-12 | #21 | Existing transition layer retained. GPU compositing trace and reduced-motion checks pending. |
-| OPT-13 | #19 | #27 general POI labels retained; verify native names, landmarks, attribution, glyph cost and readability at multiple zooms. |
-| OPT-14 | #23 | Configure Compose instrumentation and initial narrow control test; compile instrumentation APK in CI. Additional behavior tests and connected execution pending. |
-| OPT-15 | #17/#23 | Device evidence matrix below; no measured startup/frame/PSS baseline yet. |
-| OPT-16 | #21 | #27 extracts RingHousing; #26 extracts BoundedBlocking and SettingsWriter. Larger structural changes only with an explicit ownership/test benefit. |
-| OPT-17 | #24 | Merged CodeQL java-kotlin manual build and dependency review; runs passed. Confirm extraction and dependency graph completeness; do not equate green workflow with absence of vulnerabilities. |
-| OPT-18 | #17/#23 | APK evidence tool groups compressed/uncompressed bytes by ABI, dex, fonts, assets and resources. No blind stripping. |
-| OPT-19 | #24 | APK SHA-256 and exact checkout commit recorded in CI evidence. Release version/signing/provenance still needs maintainer approval; no release. |
-| OPT-20 | #24 | Baseline sampled CI Gradle wall times: docs-only #25 core 18 s / Android 25 s (app unit test FROM-CACHE); #26 latest core 33 s / Android 3m53s. These are build times, not runner billing. Retain existing gates and cancellation; cost sample too small for skipping required builds. |
+| OPT-01 | #19 | #27 remembers serialization by route and marker data. Measure main-thread cost and native source updates on device. |
+| OPT-02 | #22 | **JVM VERIFIED (#30)** on OpenJDK 21.0.12 `-Xmx512m` (see DOM vs SAX table below): single-pass `containsDoctype` + `StringBuilder` reuse cuts 165k-pt p50 `339.6ms` DOM -> `149.9ms` SAX (`2.27x`), alloc `-56%`, peak heap `-73%`, exact equality `DOM == SAX`. Android Expat runtime test added (`GpxParserAndroidRuntimeTest`), connected device run pending install. |
+| OPT-03 | #22 | #27 direct hierarchy, DTD/external entity defense, file-wide budgets and negative tests; #30 adds mixed-case/UTF-8/16/32 tests + Android Expat `androidTest`. Connected API 31–36 run pending install. |
+| OPT-04 | #22 | #26 uses `points.size` directly for count-only checks; #30 eliminates per-`<ele>` `StringBuilder` allocations. Device allocation profiling pending. |
+| OPT-05 | #19 | #27 bounded network workers and 35 s logical deadline. Actual offline/stalled network behavior pending on device. |
+| OPT-06 | #19 | #27 30 min cache lifetime; **#31** scopes `invalidateCache(url)` to per-URL epochs (unit tested). Delayed fetch/network recovery pending on device. |
+| OPT-07 | #19 | Full-screen map mask intentionally retained pending on-device `gfxinfo`/overdraw trace. NOT_RUN. |
+| OPT-08 | #19 | Two remembered map states intentionally retained pending on-device `meminfo`/navigation trace. NOT_RUN. |
+| OPT-09 | #21 | #27 fixed tick geometry cached and housing separated; **#31** adds cached API 33+ AGSL bezel + API 31/32 fallback and removes clashing `3dp` white outer arcs. Frame trace pending. |
+| OPT-10 | #21 | **#31** fixes per-second `derivedStateOf` recreation (`remember(startedAtElapsedMs, lastPushElapsedMs)`) in `HomeScreen`/`TopStrip`/`ConsoleBars` and removes per-second `LaunchedEffect(mapState, point)` restart. Full device recomposition trace pending. |
+| OPT-11 | #21 | **#31** pauses hidden `HomeScreen`/`PickerScreen`/`TopStrip` animations & monotonic tickers while full-screen overlays cover them (`animationsActive = !anyOverlayOpen`), and adds live `ANIMATOR_DURATION_SCALE` `ContentObserver` in `Motion.kt`. Device trace pending. |
+| OPT-12 | #21 | **#31** drops lingering `graphicsLayer` + `clipRect` in `Reveal.kt` once settled. GPU compositing trace and reduced-motion video pending on device. |
+| OPT-13 | #19 | #27 retains general POI layers (`poi_r1`/`poi_r7`/`poi_r20`); **#31** adds unit test for `shouldKeepLayer` POI retention. Device glyph cost & readability at multiple zooms pending. |
+| OPT-14 | #23 | **#30** expands `androidTest` with 4 suites (`ConsoleNavigationAndStopTest`, `OnboardingAndAboutTest`, `ResponsiveAndAccessibilityTest`, `GpxParserAndroidRuntimeTest`) and unifies AndroidX test deps in `libs.versions.toml`. Connected `am instrument` run pending user APK install. |
+| OPT-15 | #17/#23 | **#30** adds read-only `tools/device-evidence.sh` (startup/meminfo/gfxinfo/thermal/screencap/instrument). Device run blocked on user `adb install` of updated APK (device currently holds 2026-12-03 `9aa801c0...`). |
+| OPT-16 | #21 | #27 extracts `RingHousing`; #26 extracts `BoundedBlocking` and `SettingsWriter`; #31 isolates `@RequiresApi(33)` `RingHousingShaderHelper`. Larger structural changes only with explicit ownership/test benefit. |
+| OPT-17 | #24 | **Verified on `42453d8`**: CodeQL job `144764855280` scanned `56/56` main Kotlin files (76 rules, 0 alerts). #30 adds Manifest `usesCleartextTraffic=false`, API 31+ `dataExtractionRules`, and CI `validate-wrappers: true`. Dependency Review passes on PR #30 (`fail-on-severity: high`; license check & gradle dependency submission remain future governance decisions). |
+| OPT-18 | #17/#23 | `tools/apk-evidence.py` reports compressed/uncompressed groups and SHA-256; #31 adds only `+33,808` bytes (`+0.07%`) to unsigned Release APK. |
+| OPT-19 | #24 | APK SHA-256 and exact commit recorded for `42453d8` and candidate #31. Release version/signing/provenance requires maintainer approval; no release. |
+| OPT-20 | #24 | Baseline sampled CI Gradle wall times: docs-only #25 core 18 s / Android 25 s; #26 latest core 33 s / Android 3m53s. Retain existing gates and cancellation; do not skip required product builds. |
 
-## Latest build evidence (verified snapshot)
+## JVM GPX Benchmark Evidence (OPT-02 / #22, 2026-12-04)
 
-[CI artifact report](https://github.com/waydefu/stuntloc/actions/runs/47168717140) (`android-ci-evidence`, artifact 15756497751) reports:
+Measured on ARM64 host, OpenJDK `21.0.12`, `-Xms512m -Xmx512m`, 3 warmups + 10 runs (`bytes`) / 5 runs (`stream`). Exact semantic equality (`DOM == SAX: true`) confirmed across all three fixtures.
+
+| Fixture | Size | Parser | `containsDoctype` p50 | Parse p50 | Alloc p50 | Peak Heap Δ p95 |
+|---|---:|---|---:|---:|---:|---:|
+| `100k_single` (100k pts) | 6.11 MiB | DOM (`d5f37ff6`) | — | 171.2 ms | 108.4 MiB | 107.0 MiB |
+| `100k_single` (100k pts) | 6.11 MiB | SAX (`42453d8`) | 58.6 ms | 164.8 ms | 53.3 MiB | 53.0 MiB |
+| `100k_single` (100k pts) | 6.11 MiB | **SAX (#30)** | **3.3 ms** | **100.7 ms (1.70x)** | **47.9 MiB (-56%)** | **47.0 MiB (-56%)** |
+| `100k_multiseg` (500×200+10rte) | 6.17 MiB | DOM (`d5f37ff6`) | — | 198.9 ms | 110.3 MiB | 110.0 MiB |
+| `100k_multiseg` (500×200+10rte) | 6.17 MiB | SAX (`42453d8`) | 72.8 ms | 198.1 ms | 54.0 MiB | 54.0 MiB |
+| `100k_multiseg` (500×200+10rte) | 6.17 MiB | **SAX (#30)** | **3.8 ms** | **106.2 ms (1.87x)** | **48.6 MiB (-56%)** | **48.0 MiB (-56%)** |
+| `165k_near_cap` (165k pts) | 10.07 MiB | DOM (`d5f37ff6`) | — | 339.6 ms | 180.7 MiB | 294.5 MiB |
+| `165k_near_cap` (165k pts) | 10.07 MiB | SAX (`42453d8`) | 87.7 ms | 252.0 ms | 88.4 MiB | 89.0 MiB |
+| `165k_near_cap` (165k pts) | 10.07 MiB | **SAX (#30)** | **9.9 ms** | **149.9 ms (2.27x)** | **79.6 MiB (-56%)** | **80.0 MiB (-73%)** |
+
+## Latest build evidence
+
+**Main baseline (`42453d8` / `712c8af2`)** — [CI artifact report](https://github.com/waydefu/stuntloc/actions/runs/47168717140):
 
 | APK | Bytes | SHA-256 |
 |---|---:|---|
@@ -44,7 +62,15 @@
 | Release (unsigned) | 45,704,133 | `d3ed9bcecb094005e35e7816e5b7f8a6aae9304da6441955af007e83a3e16d20` |
 | Instrumentation test | 2,472,722 | `dd65ba173159dfcb4aea0b53efbd68d5752ee60b1ba7ff576c2cbd25d0a7893e` |
 
-The uploaded artifact contains evidence reports, not installable APKs. These are build outputs, not a release or a device performance baseline.
+**Combined W6 candidate (`PR #31`, `51e005c`, includes `PR #30`)** — local `tools/apk-evidence.py`:
+
+| APK | Bytes | Delta vs `42453d8` | SHA-256 |
+|---|---:|---:|---|
+| Debug | 83,137,309 | +132,171 (+0.16%) | `4ade5a3980d6e857d31d444c4be9981a66a3ace84e4a337f535ae84a144e780e` |
+| Release (unsigned) | 45,737,941 | +33,808 (+0.07%) | `eb3cb4ade7772eafce7567bc18001714f59baed71dd90de2f6275b2adc593983` |
+| Instrumentation test | 2,607,164 | +134,442 (+5.44%) | `c93767266ec96384d77d849988aeb993c3c6b51417b3a5eda46a8edcd4f737df` |
+
+The uploaded CI artifact contains evidence reports, not installable APKs. These are build outputs, not a release or a device performance baseline.
 
 ## Device acceptance (NOT_RUN)
 
