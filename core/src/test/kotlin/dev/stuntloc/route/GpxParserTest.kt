@@ -129,13 +129,31 @@ class GpxParserTest {
     }
 
     @Test
-    fun `finds a DOCTYPE in UTF-8 and in UTF-16 of either byte order, any case`() {
-        val decl = "<?xml version=\"1.0\"?><!doctype gpx><gpx/>"
-        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_8)))
-        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_16LE)))
-        assertTrue(GpxParser.containsDoctype(decl.toByteArray(Charsets.UTF_16BE)))
-        assertTrue(GpxParser.parse(decl.toByteArray(Charsets.UTF_16)).isFailure)
+    fun `finds a DOCTYPE in UTF-8 UTF-16 and UTF-32 of either byte order, any case`() {
+        for (decl in listOf(
+            "<?xml version=\"1.0\"?><!doctype gpx><gpx><trk><trkseg><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>",
+            "<?xml version=\"1.0\"?><!DoCtYpE gpx><gpx><trk><trkseg><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>",
+        )) {
+            for (charset in listOf(
+                Charsets.UTF_8,
+                Charsets.UTF_16LE,
+                Charsets.UTF_16BE,
+                Charsets.UTF_32LE,
+                Charsets.UTF_32BE,
+            )) {
+                val bytes = decl.toByteArray(charset)
+                assertTrue(GpxParser.containsDoctype(bytes), "containsDoctype should match $charset")
+                val result = GpxParser.parse(bytes)
+                assertTrue(result.isFailure, "parse should reject DOCTYPE for $charset")
+                assertTrue(
+                    result.exceptionOrNull()?.message?.contains("DOCTYPE") == true,
+                    "failure message should mention DOCTYPE for $charset",
+                )
+            }
+        }
+        assertTrue(GpxParser.parse("<?xml version=\"1.0\"?><!doctype gpx><gpx/>".toByteArray(Charsets.UTF_16)).isFailure)
         assertFalse(GpxParser.containsDoctype("<gpx><trk/></gpx>".toByteArray()))
+        assertFalse(GpxParser.containsDoctype("<gpx><trk><name><!notdoctype></name></trk></gpx>".toByteArray()))
     }
 
     @Test
