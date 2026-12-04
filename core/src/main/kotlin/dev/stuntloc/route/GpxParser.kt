@@ -48,16 +48,30 @@ object GpxParser {
     /** Conservative pre-scan covers UTF-8, UTF-16 and UTF-32 in either byte order. */
     internal fun containsDoctype(bytes: ByteArray): Boolean {
         val p = "<!DOCTYPE"
-        for (stride in intArrayOf(1, 2, 4)) {
-            for (start in 0 until stride) {
-                var i = start
-                while (i + (p.length - 1) * stride < bytes.size) {
-                    if (p.indices.all { k -> bytes[i + k * stride].toInt().toChar().uppercaseChar() == p[k] }) return true
-                    i += stride
-                }
+        val len = p.length
+        val lt = '<'.code.toByte()
+        val bang = '!'.code.toByte()
+        val n = bytes.size
+        val maxStart = n - len
+        var i = 0
+        while (i <= maxStart) {
+            if (bytes[i] == lt) {
+                if (bytes[i + 1] == bang && matchesDoctypeTail(bytes, i, 1, p)) return true
+                if (i + (len - 1) * 2 < n && bytes[i + 2] == bang && matchesDoctypeTail(bytes, i, 2, p)) return true
+                if (i + (len - 1) * 4 < n && bytes[i + 4] == bang && matchesDoctypeTail(bytes, i, 4, p)) return true
             }
+            i++
         }
         return false
+    }
+
+    private fun matchesDoctypeTail(bytes: ByteArray, start: Int, stride: Int, pattern: String): Boolean {
+        for (k in 2 until pattern.length) {
+            val b = bytes[start + k * stride].toInt() and 0xFF
+            val upper = if (b in 'a'.code..'z'.code) b - 32 else b
+            if (upper != pattern[k].code) return false
+        }
+        return true
     }
 
     private fun parseDocument(input: InputStream): List<GpxTrack> {
@@ -160,7 +174,10 @@ object GpxParser {
                     elevation = null
                     elevationSeen = false
                 }
-                Kind.Name, Kind.Elevation -> field = StringBuilder()
+                Kind.Name, Kind.Elevation -> {
+                    if (field.capacity() > MAX_FIELD_CHARS * 2) field = StringBuilder()
+                    else field.setLength(0)
+                }
                 else -> Unit
             }
         }

@@ -46,6 +46,8 @@ jobs:
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
 
       - name: Run Android unit tests, debug/release builds, and lint
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon

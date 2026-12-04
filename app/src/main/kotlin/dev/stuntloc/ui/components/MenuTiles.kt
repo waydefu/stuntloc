@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import dev.stuntloc.ui.theme.PanelRadius
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.StuntColors
+import java.util.Locale
 
 /** What a menu tile draws above its label. */
 enum class TileIcon { Picker, Route, Scenario, Settings }
@@ -79,6 +81,7 @@ fun MenuTiles(tiles: List<MenuTile>, modifier: Modifier = Modifier) {
 private fun Tile(tile: MenuTile, modifier: Modifier) {
     Box(
         modifier
+            .testTag("tile_${tile.icon.name.lowercase(Locale.ROOT)}")
             .heightIn(min = 72.dp)
             .drawBehind {
                 val off = SLAB_OFFSET.toPx()

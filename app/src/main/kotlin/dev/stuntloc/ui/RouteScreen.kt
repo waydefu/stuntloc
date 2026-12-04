@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -226,6 +227,7 @@ fun RouteScreen(
             EfButton(
                 stringResource(R.string.route_stop),
                 onClick = { onStop?.invoke() ?: MockService.stop(context) },
+                modifier = Modifier.testTag("route_stop_button"),
             )
         }
     }

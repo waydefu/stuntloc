@@ -1,0 +1,233 @@
+package dev.stuntloc.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.stuntloc.copy.SevenPoolDrawer
+import dev.stuntloc.data.SettingsDefaults
+import dev.stuntloc.geo.LatLng
+import dev.stuntloc.mock.MockSource
+import dev.stuntloc.mock.MockState
+import dev.stuntloc.ui.components.ActiveRunStopBanner
+import dev.stuntloc.ui.components.SubpageBottomBar
+import dev.stuntloc.ui.onboarding.AboutSessionController
+import dev.stuntloc.ui.theme.StuntLocTheme
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ConsoleNavigationAndStopTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun testActions(onStop: () -> Unit = {}) = StuntActions(
+        startTarget = {},
+        startPoints = { _, _, _, _ -> },
+        stop = onStop,
+        requestPermission = {},
+        openLocationSettings = {},
+        openDevOptions = {},
+        allowBackground = {},
+        allowNotifications = {},
+        setTarget = { "" },
+        setRadius = { "" },
+        setMapStyleUrl = { "" },
+        setPanelMode = {},
+        setSpeedKmh = {},
+        setLoopRoute = {},
+        saveAboutCopyBag = {},
+    )
+
+    private fun dismissedAboutController(): AboutSessionController {
+        val controller = AboutSessionController(SevenPoolDrawer(random = Random(1)))
+        controller.onConsoleReady(MockState.Idle, persistedBagRaw = null)
+        controller.dismiss()
+        return controller
+    }
+
+    @Test
+    fun homeDisplaysFourTilesAndNavigatesBetweenSubpagesAndHome() {
+        val settings = SettingsDefaults.fallback().copy(
+            mapStyleUrl = "http://invalid",
+            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
+            warningRead = true,
+        )
+        compose.setContent {
+            val controller = remember { dismissedAboutController() }
+            StuntLocTheme {
+                StuntApp(
+                    state = MockState.Idle,
+                    settings = settings,
+                    backgroundRestricted = false,
+                    notificationMissing = false,
+                    actions = testActions(),
+                    aboutController = controller,
+                )
+            }
+        }
+
+        for (tag in listOf("tile_picker", "tile_route", "tile_scenario", "tile_settings")) {
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+        }
+        compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
+
+        compose.onNodeWithTag("tile_route").performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("tile_route").assertIsDisplayed()
+        compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
+
+        compose.onNodeWithTag("tile_scenario").performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("tile_scenario").assertIsDisplayed()
+
+        compose.onNodeWithTag("tile_settings").performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("tile_settings").assertIsDisplayed()
+    }
+
+    @Test
+    fun stopButtonsWorkInStartingAndRunningAndDisableInStopping() {
+        var stopCount by mutableIntStateOf(0)
+        var mockState by mutableStateOf<MockState>(MockState.Starting)
+        val runningState = MockState.Running(
+            current = LatLng(25.0339, 121.5645),
+            source = MockSource.Route,
+            accuracyM = 4f,
+            verified = true,
+            pushCount = 3L,
+            startedAtElapsedMs = 1_000L,
+            lastPushElapsedMs = 1_000L,
+            routeFraction = 0.5f,
+        )
+
+        compose.setContent {
+            StuntLocTheme {
+                Column {
+                    ActiveRunStopBanner(state = mockState, onStop = { stopCount++ })
+                    SubpageBottomBar(state = mockState, onHome = {}, onStop = { stopCount++ })
+                }
+            }
+        }
+
+        compose.onNodeWithTag("active_run_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(2, stopCount) }
+
+        compose.runOnIdle { mockState = runningState }
+        compose.onNodeWithTag("active_run_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(4, stopCount) }
+
+        compose.runOnIdle { mockState = MockState.Stopping }
+        compose.onNodeWithTag("active_run_stop_button").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun routeSubpageStopButtonAlsoWorksWhileRunning() {
+        var stopClicks = 0
+        var mockState by mutableStateOf<MockState>(MockState.Idle)
+        val settings = SettingsDefaults.fallback().copy(
+            mapStyleUrl = "http://invalid",
+            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
+            warningRead = true,
+        )
+        val runningState = MockState.Running(
+            current = LatLng(25.0339, 121.5645),
+            source = MockSource.Route,
+            accuracyM = 5f,
+            verified = true,
+            pushCount = 7L,
+            startedAtElapsedMs = 1_000L,
+            lastPushElapsedMs = 1_000L,
+            routeFraction = 0.25f,
+        )
+
+        compose.setContent {
+            val controller = remember { dismissedAboutController() }
+            StuntLocTheme {
+                StuntApp(
+                    state = mockState,
+                    settings = settings,
+                    backgroundRestricted = false,
+                    notificationMissing = false,
+                    actions = testActions(onStop = { stopClicks++ }),
+                    aboutController = controller,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("tile_route").performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed()
+
+        compose.runOnIdle { mockState = runningState }
+        compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("route_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(2, stopClicks) }
+
+        compose.runOnIdle { mockState = MockState.Stopping }
+        compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun aboutOverlayBlocksTouchPassThroughAndHidesUnderlyingAccessibility() {
+        val settings = SettingsDefaults.fallback().copy(
+            mapStyleUrl = "http://invalid",
+            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
+            warningRead = true,
+        )
+        val hiddenMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
+
+        compose.setContent {
+            val controller = remember { AboutSessionController(SevenPoolDrawer(random = Random(1))) }
+            StuntLocTheme {
+                StuntApp(
+                    state = MockState.Idle,
+                    settings = settings,
+                    backgroundRestricted = false,
+                    notificationMissing = false,
+                    actions = testActions(),
+                    aboutController = controller,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("about_overlay").assertIsDisplayed()
+        compose.onAllNodes(hiddenMatcher).fetchSemanticsNodes().let { nodes ->
+            check(nodes.isNotEmpty()) { "Expected underlying content to have HideFromAccessibility while AboutOverlay is open" }
+        }
+
+        // Touching the screen area corresponding to tile_route must be absorbed by blockOverlayTouch().
+        compose.onNodeWithTag("tile_route").performClick()
+        compose.onNodeWithTag("about_overlay").assertIsDisplayed()
+        compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
+        compose.onAllNodesWithTag("route_stop_button").fetchSemanticsNodes().let { nodes ->
+            assertEquals(0, nodes.size)
+        }
+
+        compose.onNodeWithTag("about_close_button").performClick()
+        compose.onNodeWithTag("about_overlay").assertDoesNotExist()
+        compose.onNode(hiddenMatcher).assertDoesNotExist()
+        compose.onNodeWithTag("tile_route").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed()
+        compose.onNodeWithText("匯入 GPX").assertIsDisplayed()
+    }
+}
