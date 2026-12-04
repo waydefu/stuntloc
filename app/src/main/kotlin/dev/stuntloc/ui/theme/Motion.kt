@@ -1,6 +1,9 @@
 package dev.stuntloc.ui.theme
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
@@ -118,6 +121,28 @@ fun rememberReducedMotion(): Boolean {
     LaunchedEffect(context, resumed) {
         if (resumed) {
             reduced = readReducedMotion(context)
+        }
+    }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = readReducedMotion(context)
+            }
+        }
+        val registered = runCatching {
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            if (uri != null) {
+                resolver.registerContentObserver(uri, false, observer)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { resolver.unregisterContentObserver(observer) }
+            }
         }
     }
     return reduced

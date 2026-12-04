@@ -88,14 +88,18 @@ fun ActiveRunStopBanner(
 
     val running = state as? MockState.Running
     val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
-    val badge by remember(running) {
+    val startedAtElapsedMs = running?.startedAtElapsedMs
+    val lastPushElapsedMs = running?.lastPushElapsedMs
+    val badge by remember(startedAtElapsedMs, lastPushElapsedMs) {
         derivedStateOf {
-            running?.let {
+            if (startedAtElapsedMs != null && lastPushElapsedMs != null) {
                 evaluatePushFreshness(
                     nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = it.startedAtElapsedMs,
-                    lastPushElapsedMs = it.lastPushElapsedMs,
+                    startedAtElapsedMs = startedAtElapsedMs,
+                    lastPushElapsedMs = lastPushElapsedMs,
                 ).toFreshnessBadge()
+            } else {
+                null
             }
         }
     }

@@ -42,17 +42,27 @@ import java.util.Locale
  * Keeps §5's rule visible while [SubpageBottomBar] provides the primary bottom return-home action.
  */
 @Composable
-fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modifier = Modifier) {
+fun TopStrip(
+    page: String,
+    state: MockState,
+    onHome: () -> Unit,
+    modifier: Modifier = Modifier,
+    animationsActive: Boolean = true,
+) {
     val running = state as? MockState.Running
-    val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
-    val badge by remember(running) {
+    val elapsedNowMs = rememberMonotonicElapsedMs(running != null && animationsActive)
+    val startedAtElapsedMs = running?.startedAtElapsedMs
+    val lastPushElapsedMs = running?.lastPushElapsedMs
+    val badge by remember(startedAtElapsedMs, lastPushElapsedMs) {
         derivedStateOf {
-            running?.let {
+            if (startedAtElapsedMs != null && lastPushElapsedMs != null) {
                 evaluatePushFreshness(
                     nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = it.startedAtElapsedMs,
-                    lastPushElapsedMs = it.lastPushElapsedMs,
+                    startedAtElapsedMs = startedAtElapsedMs,
+                    lastPushElapsedMs = lastPushElapsedMs,
                 ).toFreshnessBadge()
+            } else {
+                null
             }
         }
     }
@@ -90,16 +100,15 @@ fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modif
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 32.dp)
+            .heightIn(min = 48.dp)
             .background(StuntColors.Background)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .clickable(role = Role.Button, onClick = onHome)
+            .semantics(mergeDescendants = true) { contentDescription = navDescription }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier
-                .weight(1f)
-                .clickable(role = Role.Button, onClick = onHome)
-                .semantics { contentDescription = navDescription },
+            Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("// ", style = UnitStyle, color = StuntColors.Brand)
@@ -109,9 +118,6 @@ fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modif
         }
         Spacer(Modifier.width(8.dp))
         Row(
-            Modifier
-                .clickable(role = Role.Button, onClick = onHome)
-                .semantics(mergeDescendants = true) { contentDescription = navDescription },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Canvas(Modifier.size(8.dp)) {

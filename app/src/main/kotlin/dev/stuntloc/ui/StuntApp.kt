@@ -255,6 +255,7 @@ fun StuntApp(
                     onAllowNotifications = actions.allowNotifications,
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
+                    animationsActive = !anyOverlayOpen,
                     tiles = { openPicker ->
                         MenuTiles(
                             listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
@@ -268,7 +269,7 @@ fun StuntApp(
                 return@AnimatedContent
             }
             Column(Modifier.fillMaxSize()) {
-                TopStrip(stringResource(d.label), state, onHome = home)
+                TopStrip(stringResource(d.label), state, onHome = home, animationsActive = !anyOverlayOpen)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (d) {
                         Dest.Home -> Unit
@@ -281,6 +282,7 @@ fun StuntApp(
                             styleState = styleState,
                             onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
+                            animationsActive = !anyOverlayOpen,
                         )
                         Dest.Route -> RouteScreen(
                             state = state,

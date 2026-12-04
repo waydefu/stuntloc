@@ -154,6 +154,7 @@
     <string name="scenario_outside_expect">應該被拒</string>
     <string name="scenario_teleport">瞬移 50 km</string>
     <string name="scenario_teleport_expect">測你的瞬移偵測</string>
+    <string name="scenario_pushing_state">推送中（第 %1$d 筆）</string>
     <!-- v2 panel titles and new controls -->
     <string name="band_latest">最新座標</string>
     <string name="band_target">目標</string>

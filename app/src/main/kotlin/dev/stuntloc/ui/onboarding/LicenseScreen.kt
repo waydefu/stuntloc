@@ -139,12 +139,12 @@ fun LicenseScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "• " + CopyCatalog.fixedNotice("N08").text,
+                        CopyCatalog.fixedNotice("N08").text,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalInk.current.text2,
                     )
                     Text(
-                        "• " + CopyCatalog.fixedNotice("N09").text,
+                        CopyCatalog.fixedNotice("N09").text,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalInk.current.text2,
                     )
@@ -197,7 +197,7 @@ internal fun ExpandableAssetLicense(
         Spacer(Modifier.height(8.dp))
         Text(
             text.orEmpty(),
-            style = UnitStyle.copy(fontSize = 10.sp, lineHeight = 15.sp),
+            style = UnitStyle.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = ink.text,
         )
     }
