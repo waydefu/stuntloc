@@ -70,17 +70,23 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
   - `SettingsStore` 凍結 `CURRENT_NOTICE_VERSION = 1`、`acknowledged_notice_version`、舊 `warning_read` 不自動視為新版同意之遷移規則，以及 `about_copy_bag_v1` 降級持久化契約；`:core` `dev.stuntloc.copy` 為 146 項文案唯一資料來源。
   - `StuntApp` 保持地圖道路、地標、`poi_transit` 與 OSM 版權署名可見。
 
-## 7. W6/W7 最新交付狀態（2026-12-04）
+## 7. W6/W7 最新交付狀態（2026-12-04 第二輪更新）
 
-查核快照：main `712c8af2`；[Core/Android CI](https://github.com/waydefu/stuntloc/actions/runs/47168717140) 與 [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47168717135) 通過，無待合併 PR，Issues #17–24 全數保持 open。40/40 STL 是合併修復涵蓋，不是全部實機驗收。
+查核快照：main `42453d8f`；[Core/Android CI](https://github.com/waydefu/stuntloc/actions/runs/47250547627) 與 [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47250547702)（確認擷取 56/56 主程式 Kotlin 檔，76 rules，0 alerts）皆通過；Issues #17–24 全數維持 open。40/40 STL 是合併修復涵蓋，不是全部實機驗收。
 
-| PR | 合併 commit | 交付 |
+| PR | 狀態 / Commit | 交付 |
 |---|---|---|
-| #16 | `237ad6ae` | 固定停止操作、ABOUT 持久化、惰性 GPX 列表、覆層觸控修正 |
-| #25 | `b5c52b7e` | W6 視覺基準與自然 ABOUT 規格 |
-| #26 | `d5f37ff6` | 設定寫入生命週期、回饋、GPX 取消與有界工作者、樣式狀態 |
-| #27 | `f34f7f39` | SAX 解析、地圖載入及快取、POI、ABOUT、環框／材質候選與響應排版 |
-| #28 | `dd207d17` | Compose instrumentation 基礎、APK 證據、CodeQL、依賴審查 |
-| #12 | `712c8af2` | L0–L3 記憶與裝置驗證 Skill；不改全域代理設定 |
+| #16 | 已合併 `237ad6ae` | 固定停止操作、ABOUT 持久化、惰性 GPX 列表、覆層觸控修正 |
+| #25 | 已合併 `b5c52b7e` | W6 視覺基準與自然 ABOUT 規格 |
+| #26 | 已合併 `d5f37ff6` | 設定寫入生命週期、回饋、GPX 取消與有界工作者、樣式狀態 |
+| #27 | 已合併 `f34f7f39` | SAX 解析、地圖載入及快取、POI、ABOUT、環框／材質候選與響應排版 |
+| #28 | 已合併 `dd207d17` | Compose instrumentation 基礎、APK 證據、CodeQL、依賴審查 |
+| #12 | 已合併 `712c8af2` | L0–L3 記憶與裝置驗證 Skill；不改全域代理設定 |
+| #29 | 已合併 `42453d8f` | 同步記憶索引與 W6/W7 證據登記 |
+| #30 | **待審查** `b60843e`（CI／CodeQL／DepReview 全綠） | #22 單趟 GPX DOCTYPE 掃描與 `StringBuilder` 重用＋OpenJDK 21 DOM/SAX 實測對照；#23 四組 Compose／Android SAX 回歸測試與 `libs.versions.toml` 整合；#24 Manifest `usesCleartextTraffic=false` 與 API 31+ `dataExtractionRules`、CI `validate-wrappers`；#17/#23 唯讀實機取證腳本 `tools/device-evidence.sh` |
+| #31 | **待審查** `51e005c`（堆疊於 #30） | #18 Z0–Z5 工業科技主控台（`RingHousing` API 33+ AGSL 與 API 31/32 降級、內凹圓孔陰影、`Band`／`MenuTiles`／`ReadoutTile`／`Cables`）；#20 全頁面材質一致、字級修正、`>=48dp` 觸控與 TalkBack；#19/#21 `derivedStateOf`／`snapshotFlow`／覆層停動畫／`Reveal` 卸除離屏層／`Motion` 即時監聽／`MapStyleLoader` 單 URL 失效（OPT-07/08 待實機量測） |
 
-下一輪先完成 #17/#23 實機基準與回歸證據，再依 #18–22 實測結果調整候選。#24 安全工作流程已有成功執行紀錄，正式簽署、版本、完整驗收及發布仍待決定。詳細 OPT-01–20、APK hash/大小、VQ01–08 與 NOT_RUN 以 [W6/W7 證據登記](2026-12-04-w6-w7-evidence-register.md) 為準。不得將 CI、測試 APK 編譯或候選視覺視為實機驗收。
+**2026-12-04 POCO F8 Ultra 首輪實機取證完成**（Debug APK `4ade5a39...` / `51e005c`、Android 16 SDK 36、`1200×2608` 480dpi 120Hz、`font_scale = 1.25`、`Thermal Status: 0`）：
+- 實機 `am instrument` **15/16 PASS**（真實 Android `ExpatReader` 解析 100k 點 5.70 MB GPX 耗時 **1,587 ms**、ABOUT 自然七池零 ID 外洩與資產展開通過、360dp / 2.0× 大字體通過；唯一失敗為測試點擊 `tile_route` 座標與 `about_close_button` 重疊，已在 #30 後續 commit 修正；亦同步將 `tools/device-evidence.sh` 改用 `HOME` intent 避開 HyperOS `INJECT_EVENTS` 限制）。
+- 啟動（N=5）：冷啟動中位數 **336.0 ms**（315–356 ms）、熱啟動中位數 **72.0 ms**（65–73 ms）；記憶體：待機 PSS **275–281 MB**（RSS 423–431 MB、Graphics 44–57 MB）、推送 5 秒 PSS **297.6 MB**；幀時間（Skia Vulkan，Debug 建置）：待機 `p50 10ms / p95 150ms / p99 300ms`（GPU `p50 5ms / p99 12ms`）、推送 5 秒 `p50 14ms / p95 77ms / p99 200ms`（jank 6.18%）；`MapStyleLoader` 實機重寫 `111 -> 102 layers`（保留一般 POI 與 20 個原生單語標籤）；模擬定位啟停確認 `[mock]`、`isForeground=true types=0x8`、`probe at push 0: Verified` 與停止後 0 殘留；實機截圖確認 `AboutOverlay` 與頂部 `ActiveRunStopBanner`。
+- **剩餘 NOT_RUN**：重跑更新後 17 支 `androidTest`、關閉 ABOUT 後之首頁環框／四子頁／多縮放地圖與兩組 ABOUT 抽選截圖（VQ01–07 視覺核准）、TalkBack／`ANIMATOR_DURATION_SCALE=0`、API 31/32 實機降級、Release（R8）效能／30 分鐘長跑與簽署發布。詳細數據見 [W6/W7 證據登記](2026-12-04-w6-w7-evidence-register.md)。
