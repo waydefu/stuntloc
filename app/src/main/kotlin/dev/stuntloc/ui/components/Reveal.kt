@@ -5,7 +5,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -30,11 +33,14 @@ const val REVEAL_STAGGER_MS = 60
  */
 @Composable
 fun Modifier.reveal(order: Int = 0): Modifier {
-    if (rememberReducedMotion()) return this
+    val reducedMotion = rememberReducedMotion()
+    var settled by remember { mutableStateOf(false) }
+    if (reducedMotion || settled) return this
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(order * REVEAL_STAGGER_MS.toLong())
         progress.animateTo(1f, tween(REVEAL_MS, easing = FastOutSlowInEasing))
+        settled = true
     }
     return this
         .graphicsLayer {

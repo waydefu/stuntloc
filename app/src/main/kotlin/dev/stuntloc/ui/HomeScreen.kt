@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -63,6 +69,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +95,7 @@ import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.components.isStoppable
 import dev.stuntloc.ui.theme.BigNumberStyle
 import dev.stuntloc.ui.theme.DisplayStyle
+import dev.stuntloc.ui.theme.PanelRadius
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.PillShape
@@ -154,16 +163,17 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     styleError: String? = null,
     onRetryStyle: (() -> Unit)? = null,
+    animationsActive: Boolean = true,
 ) {
     val running = state as? MockState.Running
     val resumed = rememberIsResumed()
     val reducedMotion = rememberReducedMotion()
-    val motion = rememberRunningMotion(running != null)
+    val motion = rememberRunningMotion(running != null && animationsActive)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val band = BAND_HEIGHT * density.fontScale.coerceIn(1f, 1.35f)
 
-    val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
+    val elapsedNowMs = rememberMonotonicElapsedMs(running != null && animationsActive)
     val effectiveBand = remember { mutableStateOf(band) }
 
     // Layout facts the mask and the camera need, written by onGloballyPositioned and read in draw / effects only.
@@ -190,15 +200,17 @@ fun HomeScreen(
         }
     }
 
-    val clock = rememberClockRing(running, resumed, reducedMotion)
+    val clock = rememberClockRing(running, resumed && animationsActive, reducedMotion)
 
     // The camera centres the point in the visible part of the disc: the ring centre, raised by half the band.
     val point = running?.current ?: target
+    val currentPoint by rememberUpdatedState(point)
     if (mapState != null) {
-        LaunchedEffect(mapState, point) {
+        LaunchedEffect(mapState) {
             snapshotFlow {
-                Triple(ringCentreInRoot.value - rootInRoot.value, rootSize.value, effectiveBand.value)
-            }.collect { (c, size, currentBand) ->
+                Triple(ringCentreInRoot.value - rootInRoot.value, rootSize.value, effectiveBand.value) to currentPoint
+            }.collect { (layout, targetPoint) ->
+                val (c, size, currentBand) = layout
                 if (!c.isSpecified || size == Size.Zero) return@collect
                 if (c.y < 0f || c.y > size.height) return@collect
                 val h = with(density) { size.height.toDp() }
@@ -210,7 +222,7 @@ fun HomeScreen(
                 } else {
                     DpPadding(top = (focusY * 2 - h).coerceIn(0.dp, maxPad))
                 }
-                mapState.setCameraPosition(cameraAt(point).copy(padding = padding))
+                mapState.setCameraPosition(cameraAt(targetPoint).copy(padding = padding))
             }
         }
     }
@@ -221,30 +233,56 @@ fun HomeScreen(
             rootSize.value = Size(it.size.width.toFloat(), it.size.height.toFloat())
         },
     ) {
-        if (mapState != null) MaplibreMap(Modifier.fillMaxSize(), mapState, interactions = MapInteractions.None)
+        if (mapState != null) {
+            MaplibreMap(
+                Modifier.fillMaxSize().semantics { hideFromAccessibility() },
+                mapState,
+                interactions = MapInteractions.None,
+            )
+        }
 
         // Cached low-frequency industrial environment outside the map aperture.
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
                 val ambient = Brush.linearGradient(
-                    listOf(Color(0xFF26292C), Color(0xFF101113), Color(0xFF1B1D20)),
-                    start = Offset.Zero, end = Offset(size.width, size.height),
+                    listOf(Color(0xFF23262A), Color(0xFF101214), Color(0xFF1A1C1F)),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
                 )
                 val wash = Brush.radialGradient(
-                    listOf(Color(0x227DA5B0), Color.Transparent),
-                    center = Offset(size.width * 0.16f, size.height * 0.26f),
-                    radius = size.maxDimension.coerceAtLeast(1f) * 0.55f,
+                    listOf(Color(0x247DA5B0), Color.Transparent),
+                    center = Offset(size.width * 0.14f, size.height * 0.22f),
+                    radius = size.maxDimension.coerceAtLeast(1f) * 0.56f,
                 )
                 val warm = Brush.radialGradient(
-                    listOf(Color(0x20FFC469), Color.Transparent),
-                    center = Offset(size.width * 0.95f, size.height * 0.78f),
-                    radius = size.maxDimension.coerceAtLeast(1f) * 0.4f,
+                    listOf(Color(0x1EFFC469), Color.Transparent),
+                    center = Offset(size.width * 0.94f, size.height * 0.80f),
+                    radius = size.maxDimension.coerceAtLeast(1f) * 0.42f,
                 )
+                val vignette = Brush.radialGradient(
+                    0.50f to Color.Transparent,
+                    0.85f to Color(0x36050608),
+                    1.00f to Color(0x6E040506),
+                    center = Offset(size.width * 0.5f, size.height * 0.48f),
+                    radius = size.maxDimension.coerceAtLeast(1f) * 0.78f,
+                )
+                val seamPx = 1.dp.toPx()
+                val seamDark = Color(0x40000000)
+                val seamLight = Color(0x0AFFFFFF)
+                val hSeam1Y = size.height * 0.27f
+                val hSeam2Y = size.height * 0.78f
+                val vSeamLeftX = 16.dp.toPx()
+                val vSeamRightX = size.width - 16.dp.toPx()
+                val aoInnerOffset = 5.dp.toPx()
+                val aoInnerWidth = 14.dp.toPx()
+                val aoOuterOffset = 12.dp.toPx()
+                val aoOuterWidth = 26.dp.toPx()
                 val hole = Path()
                 onDrawBehind {
                     val c = ringCentreInRoot.value - rootInRoot.value
                     if (!c.isSpecified) {
                         drawRect(ambient)
+                        drawRect(vignette)
                     } else {
                         val r = lerp(holeRadius.floatValue, hypot(size.width, size.height), reveal.value)
                         hole.reset()
@@ -253,6 +291,21 @@ fun HomeScreen(
                             drawRect(ambient)
                             drawRect(wash)
                             drawRect(warm)
+                            // Ultra-subtle chassis panel micro-seams (dark groove + 4% top/left highlight).
+                            drawLine(seamDark, Offset(0f, hSeam1Y), Offset(size.width, hSeam1Y), seamPx)
+                            drawLine(seamLight, Offset(0f, hSeam1Y + seamPx), Offset(size.width, hSeam1Y + seamPx), seamPx)
+                            drawLine(seamDark, Offset(0f, hSeam2Y), Offset(size.width, hSeam2Y), seamPx)
+                            drawLine(seamLight, Offset(0f, hSeam2Y + seamPx), Offset(size.width, hSeam2Y + seamPx), seamPx)
+                            if (vSeamRightX > vSeamLeftX) {
+                                drawLine(seamDark, Offset(vSeamLeftX, 0f), Offset(vSeamLeftX, size.height), seamPx)
+                                drawLine(seamLight, Offset(vSeamLeftX + seamPx, 0f), Offset(vSeamLeftX + seamPx, size.height), seamPx)
+                                drawLine(seamDark, Offset(vSeamRightX, 0f), Offset(vSeamRightX, size.height), seamPx)
+                                drawLine(seamLight, Offset(vSeamRightX + seamPx, 0f), Offset(vSeamRightX + seamPx, size.height), seamPx)
+                            }
+                            drawRect(vignette)
+                            // Ambient occlusion dark ring hugging outside the aperture perimeter.
+                            drawCircle(Color(0x40040507), radius = r + aoInnerOffset, center = c, style = Stroke(aoInnerWidth))
+                            drawCircle(Color(0x24040507), radius = r + aoOuterOffset, center = c, style = Stroke(aoOuterWidth))
                         }
                     }
                 }
@@ -412,17 +465,22 @@ private fun RingCluster(
                     )
                     if (onRetryStyle != null) {
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.picker_map_retry),
-                            style = UnitStyle.copy(fontWeight = FontWeight.Bold),
-                            color = StuntColors.Brand,
-                            modifier = Modifier
+                        Box(
+                            Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(PillShape)
                                 .background(StuntColors.Row)
                                 .border(1.dp, StuntColors.GridLine, PillShape)
                                 .clickable(role = Role.Button, onClick = onRetryStyle)
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(R.string.picker_map_retry),
+                                style = UnitStyle.copy(fontWeight = FontWeight.Bold),
+                                color = StuntColors.Brand,
+                            )
+                        }
                     }
                 }
             }
@@ -446,14 +504,18 @@ private fun RingCluster(
 @Composable
 private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?) {
     val running = state as? MockState.Running
-    val badge by remember(running) {
+    val startedAtElapsedMs = running?.startedAtElapsedMs
+    val lastPushElapsedMs = running?.lastPushElapsedMs
+    val badge by remember(startedAtElapsedMs, lastPushElapsedMs) {
         derivedStateOf {
-            running?.let {
+            if (startedAtElapsedMs != null && lastPushElapsedMs != null) {
                 evaluatePushFreshness(
                     nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = it.startedAtElapsedMs,
-                    lastPushElapsedMs = it.lastPushElapsedMs,
+                    startedAtElapsedMs = startedAtElapsedMs,
+                    lastPushElapsedMs = lastPushElapsedMs,
                 ).toFreshnessBadge()
+            } else {
+                null
             }
         }
     }
@@ -491,13 +553,13 @@ private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State
     )
 
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             ScrambleText("// STUNTLOC", style = DisplayStyle.copy(fontSize = 14.sp), color = StuntColors.TextPrimary)
             Text("  替身", style = MaterialTheme.typography.bodyMedium, color = StuntColors.TextSecondary)
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                 Text("PUSH", style = UnitStyle, color = StuntColors.TextSecondary)
                 DigitRoll(running?.let { String.format(Locale.ROOT, "%,d", it.pushCount) } ?: "—", BigNumberStyle, StuntColors.TextPrimary)
             }
@@ -572,7 +634,16 @@ private fun Band(
         is MockState.Running,
         -> null
     }
-    BoxWithConstraints(modifier.clip(BandShape)) {
+    BoxWithConstraints(
+        modifier
+            .clip(BandShape)
+            .drawWithContent {
+                drawContent()
+                val stroke = 1.dp.toPx()
+                drawLine(Color(0x6608090B), Offset(0f, stroke * 0.5f), Offset(size.width, stroke * 0.5f), stroke)
+                drawLine(Color(0x88FFF1B8), Offset(0f, stroke * 1.5f), Offset(size.width, stroke * 1.5f), stroke)
+            },
+    ) {
         val density = LocalDensity.current
         val scaleFactor = (maxWidth.value / 306f).coerceIn(0.6f, 1f)
         val fontCap = density.fontScale.coerceAtLeast(1f)
@@ -584,7 +655,33 @@ private fun Band(
         val actionStyle = BandActionStyle.copy(fontSize = (14f * scaleFactor * fontRatio).coerceIn(9f, 14f).sp)
 
         if (gate != null) {
-            Box(Modifier.fillMaxSize().background(StuntColors.Content).clickable(role = Role.Button, onClick = gate.second)) {
+            val gateInteraction = remember { MutableInteractionSource() }
+            val gatePressed by gateInteraction.collectIsPressedAsState()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val amberMetal = Brush.linearGradient(
+                            0f to Color(0xFFFFD447),
+                            0.55f to Color(0xFFFAC700),
+                            1f to Color(0xFFD5A100),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        )
+                        onDrawBehind {
+                            drawRect(amberMetal)
+                            if (gatePressed) {
+                                drawRect(Color.White.copy(alpha = 0.24f))
+                            }
+                        }
+                    }
+                    .clickable(
+                        interactionSource = gateInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = gate.second,
+                    ),
+            ) {
                 Text(
                     "▶ " + stringResource(gate.first),
                     style = actionStyle,
@@ -604,7 +701,21 @@ private fun Band(
         Row(Modifier.fillMaxSize()) {
             // Left part spans centre + seamOffset; its text is right-aligned against the seam, where the disc is
             // still wide enough at the band's bottom for a 10-character longitude.
-            Box(Modifier.fillMaxHeight().width(leftWidth).background(StuntColors.Content)) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(leftWidth)
+                    .drawWithCache {
+                        val amberMetal = Brush.linearGradient(
+                            0f to Color(0xFFFFD447),
+                            0.55f to Color(0xFFFAC700),
+                            1f to Color(0xFFD5A100),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        )
+                        onDrawBehind { drawRect(amberMetal) }
+                    },
+            ) {
                 // The label shares the latitude's line: stacked, the longitude would sink to where the disc narrows.
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 5.dp), horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -622,13 +733,46 @@ private fun Band(
                     DigitRoll(shown.formatLon(), coordStyle, StuntColors.OnBrand)
                 }
             }
-            Spacer(Modifier.width(2.dp))
+            Spacer(
+                Modifier
+                    .fillMaxHeight()
+                    .width(2.dp)
+                    .drawWithCache {
+                        val half = size.width / 2f
+                        onDrawBehind {
+                            drawRect(Color(0xFF121315), size = Size(half, size.height))
+                            drawRect(Color(0xFF332D1E), topLeft = Offset(half, 0f), size = Size(half, size.height))
+                        }
+                    },
+            )
             val stoppable = state.isStoppable()
             val disabled = state is MockState.Stopping
+            val actionInteraction = remember { MutableInteractionSource() }
+            val actionPressed by actionInteraction.collectIsPressedAsState()
             Box(
                 Modifier.fillMaxHeight().weight(1f)
-                    .background(if (disabled) StuntColors.Idle else StuntColors.Content)
+                    .drawWithCache {
+                        val amberMetal = Brush.linearGradient(
+                            0f to Color(0xFFFFD447),
+                            0.55f to Color(0xFFFAC700),
+                            1f to Color(0xFFD5A100),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        )
+                        onDrawBehind {
+                            if (disabled) {
+                                drawRect(StuntColors.Idle)
+                            } else {
+                                drawRect(amberMetal)
+                                if (actionPressed) {
+                                    drawRect(Color.White.copy(alpha = 0.24f))
+                                }
+                            }
+                        }
+                    }
                     .clickable(
+                        interactionSource = actionInteraction,
+                        indication = null,
                         enabled = !disabled,
                         role = Role.Button,
                         onClick = if (stoppable) onStop else onStart,
@@ -665,18 +809,50 @@ private val BandShape = GenericShape { size, _ ->
 private val BandCoordStyle = ReadoutStyle.copy(fontSize = 15.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
 private val BandActionStyle = ReadoutStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
 
-/** Three 1dp strands above each readout, joining it to the ring. Static. */
+/** Three twin-toned metallic harness strands with top and bottom terminal blocks joining each readout to the ring. */
 @Composable
 private fun Cables(modifier: Modifier) {
     Spacer(
-        modifier.drawBehind {
+        modifier.drawWithCache {
             val gap = 8.dp.toPx()
-            val tile = (size.width - 2 * gap) / 3
-            val step = 3.dp.toPx()
-            for (k in 0 until 3) {
-                val x = k * (tile + gap) + tile / 2
-                for (s in -1..1) {
-                    drawLine(StuntColors.TextSecondary, Offset(x + s * step, 0f), Offset(x + s * step, size.height), 1.dp.toPx())
+            val tile = (size.width - 2 * gap) / 3f
+            val step = 3.5.dp.toPx()
+            val blockW = 13.dp.toPx()
+            val blockH = 2.5.dp.toPx()
+            val strandW = 1.4.dp.toPx()
+            val sheenW = 0.65.dp.toPx()
+            val sheenShift = -0.35.dp.toPx()
+            val socketFill = Color(0xFF1A1C1F)
+            val socketBorder = Color(0xFF474B50)
+            val socketHighlight = Color(0x2EFFFFFF)
+            val strandDark = Color(0xFF2B2E33)
+            val strandLight = Color(0xFF7D8389)
+            val borderStroke = 0.6.dp.toPx()
+            val centers = List(3) { k -> k * (tile + gap) + tile / 2f }
+            onDrawBehind {
+                for (x in centers) {
+                    val bx = x - blockW / 2f
+                    // Top terminal socket under ring housing.
+                    drawRect(socketFill, topLeft = Offset(bx, 0f), size = Size(blockW, blockH))
+                    drawRect(socketBorder, topLeft = Offset(bx, 0f), size = Size(blockW, blockH), style = Stroke(borderStroke))
+                    drawLine(socketHighlight, Offset(bx, 0.5f), Offset(bx + blockW, 0.5f), borderStroke)
+                    // Three twin-toned harness strands.
+                    for (s in -1..1) {
+                        val sx = x + s * step
+                        drawLine(strandDark, Offset(sx, blockH), Offset(sx, size.height - blockH), strandW, StrokeCap.Butt)
+                        drawLine(
+                            strandLight,
+                            Offset(sx + sheenShift, blockH),
+                            Offset(sx + sheenShift, size.height - blockH),
+                            sheenW,
+                            StrokeCap.Butt,
+                        )
+                    }
+                    // Bottom terminal socket above readout tile.
+                    val bottomY = (size.height - blockH).coerceAtLeast(0f)
+                    drawRect(socketFill, topLeft = Offset(bx, bottomY), size = Size(blockW, blockH))
+                    drawRect(socketBorder, topLeft = Offset(bx, bottomY), size = Size(blockW, blockH), style = Stroke(borderStroke))
+                    drawLine(socketHighlight, Offset(bx, bottomY + 0.5f), Offset(bx + blockW, bottomY + 0.5f), borderStroke)
                 }
             }
         },
@@ -718,7 +894,45 @@ private fun UptimeReadoutTile(running: MockState.Running?, elapsedNowMs: State<L
 @Composable
 private fun ReadoutTile(head: String, value: String, modifier: Modifier) {
     val ink = LocalPanelInk.current
-    Column(modifier.background(ink.fill, PanelShape).border(1.dp, ink.line, PanelShape).padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(
+        modifier
+            .drawBehind {
+                val r = CornerRadius(PanelRadius.toPx())
+                val shadowOff = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = if (ink.light) Color(0x33040507) else Color(0x4D040507),
+                    topLeft = Offset(0f, shadowOff),
+                    size = size,
+                    cornerRadius = r,
+                )
+            }
+            .clip(PanelShape)
+            .drawWithCache {
+                val edge = 1.dp.toPx()
+                val r = CornerRadius(PanelRadius.toPx())
+                val inset = Offset(edge / 2f, edge / 2f)
+                val borderSize = Size(size.width - edge, size.height - edge)
+                val fillBrush = Brush.linearGradient(
+                    0f to if (ink.light) Color(0xFFECEBE9) else Color(0xFF313336),
+                    1f to if (ink.light) Color(0xFFDDDCDA) else Color(0xFF252629),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                val topGrooveH = 2.5.dp.toPx()
+                val topGrooveColor = if (ink.light) Color(0x14000000) else Color(0x36000000)
+                val highlightColor = if (ink.light) Color(0x70FFFFFF) else Color(0x28FFFFFF)
+                onDrawBehind {
+                    drawRect(fillBrush)
+                    // Subtle recessed top micro-strip.
+                    drawRect(topGrooveColor, topLeft = Offset(edge, edge), size = Size(size.width - edge * 2f, topGrooveH))
+                    // Top-left 1dp bevel highlight.
+                    drawLine(highlightColor, Offset(edge, edge), Offset(size.width - edge, edge), edge)
+                    drawLine(highlightColor, Offset(edge, edge), Offset(edge, size.height - edge), edge)
+                    drawRoundRect(ink.line, topLeft = inset, size = borderSize, cornerRadius = r, style = Stroke(edge))
+                }
+            }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
         Text("■ $head", style = UnitStyle.copy(fontSize = 10.sp), color = ink.text2)
         Text(value, style = ReadoutStyle, color = ink.text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
@@ -761,14 +975,25 @@ private fun rememberClockRing(running: MockState.Running?, resumed: Boolean, red
                 clock.ring.pause()
             }
         }
-        LaunchedEffect(running.pushCount, reducedMotion) {
-            val s = System.currentTimeMillis() / 1000
-            clock.ring.observe(s, running.pushCount)
-            if (clock.ring.cellAt(Math.floorMod(s, 60L).toInt(), s) == PushRing.Cell.Lit && clock.litSecond != s) {
-                clock.litSecond = s
-                if (reducedMotion) {
-                    clock.lit.snapTo(1f)
-                } else {
+        if (reducedMotion) {
+            LaunchedEffect(Unit) {
+                clock.lit.snapTo(1f)
+                snapshotFlow { count.value }.collect { c ->
+                    if (c != null) {
+                        val s = System.currentTimeMillis() / 1000
+                        clock.ring.observe(s, c)
+                        if (clock.ring.cellAt(Math.floorMod(s, 60L).toInt(), s) == PushRing.Cell.Lit) {
+                            clock.litSecond = s
+                        }
+                    }
+                }
+            }
+        } else {
+            LaunchedEffect(running.pushCount) {
+                val s = System.currentTimeMillis() / 1000
+                clock.ring.observe(s, running.pushCount)
+                if (clock.ring.cellAt(Math.floorMod(s, 60L).toInt(), s) == PushRing.Cell.Lit && clock.litSecond != s) {
+                    clock.litSecond = s
                     clock.lit.snapTo(0f)
                     clock.lit.animateTo(1f, tween(160))
                 }
@@ -781,14 +1006,13 @@ private fun rememberClockRing(running: MockState.Running?, resumed: Boolean, red
 /**
  * 60 ticks, one per second of the minute, second 0 at the top. Lemon = a push was seen in that second; dim = not
  * watched, or a single quiet second; missing = ≥2 quiet seconds in a row. The white head is the wall clock.
- * Outer decoration (4 white 3dp arcs) and the inner lemon hairline arc are static.
+ * Nested inside [RingHousing]'s metallic track with the inner lemon hairline arc.
  */
 @Composable
 private fun ClockRingCanvas(clock: ClockRing, running: Boolean, modifier: Modifier) {
     Spacer(
         modifier.drawWithCache {
             val rr = size.minDimension / 2
-            val deco = 3.dp.toPx()
             val inner = rr - 22.dp.toPx()
             val tickWidth = 1.5.dp.toPx()
             val origin = Offset(size.width / 2f, size.height / 2f)
@@ -798,12 +1022,6 @@ private fun ClockRingCanvas(clock: ClockRing, running: Boolean, modifier: Modifi
                 (origin + axis * (rr - 16.dp.toPx())) to (origin + axis * (rr - 8.dp.toPx()))
             }
             onDrawBehind {
-                for (k in 0 until 4) {
-                    drawArc(
-                        StuntColors.TextPrimary, startAngle = 25f + 90f * k, sweepAngle = 40f, useCenter = false,
-                        topLeft = Offset(deco / 2, deco / 2), size = Size(size.width - deco, size.height - deco), style = Stroke(deco),
-                    )
-                }
                 drawArc(
                     StuntColors.Brand, startAngle = 200f, sweepAngle = 50f, useCenter = false,
                     topLeft = Offset(center.x - inner, center.y - inner), size = Size(inner * 2, inner * 2), style = Stroke(1.dp.toPx()),

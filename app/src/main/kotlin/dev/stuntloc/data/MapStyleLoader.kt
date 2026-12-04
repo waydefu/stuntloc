@@ -64,7 +64,8 @@ object MapStyleLoader {
         Executors.newFixedThreadPool(2) { task -> Thread(task, "stuntloc-style-fetch").apply { isDaemon = true } }
     }
     private val cacheLock = Any()
-    private var cacheEpoch = 0L
+    private var clearEpoch = 0L
+    private val urlEpochs = mutableMapOf<String, Long>()
     private val cache = object : LinkedHashMap<String, CachedStyle>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedStyle>): Boolean =
             size > MAX_CACHE_ENTRIES
@@ -107,10 +108,18 @@ object MapStyleLoader {
         return e.javaClass.simpleName.ifBlank { "IOException" }
     }
 
-    internal fun clearCache() = synchronized(cacheLock) { cacheEpoch++; cache.clear() }
+    internal fun clearCache() = synchronized(cacheLock) {
+        clearEpoch++
+        urlEpochs.clear()
+        cache.clear()
+    }
 
     fun invalidateCache(url: String) {
-        synchronized(cacheLock) { cacheEpoch++; cache.remove(url.trim()) }
+        val normalized = url.trim()
+        synchronized(cacheLock) {
+            urlEpochs[normalized] = (urlEpochs[normalized] ?: 0L) + 1L
+            cache.remove(normalized)
+        }
     }
 
     internal fun cacheSize(): Int = synchronized(cacheLock) { cache.size }
@@ -140,20 +149,23 @@ object MapStyleLoader {
                 return Result.failure(IllegalArgumentException("invalid style URL: ${validation.reason}"))
             }
         }
-        val epoch = synchronized(cacheLock) {
+        val (startClearEpoch, startUrlEpoch) = synchronized(cacheLock) {
             val cached = cache[normalized]
             if (cached != null && System.nanoTime() - cached.savedAt < cacheTtlNanos) {
                 return Result.success(cached.json)
             }
             cache.remove(normalized)
-            cacheEpoch
+            clearEpoch to (urlEpochs[normalized] ?: 0L)
         }
         return withContext(Dispatchers.IO) {
             try {
                 val rewritten = rewriter(fetcher(normalized))
                 currentCoroutineContext().ensureActive()
                 synchronized(cacheLock) {
-                    if (epoch == cacheEpoch) cache[normalized] = CachedStyle(rewritten, System.nanoTime())
+                    val currentUrlEpoch = urlEpochs[normalized] ?: 0L
+                    if (startClearEpoch == clearEpoch && startUrlEpoch == currentUrlEpoch) {
+                        cache[normalized] = CachedStyle(rewritten, System.nanoTime())
+                    }
                 }
                 Result.success(rewritten)
             } catch (e: CancellationException) {
@@ -186,6 +198,18 @@ object MapStyleLoader {
         }
     }
 
+    internal fun shouldKeepLayer(
+        id: String,
+        type: String = "",
+        hasFillOrLinePattern: Boolean = false,
+    ): Boolean {
+        if (id in DROPPED_LAYERS) return false
+        if (DROPPED_PATTERNS.any { it.matches(id) } || type == "fill-extrusion" || hasFillOrLinePattern) {
+            return false
+        }
+        return true
+    }
+
     private fun rewrite(json: String): String {
         val style = JSONObject(json)
         val layers = style.getJSONArray("layers")
@@ -197,9 +221,9 @@ object MapStyleLoader {
             val layer = layers.getJSONObject(i)
             val id = layer.optString("id")
             if (id in DROPPED_LAYERS) continue
-            if (DROPPED_PATTERNS.any { it.matches(id) } || layer.optString("type") == "fill-extrusion" ||
-                layer.optJSONObject("paint")?.let { it.has("fill-pattern") || it.has("line-pattern") } == true
-            ) {
+            val type = layer.optString("type")
+            val hasPattern = layer.optJSONObject("paint")?.let { it.has("fill-pattern") || it.has("line-pattern") } == true
+            if (!shouldKeepLayer(id, type, hasPattern)) {
                 dropped++
                 continue
             }

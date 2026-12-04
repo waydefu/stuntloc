@@ -28,9 +28,9 @@ import dev.stuntloc.ui.theme.rememberReducedMotion
  * lambda.
  */
 @Composable
-fun SegmentedLoader(label: String, modifier: Modifier = Modifier) {
+fun SegmentedLoader(label: String, modifier: Modifier = Modifier, active: Boolean = true) {
     val reducedMotion = rememberReducedMotion()
-    val step = if (reducedMotion) {
+    val step = if (!active || reducedMotion) {
         rememberUpdatedState((SEGMENTS / 2).toFloat())
     } else {
         rememberInfiniteTransition(label = "loader").animateFloat(
@@ -41,7 +41,7 @@ fun SegmentedLoader(label: String, modifier: Modifier = Modifier) {
         )
     }
     Column(modifier) {
-        ScrambleText(label, style = UnitStyle, color = StuntColors.Brand)
+        ScrambleText(label, style = UnitStyle, color = StuntColors.Brand, durationMs = if (active) 350 else 0)
         Spacer(Modifier.height(8.dp))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
             val gapPx = 3.dp.toPx()
