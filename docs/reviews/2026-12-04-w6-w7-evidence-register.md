@@ -1,13 +1,12 @@
 # W6/W7 — evidence register and release gate
 
-2026-12-04 Asia/Taipei. Track #17–24. All rows remain open until exact-head review and the required evidence exist. PR #26 is green at c8135cc5; PR #27 is a candidate stacked on #26. This document and CI evidence tooling are independent of the product stack.
+2026-12-04 Asia/Taipei. Updated after #12/#25–28 merged. Track #17–24; all remain open pending required evidence. Implementation merge, CI verification and device acceptance are separate statuses.
 
 ## Scope and source baselines
 
-- Main: 237ad6aeb444e2212da39783f2cd7b47522f3385 (merged #16, core and Android CI green).
-- #25: bace2371985576f349fc132f084d91aedadcb245, documentation-only, green, not merged.
-- #26: c8135cc53f1891436715e5bd4d004b687e823a3b, green, not merged; final review and actual UI validation pending.
-- #27 initial head: ecc23c3d6d0c9e81288b904c1261ce66bdba201e, product candidate. Follow current head, not this snapshot alone.
+- Verified main snapshot: `712c8af2c33f55ec61c04f4fc5999d919576376e` (#12); [core-test and android-build PASS](https://github.com/waydefu/stuntloc/actions/runs/47168717140), [java-kotlin PASS](https://github.com/waydefu/stuntloc/actions/runs/47168717135). Android unit tests FROM-CACHE on this docs/rules-only head, previous product CI actually executed them. No open PRs at snapshot; all eight Issues #17–24 open.
+- #16 merged `237ad6ae`; #25 merged `b5c52b7e` (visual baseline); #26 merged `d5f37ff6` (preflight); #27 merged `f34f7f39` (GPX/map/UI candidate); #28 merged `dd207d17` (CI evidence/security); #12 merged `712c8af2` (memory).
+- #27 product [CI](https://github.com/waydefu/stuntloc/actions/runs/47160521486) passed core, Android tests, lint and builds. #28 [CI](https://github.com/waydefu/stuntloc/actions/runs/47161157473), [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47161157468) and [Dependency Review attempt 2](https://github.com/waydefu/stuntloc/actions/runs/47161157576) passed. The first dependency review failed because the dependency graph was disabled; rerun succeeded after enablement. No claim of full dependency coverage or absence of vulnerabilities.
 - Original user-approved reference was available locally and inspected for multilayer casing, directional reflected light, environment depth and metal module plates. No reference bitmap was committed. No fabricated telemetry or location imagery is accepted.
 
 ## Optimization register
@@ -30,10 +29,22 @@
 | OPT-14 | #23 | Configure Compose instrumentation and initial narrow control test; compile instrumentation APK in CI. Additional behavior tests and connected execution pending. |
 | OPT-15 | #17/#23 | Device evidence matrix below; no measured startup/frame/PSS baseline yet. |
 | OPT-16 | #21 | #27 extracts RingHousing; #26 extracts BoundedBlocking and SettingsWriter. Larger structural changes only with an explicit ownership/test benefit. |
-| OPT-17 | #24 | Candidate CodeQL java-kotlin manual build plus dependency review. Confirm CodeQL actually extracts Kotlin; dependency graph coverage and action permissions unverified. |
+| OPT-17 | #24 | Merged CodeQL java-kotlin manual build and dependency review; runs passed. Confirm extraction and dependency graph completeness; do not equate green workflow with absence of vulnerabilities. |
 | OPT-18 | #17/#23 | APK evidence tool groups compressed/uncompressed bytes by ABI, dex, fonts, assets and resources. No blind stripping. |
 | OPT-19 | #24 | APK SHA-256 and exact checkout commit recorded in CI evidence. Release version/signing/provenance still needs maintainer approval; no release. |
 | OPT-20 | #24 | Baseline sampled CI Gradle wall times: docs-only #25 core 18 s / Android 25 s (app unit test FROM-CACHE); #26 latest core 33 s / Android 3m53s. These are build times, not runner billing. Retain existing gates and cancellation; cost sample too small for skipping required builds. |
+
+## Latest build evidence (verified snapshot)
+
+[CI artifact report](https://github.com/waydefu/stuntloc/actions/runs/47168717140) (`android-ci-evidence`, artifact 15756497751) reports:
+
+| APK | Bytes | SHA-256 |
+|---|---:|---|
+| Debug | 83,005,138 | `54d1c80835c5cb3d293025f2018385eac4bf3a1a49c4a73bf8d6490d09a62526` |
+| Release (unsigned) | 45,704,133 | `d3ed9bcecb094005e35e7816e5b7f8a6aae9304da6441955af007e83a3e16d20` |
+| Instrumentation test | 2,472,722 | `dd65ba173159dfcb4aea0b53efbd68d5752ee60b1ba7ff576c2cbd25d0a7893e` |
+
+The uploaded artifact contains evidence reports, not installable APKs. These are build outputs, not a release or a device performance baseline.
 
 ## Device acceptance (NOT_RUN)
 
