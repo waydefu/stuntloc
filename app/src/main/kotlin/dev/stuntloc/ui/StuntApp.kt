@@ -2,7 +2,6 @@ package dev.stuntloc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
@@ -129,8 +128,7 @@ fun StuntApp(
     aboutController: AboutSessionController = AboutSessionStore.controller,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
-    var lastDest by remember { mutableStateOf(Dest.Home) }
-    val go = { to: Dest -> lastDest = dest; dest = to }
+    val go = { to: Dest -> dest = to }
     var overlayStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val topSubOverlay = overlayStack.lastOrNull()?.let { name ->
         ConsoleSubOverlay.entries.firstOrNull { it.name == name }
@@ -207,7 +205,6 @@ fun StuntApp(
     val home = { go(Dest.Home) }
     val anyOverlayOpen = topSubOverlay != null || aboutSnapshot.isVisible
     val slidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
-    val risePx = with(LocalDensity.current) { 8.dp.roundToPx() }
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
         AnimatedContent(
@@ -217,19 +214,9 @@ fun StuntApp(
                 if (reducedMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    when {
-                        // Home has already grown its mask hole over the whole screen (320ms); the picker fades in over
-                        // that full map and rises 8dp.
-                        initialState == Dest.Home && targetState == Dest.Picker ->
-                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { risePx }) togetherWith ExitTransition.KeepUntilTransitionsFinished
-                        // Home comes back at once with its hole at full size and shrinks it (280ms) itself.
-                        initialState == Dest.Picker && targetState == Dest.Home -> EnterTransition.None togetherWith fadeOut(tween(120))
-                        else -> {
-                            val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                            (fadeIn(tween(200, delayMillis = 120)) + slideInHorizontally(tween(200, delayMillis = 120)) { dir * slidePx }) togetherWith
-                                fadeOut(tween(120))
-                        }
-                    }
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(tween(200, delayMillis = 120)) + slideInHorizontally(tween(200, delayMillis = 120)) { dir * slidePx }) togetherWith
+                        fadeOut(tween(120))
                 }
             },
             modifier = Modifier
@@ -242,7 +229,6 @@ fun StuntApp(
                     state = state,
                     target = settings.target,
                     mapState = homeMap,
-                    enteringFromPicker = lastDest == Dest.Picker,
                     onOpenPicker = { go(Dest.Picker) },
                     onStart = actions.startTarget,
                     onStop = actions.stop,
@@ -255,11 +241,11 @@ fun StuntApp(
                     onAllowNotifications = actions.allowNotifications,
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
-                    tiles = { openPicker ->
+                    tiles = {
                         MenuTiles(
                             listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
                                 .map { (target, icon) ->
-                                    MenuTile(stringResource(target.label), icon) { if (target == Dest.Picker) openPicker() else go(target) }
+                                    MenuTile(stringResource(target.label), icon) { go(target) }
                                 },
                             Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                         )

@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -57,7 +56,6 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -68,7 +66,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
@@ -101,7 +98,6 @@ import dev.stuntloc.ui.theme.rememberRunningMotion
 import java.util.Locale
 import androidx.compose.ui.unit.Dp
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,19 +123,14 @@ private val BELOW_RING = 84.dp
  * The home screen (DESIGN.md §6.11.3): the push count, the status lamp, and the 60-cell clock ring around a dark
  * map, with the amber band (coordinates, main action) at the bottom of the disc and three readouts under it.
  *
- * The map fills the screen behind a `bg.field` mask with a round hole, so the map's renderer is irrelevant: the
- * mask is plain Compose drawing on top. Opening the picker grows the hole to the screen diagonal (320ms); coming
- * back from it shrinks it again (280ms).
- *
- * Motion rules (§6.8): nothing here reads an animated value in composition — the ring, the head and the mask
- * read theirs in draw lambdas; the second ticker and the push watcher exist only while running and RESUMED.
+ * The map fills the screen behind a Compose mask. Its aperture stays at the ring radius through page changes.
+ * The ring and head read animated values in draw lambdas. The ticker and push watcher run while RESUMED.
  */
 @Composable
 fun HomeScreen(
     state: MockState,
     target: LatLng,
     mapState: MapState?,
-    enteringFromPicker: Boolean,
     onOpenPicker: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -150,7 +141,7 @@ fun HomeScreen(
     onAllowBackground: () -> Unit,
     notificationMissing: Boolean,
     onAllowNotifications: () -> Unit,
-    tiles: @Composable (openPicker: () -> Unit) -> Unit,
+    tiles: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     styleError: String? = null,
     onRetryStyle: (() -> Unit)? = null,
@@ -159,7 +150,6 @@ fun HomeScreen(
     val resumed = rememberIsResumed()
     val reducedMotion = rememberReducedMotion()
     val motion = rememberRunningMotion(running != null)
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val band = BAND_HEIGHT * density.fontScale.coerceIn(1f, 1.35f)
 
@@ -171,24 +161,6 @@ fun HomeScreen(
     val rootSize = remember { mutableStateOf(Size.Zero) }
     val ringCentreInRoot = remember { mutableStateOf(Offset.Unspecified) }
     val holeRadius = remember { mutableFloatStateOf(0f) }
-
-    // 0 = hole at the ring, 1 = hole past the screen corners.
-    val reveal = remember { Animatable(if (enteringFromPicker && !reducedMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (enteringFromPicker) {
-            if (reducedMotion) reveal.snapTo(0f) else reveal.animateTo(0f, tween(280, easing = EnterEasing))
-        }
-    }
-    val openPicker: () -> Unit = {
-        if (reducedMotion) {
-            onOpenPicker()
-        } else {
-            scope.launch {
-                reveal.animateTo(1f, tween(320, easing = EnterEasing))
-                onOpenPicker()
-            }
-        }
-    }
 
     val clock = rememberClockRing(running, resumed, reducedMotion)
 
@@ -246,9 +218,8 @@ fun HomeScreen(
                     if (!c.isSpecified) {
                         drawRect(ambient)
                     } else {
-                        val r = lerp(holeRadius.floatValue, hypot(size.width, size.height), reveal.value)
                         hole.reset()
-                        hole.addOval(Rect(c, r))
+                        hole.addOval(Rect(c, holeRadius.floatValue))
                         clipPath(hole, ClipOp.Difference) {
                             drawRect(ambient)
                             drawRect(wash)
@@ -259,7 +230,7 @@ fun HomeScreen(
             },
         )
 
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val outerWidth = maxWidth
             val outerHeight = maxHeight
             val compactScroll = outerHeight < 600.dp || outerWidth < 352.dp || density.fontScale > 1.3f
@@ -305,7 +276,7 @@ fun HomeScreen(
                             mapState = mapState,
                             styleError = styleError,
                             onRetryStyle = onRetryStyle,
-                            openPicker = openPicker,
+                            openPicker = onOpenPicker,
                             onStart = onStart,
                             onStop = onStop,
                             onRequestPermission = onRequestPermission,
@@ -332,7 +303,7 @@ fun HomeScreen(
                             mapState = mapState,
                             styleError = styleError,
                             onRetryStyle = onRetryStyle,
-                            openPicker = openPicker,
+                            openPicker = onOpenPicker,
                             onStart = onStart,
                             onStop = onStop,
                             onRequestPermission = onRequestPermission,
@@ -344,7 +315,7 @@ fun HomeScreen(
                     }
                 }
 
-                tiles(openPicker)
+                tiles()
             }
         }
     }
