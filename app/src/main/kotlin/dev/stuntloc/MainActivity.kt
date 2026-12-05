@@ -74,12 +74,44 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 
 /** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
-private data class PushRequest(
+internal data class PushRequest(
     val points: List<LatLng>,
     val source: MockSource,
     val speedMps: Double = 0.0,
     val loop: Boolean = false,
-)
+) {
+    fun saveTo(state: Bundle) {
+        val point = points.singleOrNull() ?: return
+        state.putString(SOURCE, source.name)
+        state.putDouble(LATITUDE, point.lat)
+        state.putDouble(LONGITUDE, point.lon)
+        state.putDouble(SPEED_MPS, speedMps)
+        state.putBoolean(LOOP, loop)
+    }
+
+    companion object {
+        private const val SOURCE = "pending_source"
+        private const val LATITUDE = "pending_lat"
+        private const val LONGITUDE = "pending_lon"
+        private const val SPEED_MPS = "pending_speed_mps"
+        private const val LOOP = "pending_loop"
+
+        fun restoreFrom(state: Bundle): PushRequest? {
+            val sourceName = state.getString(SOURCE) ?: return null
+            if (!state.containsKey(LATITUDE) || !state.containsKey(LONGITUDE)) return null
+            val speedMps = state.getDouble(SPEED_MPS, 0.0)
+            if (!speedMps.isFinite() || speedMps < 0.0) return null
+            return runCatching {
+                PushRequest(
+                    points = listOf(LatLng(state.getDouble(LATITUDE), state.getDouble(LONGITUDE))),
+                    source = MockSource.valueOf(sourceName),
+                    speedMps = speedMps,
+                    loop = state.getBoolean(LOOP, false),
+                )
+            }.getOrNull()
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -121,22 +153,7 @@ class MainActivity : ComponentActivity() {
         refreshCapabilities()
         if (savedInstanceState != null) {
             awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
-            val sourceName = savedInstanceState.getString(STATE_PENDING_SOURCE)
-            if (sourceName != null &&
-                savedInstanceState.containsKey(STATE_PENDING_LAT) &&
-                savedInstanceState.containsKey(STATE_PENDING_LON)
-            ) {
-                val source = runCatching { MockSource.valueOf(sourceName) }.getOrNull()
-                val point = runCatching {
-                    LatLng(
-                        savedInstanceState.getDouble(STATE_PENDING_LAT),
-                        savedInstanceState.getDouble(STATE_PENDING_LON),
-                    )
-                }.getOrNull()
-                if (source != null && point != null) {
-                    pending = PushRequest(listOf(point), source)
-                }
-            }
+            pending = PushRequest.restoreFrom(savedInstanceState)
             if (MockStateHolder.state.value.isGateState() && pending == null) {
                 awaitingDevOptions = false
                 MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
@@ -230,12 +247,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_AWAITING_DEV_OPTIONS, awaitingDevOptions)
-        pending?.takeIf { it.points.size == 1 }?.let { req ->
-            val point = req.points.first()
-            outState.putString(STATE_PENDING_SOURCE, req.source.name)
-            outState.putDouble(STATE_PENDING_LAT, point.lat)
-            outState.putDouble(STATE_PENDING_LON, point.lon)
-        }
+        pending?.saveTo(outState)
     }
 
     /**
@@ -439,9 +451,6 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
-        private const val STATE_PENDING_SOURCE = "pending_source"
-        private const val STATE_PENDING_LAT = "pending_lat"
-        private const val STATE_PENDING_LON = "pending_lon"
     }
 }
 
