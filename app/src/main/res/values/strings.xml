@@ -110,6 +110,11 @@
     <string name="settings_reread_warning">重看使用聲明</string>
     <string name="settings_tech">技術細節</string>
     <string name="settings_license">開源授權</string>
+    <string name="settings_developer_open">開發人員</string>
+    <string name="settings_developer_close">收起開發人員選項</string>
+    <string name="settings_show_mock_readback">顯示 isMock 回讀</string>
+    <string name="settings_mock_readback_verified">上次通過驗證的 GPS 回讀：isMock = true</string>
+    <string name="settings_mock_readback_unverified">目前沒有通過驗證的 GPS 回讀。</string>
     <string name="settings_look_title">外觀</string>
     <string name="settings_panel">面板顏色</string>
     <string name="panel_system">跟隨系統</string>

@@ -321,6 +321,7 @@ fun StuntApp(
                             mapStyleWrite = settingsWriteStatus[SettingsField.MapStyle],
                             writeSessionId = settingsWriteStatus.sessionId,
                             panelWrite = settingsWriteStatus[SettingsField.PanelMode],
+                            mockReadbackVerified = running?.verified == true,
                         )
                     }
                 }

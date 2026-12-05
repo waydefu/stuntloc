@@ -1,5 +1,6 @@
 package dev.stuntloc.ui
 
+import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +28,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
@@ -42,6 +46,7 @@ import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.SectionHeading
 import dev.stuntloc.ui.components.Segment
 import dev.stuntloc.ui.components.inkFieldColors
+import dev.stuntloc.ui.components.inkSwitchColors
 import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.ReadoutStyle
 import androidx.compose.foundation.clickable
@@ -77,6 +82,7 @@ fun SettingsScreen(
     mapStyleWrite: SettingsWrite? = null,
     panelWrite: SettingsWrite? = null,
     writeSessionId: String = "",
+    mockReadbackVerified: Boolean = false,
 ) {
     var draft by rememberSaveable(stateSaver = MapStyleDraftSaver) {
         mutableStateOf(MapStyleDraft(settings.mapStyleUrl))
@@ -208,7 +214,58 @@ fun SettingsScreen(
         LinkRow(stringResource(R.string.settings_tech), onTech)
         Spacer(Modifier.height(2.dp))
         LinkRow(stringResource(R.string.settings_license), onLicense)
+        DeveloperLocationDiagnostics(mockReadbackVerified)
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+internal fun DeveloperLocationDiagnostics(mockReadbackVerified: Boolean) {
+    val applicationFlags = LocalContext.current.applicationInfo.flags
+    if ((applicationFlags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var showMockReadback by rememberSaveable { mutableStateOf(false) }
+
+    Spacer(Modifier.height(12.dp))
+    EfButton(
+        stringResource(if (expanded) R.string.settings_developer_close else R.string.settings_developer_open),
+        onClick = { expanded = !expanded },
+    )
+    if (expanded) {
+        Spacer(Modifier.height(6.dp))
+        DarkRow {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = showMockReadback,
+                        role = Role.Switch,
+                        onValueChange = { showMockReadback = it },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.settings_show_mock_readback),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StuntColors.TextPrimary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = showMockReadback, onCheckedChange = null, colors = inkSwitchColors())
+            }
+            if (showMockReadback) {
+                Text(
+                    stringResource(
+                        if (mockReadbackVerified) R.string.settings_mock_readback_verified
+                        else R.string.settings_mock_readback_unverified,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StuntColors.TextSecondary,
+                )
+            }
+        }
     }
 }
 
