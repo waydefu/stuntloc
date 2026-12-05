@@ -63,6 +63,15 @@ class MockStateHolderTest {
     }
 
     @Test
+    fun unconfirmedCleanupBlocksStartingAnotherRun() {
+        val cleanup = MockState.Failed("Location recovery unconfirmed", needsCleanup = true)
+        MockStateHolder.set(cleanup)
+
+        assertFalse(MockStateHolder.tryStart())
+        assertEquals(cleanup, MockStateHolder.state.value)
+    }
+
+    @Test
     fun `STL-08 tryStop succeeds only from Starting and Running`() {
         MockStateHolder.set(MockState.Starting)
         assertTrue(MockStateHolder.tryStop())

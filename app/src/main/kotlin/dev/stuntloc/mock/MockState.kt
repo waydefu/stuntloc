@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class MockSource { Fixed, Route, Joystick, Scenario }
 
 sealed interface MockState {
+    val needsCleanup: Boolean get() = false
 
     /** Nothing is being pushed. */
     data object Idle : MockState
@@ -56,7 +57,7 @@ sealed interface MockState {
     /** Service teardown is draining in-flight pushes/probes and removing test providers. */
     data object Stopping : MockState
 
-    data class Failed(val reason: String) : MockState
+    data class Failed(val reason: String, override val needsCleanup: Boolean = false) : MockState
 }
 
 /**
@@ -76,12 +77,12 @@ object MockStateHolder {
 
     /**
      * Atomically transitions from a non-transitioning state into [MockState.Starting].
-     * Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress.
+     * Rejects starts during a transition or while provider cleanup is still unconfirmed.
      */
     internal fun tryStart(): Boolean {
         while (true) {
             val current = _state.value
-            if (current is MockState.Starting || current is MockState.Stopping) return false
+            if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return false
             if (_state.compareAndSet(current, MockState.Starting)) return true
         }
     }

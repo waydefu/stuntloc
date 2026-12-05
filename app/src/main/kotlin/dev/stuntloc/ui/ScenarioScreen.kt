@@ -185,7 +185,7 @@ fun ScenarioScreen(
                         order = n,
                         onClick = { onPush(scenario.position) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        enabled = state !is MockState.Starting && state !is MockState.Stopping,
+                        enabled = state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
                     )
                 }
             }

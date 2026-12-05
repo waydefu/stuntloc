@@ -3,9 +3,7 @@ package dev.stuntloc
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.util.Log
-import dev.stuntloc.mock.CleanupResult
-import dev.stuntloc.mock.MockEngine
+import dev.stuntloc.mock.MockService
 
 class StuntLocApp : Application() {
 
@@ -13,16 +11,7 @@ class StuntLocApp : Application() {
         super.onCreate()
         createPushChannel()
         // Do not assume the OS removed test providers after a force-stop, crash or reinstall.
-        // Without OP_MOCK_LOCATION, removeTestProvider throws SecurityException and cleanup cannot be verified.
-        when (val cleanup = MockEngine(this).removeLeftovers()) {
-            CleanupResult.Cleaned -> Unit
-            is CleanupResult.Failed -> {
-                val details = cleanup.failures.entries.joinToString { (provider, error) ->
-                    "$provider: ${error.javaClass.simpleName}"
-                }
-                Log.w(TAG, "Leftover mock provider cleanup unverified on startup ($details)")
-            }
-        }
+        MockService.recoverMockProviders(this)
     }
 
     /**
@@ -42,7 +31,6 @@ class StuntLocApp : Application() {
     }
 
     companion object {
-        private const val TAG = "StuntLocApp"
         const val PUSH_CHANNEL_ID = "push"
     }
 }

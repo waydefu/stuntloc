@@ -565,7 +565,11 @@ private fun Band(
         MockState.NeedLocationPermission -> R.string.need_permission_action to onRequestPermission
         MockState.NeedLocationEnabled -> R.string.need_location_enabled_action to onOpenLocationSettings
         MockState.NeedDevOptionsSelection -> R.string.need_dev_options_action to onOpenDevOptions
-        is MockState.Failed -> R.string.home_start to onStart
+        is MockState.Failed -> if (state.needsCleanup) {
+            R.string.cleanup_retry to onStop
+        } else {
+            R.string.home_start to onStart
+        }
         MockState.Idle,
         MockState.Starting,
         MockState.Stopping,

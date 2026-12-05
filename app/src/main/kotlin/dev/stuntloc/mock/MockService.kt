@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -32,6 +33,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * In-process handoff table for route coordinates passed to [MockService].
@@ -41,7 +43,7 @@ import kotlinx.coroutines.launch
 internal object RoutePayloadStore {
     const val MAX_ROUTE_POINTS: Int = 200_000
 
-    private data class Entry(val token: Long, val points: List<LatLng>)
+    private data class Entry(val token: Long, val points: List<LatLng>?)
 
     private val nextToken = AtomicLong(1L)
     private val slot = AtomicReference<Entry?>(null)
@@ -53,10 +55,16 @@ internal object RoutePayloadStore {
         return token
     }
 
+    fun isCurrent(token: Long): Boolean = slot.get()?.token == token
+
+    fun hasCurrent(): Boolean = slot.get() != null
+
     fun take(token: Long): List<LatLng>? {
         val entry = slot.get() ?: return null
         if (entry.token != token) return null
-        return if (slot.compareAndSet(entry, null)) entry.points else null
+        val points = entry.points ?: return null
+        // Keep the request identity after transferring its route to the service.
+        return if (slot.compareAndSet(entry, entry.copy(points = null))) points else null
     }
 
     fun remove(token: Long) {
@@ -91,6 +99,7 @@ class MockService : LifecycleService() {
     private lateinit var engine: MockEngine
     private lateinit var probe: MockProbe
     private var loop: Job? = null
+    private var activeToken: Long? = null
 
     /**
      * Whether any test provider was potentially registered by this service instance.
@@ -103,11 +112,8 @@ class MockService : LifecycleService() {
     @Volatile private var stallUntil = 0L
 
     /**
-     * Orders "stop" and "restart" against "publish". The loop runs on Dispatchers.Default, so onDestroy and the loop
-     * really run in parallel: on 2026-12-02 the loop posted its notification 215 ms after onDestroy, leaving an
-     * ONGOING, non-foreground notification the user could not swipe away. Cancelling the job is not enough —
-     * cancellation is only observed at the next suspension point, and notify() is not one. Once the gate is stopped,
-     * or a newer start has begun, an old loop can publish no state, no notification, and cannot stopSelf().
+     * Drains background provider operations before restarting or tearing down the service. UI state and
+     * notifications are committed on Main, with the same request identity used by the Activity handoff.
      */
     private val gate = SessionGate()
 
@@ -142,26 +148,32 @@ class MockService : LifecycleService() {
             return START_NOT_STICKY
         }
 
-        val request = intent?.let(Request::from) ?: run {
-            val session = gate.begin()
-            end(session, MockState.Failed("沒有收到推送參數"))
+        val token = intent?.getLongExtra(EXTRA_ROUTE_TOKEN, 0L) ?: 0L
+        if (!RoutePayloadStore.isCurrent(token)) {
+            // A stopped or replaced request may still be queued by Android.
+            if (!RoutePayloadStore.hasCurrent()) stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        // From here the old loop (if any) is superseded: it may finish its current call but publishes nothing.
+        if (activeToken == token) return START_NOT_STICKY
+        val request = intent?.let { Request.from(it, token) } ?: run {
+            end(token, MockState.Failed("沒有收到推送參數"))
+            return START_NOT_STICKY
+        }
+        activeToken = token
         val session = gate.begin()
         if (MockStateHolder.state.value !is MockState.Starting) {
-            gate.ifCurrent(session) { MockStateHolder.set(MockState.Starting) }
+            MockStateHolder.set(MockState.Starting)
         }
 
         // 1. Permission, before startForeground. Getting this order wrong is a crash, not a warning.
         if (!hasLocationPermission()) {
-            end(session, MockState.NeedLocationPermission)
+            end(token, MockState.NeedLocationPermission)
             return START_NOT_STICKY
         }
 
         // 2. Location services on system-wide, or the providers go nowhere.
         if (!engine.isLocationEnabled()) {
-            end(session, MockState.NeedLocationEnabled)
+            end(token, MockState.NeedLocationEnabled)
             return START_NOT_STICKY
         }
 
@@ -176,7 +188,7 @@ class MockService : LifecycleService() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
-            end(session, MockState.Failed("前景服務啟動失敗：${e.javaClass.simpleName}"))
+            end(token, MockState.Failed("前景服務啟動失敗：${e.javaClass.simpleName}"))
             return START_NOT_STICKY
         }
 
@@ -186,14 +198,14 @@ class MockService : LifecycleService() {
         previous?.cancel()
 
         val startResult = gate.runIfCurrent(session) {
-            engine.start().also { result ->
-                if (result.isSuccess || result.exceptionOrNull() !is SecurityException) {
-                    providersStarted = true
-                }
-                if (result.isSuccess) {
-                    @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
-                    wakeLock.acquire()
-                }
+            runCatching {
+                if (!engine.isMockLocationAllowed()) throw SecurityException("Mock location AppOp is not allowed")
+                // Record the obligation before touching either provider, including across process death.
+                check(cleanupPreferences(this).edit().putBoolean(CLEANUP_PENDING, true).commit())
+                providersStarted = true
+                engine.start().getOrThrow()
+                @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
+                wakeLock.acquire()
             }
         } ?: return START_NOT_STICKY
 
@@ -204,7 +216,7 @@ class MockService : LifecycleService() {
             } else {
                 MockState.Failed("註冊模擬提供者失敗：${it.javaClass.simpleName}")
             }
-            end(session, failureState)
+            end(token, failureState)
             return START_NOT_STICKY
         }
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
@@ -220,29 +232,33 @@ class MockService : LifecycleService() {
                 // Never two loops pushing at once: the old one must be out of its binder call before this one starts.
                 previous?.join()
                 val walker = RouteWalker(request.points)
-                run(request, walker, session)
+                run(request, walker, session, token)
                 // Returning is the normal exit once the session ended (stop, restart or end()); anything else is a bug.
-                gate.ifCurrent(session) { Log.w(TAG, "push loop returned without stopping the service") }
+                if (RoutePayloadStore.isCurrent(token)) {
+                    Log.w(TAG, "push loop returned without stopping the service")
+                }
             } catch (e: CancellationException) {
                 Log.w(TAG, "push loop cancelled: ${e.message}", e)
                 throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "push loop failed", t)
-                end(session, MockState.Failed("推送迴圈中斷：${t.javaClass.simpleName}"))
+                end(token, MockState.Failed("推送迴圈中斷：${t.javaClass.simpleName}"))
             }
         }
         return START_NOT_STICKY
     }
 
-    /** Ends [session] with [state] — only if it is still the current one, so a superseded loop cannot stop a newer run. */
-    private fun end(session: Long, state: MockState) {
-        gate.ifCurrent(session) {
+    private fun end(token: Long, state: MockState) {
+        // Validate and finish on the same dispatcher that accepts new start/stop requests.
+        lifecycleScope.launch(Dispatchers.Main.immediate) {
+            if (!RoutePayloadStore.isCurrent(token)) return@launch
+            RoutePayloadStore.remove(token)
             MockStateHolder.set(state)
             stopSelf()
         }
     }
 
-    private suspend fun run(request: Request, walker: RouteWalker, session: Long) {
+    private suspend fun run(request: Request, walker: RouteWalker, session: Long, token: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         var pushes = 0L
         var verified = false
@@ -250,7 +266,7 @@ class MockService : LifecycleService() {
 
         // The first iteration probes rather than pushes blind, so a missing AppOps grant surfaces immediately
         // instead of after ten seconds of apparent success.
-        while (currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && RoutePayloadStore.isCurrent(token)) {
             if (SystemClock.elapsedRealtime() < stallUntil) {
                 delay(PUSH_INTERVAL_MS)
                 continue
@@ -283,7 +299,7 @@ class MockService : LifecycleService() {
                         } else {
                             "未讀回任何位置，請確認開發人員選項與定位服務"
                         }
-                        end(session, MockState.Failed(reason))
+                        end(token, MockState.Failed(reason))
                         return
                     }
                     MockProbe.Result.StaleReadback -> {
@@ -292,17 +308,17 @@ class MockService : LifecycleService() {
                         } else {
                             "讀回過期位置，本次推送未生效，請確認開發人員選項與定位服務"
                         }
-                        end(session, MockState.Failed(reason))
+                        end(token, MockState.Failed(reason))
                         return
                     }
                     MockProbe.Result.PositionMismatch -> {
-                        end(session, MockState.Failed("讀回座標與推送值不符，無法確認模擬定位生效"))
+                        end(token, MockState.Failed("讀回座標與推送值不符，無法確認模擬定位生效"))
                         return
                     }
                     // Never reported as verified: a location without the mock flag is the one thing this tool must
                     // not produce, so the run stops and says so instead of carrying on.
                     MockProbe.Result.UnflaggedReadback -> {
-                        end(session, MockState.Failed("讀回的位置沒有模擬標記（isMock = false），已停止"))
+                        end(token, MockState.Failed("讀回的位置沒有模擬標記（isMock = false），已停止"))
                         return
                     }
                     is MockProbe.Result.Error -> {
@@ -314,7 +330,7 @@ class MockService : LifecycleService() {
                             else ->
                                 MockState.Failed("推送或讀回失敗：${result.cause.javaClass.simpleName}")
                         }
-                        end(session, nextState)
+                        end(token, nextState)
                         return
                     }
                 }
@@ -332,7 +348,7 @@ class MockService : LifecycleService() {
                         else ->
                             MockState.Failed("推送被拒：${it.javaClass.simpleName}")
                     }
-                    end(session, nextState)
+                    end(token, nextState)
                     return
                 }
             }
@@ -342,7 +358,8 @@ class MockService : LifecycleService() {
             val notification = buildNotification(target, verified, completed)
             trace(pushes, "notification built")
             val pushElapsedMs = SystemClock.elapsedRealtime()
-            val published = gate.ifCurrent(session) {
+            val published = withContext(Dispatchers.Main.immediate) {
+                if (!RoutePayloadStore.isCurrent(token)) return@withContext false
                 MockStateHolder.set(
                     MockState.Running(
                         current = target,
@@ -358,6 +375,7 @@ class MockService : LifecycleService() {
                     ),
                 )
                 notify(notification)
+                true
             }
             if (!published) return
             trace(pushes, "published")
@@ -368,8 +386,9 @@ class MockService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        RoutePayloadStore.clear()
-        MockStateHolder.tryStop()
+        activeToken?.let(RoutePayloadStore::remove)
+        val newerRequestPending = RoutePayloadStore.hasCurrent()
+        if (!newerRequestPending) MockStateHolder.tryStop()
         // First: mark the gate stopped immediately, wait for any active push/verify/publish to drain, then clean up
         // notifications, wakelock and test providers strictly after the last resource operation finishes.
         val cleanup = gate.stop {
@@ -383,6 +402,17 @@ class MockService : LifecycleService() {
             engine.stop()
         }
 
+        val pendingCleanup = cleanupPreferences(this).getBoolean(CLEANUP_PENDING, false)
+        if (cleanup is CleanupResult.Cleaned) clearCleanupMarker(this)
+        if (newerRequestPending) {
+            if (cleanup is CleanupResult.Failed && pendingCleanup) {
+                // The replacement must not conceal an unresolved cleanup from this service.
+                RoutePayloadStore.clear()
+                MockStateHolder.set(cleanupFailure(this, cleanup))
+            }
+            super.onDestroy()
+            return
+        }
         when (cleanup) {
             CleanupResult.Cleaned -> {
                 providersStarted = false
@@ -393,7 +423,7 @@ class MockService : LifecycleService() {
             }
             is CleanupResult.Failed -> {
                 val current = MockStateHolder.state.value
-                val onlySecurityBeforeStart = !providersStarted &&
+                val onlySecurityBeforeStart = !providersStarted && !pendingCleanup &&
                     (current is MockState.NeedLocationPermission ||
                         current is MockState.NeedLocationEnabled ||
                         current is MockState.NeedDevOptionsSelection) &&
@@ -401,13 +431,7 @@ class MockService : LifecycleService() {
                 if (onlySecurityBeforeStart) {
                     Log.w(TAG, "cleanup unconfirmed before providers started: ${cleanup.failures.keys}")
                 } else {
-                    val details = cleanup.failures.entries.joinToString { (provider, error) ->
-                        "$provider: ${error.javaClass.simpleName}"
-                    }
-                    Log.e(TAG, "cleanup failed: $details")
-                    MockStateHolder.set(
-                        MockState.Failed("停止時清理模擬提供者失敗（$details），真實定位可能尚未恢復"),
-                    )
+                    MockStateHolder.set(cleanupFailure(this, cleanup))
                 }
             }
         }
@@ -493,10 +517,7 @@ class MockService : LifecycleService() {
         val loopRoute: Boolean,
     ) {
         companion object {
-            fun from(intent: Intent): Request? {
-                if (!intent.hasExtra(EXTRA_ROUTE_TOKEN)) return null
-                val token = intent.getLongExtra(EXTRA_ROUTE_TOKEN, -1L)
-                if (token <= 0L) return null
+            fun from(intent: Intent, token: Long): Request? {
                 val points = RoutePayloadStore.take(token) ?: return null
                 if (points.isEmpty()) return null
                 return Request(
@@ -518,6 +539,7 @@ class MockService : LifecycleService() {
         private const val PUSH_INTERVAL_MS = 1_000L
         private const val ACTION_DEBUG_STALL = "dev.stuntloc.DEBUG_STALL"
         private const val DEBUG_STALL_MS = 5_000L
+        private const val CLEANUP_PENDING = "pending"
 
         /** Probe on the first push and every tenth after it. */
         private const val PROBE_EVERY = 10L
@@ -547,6 +569,7 @@ class MockService : LifecycleService() {
                 travelledMetres >= totalMetres
 
         /** Must be called from a visible activity: `location` is a while-in-use foreground service type. */
+        @MainThread
         fun start(
             context: Context,
             points: List<LatLng>,
@@ -581,12 +604,51 @@ class MockService : LifecycleService() {
             context.startService(Intent(context, MockService::class.java).setAction(ACTION_DEBUG_STALL))
         }
 
+        private fun cleanupPreferences(context: Context) =
+            context.getSharedPreferences("mock_provider_cleanup", Context.MODE_PRIVATE)
+
+        private fun clearCleanupMarker(context: Context) {
+            cleanupPreferences(context).edit().remove(CLEANUP_PENDING).apply()
+        }
+
+        internal fun recoverMockProviders(context: Context) {
+            when (val cleanup = MockEngine(context).stop()) {
+                CleanupResult.Cleaned -> clearCleanupMarker(context)
+                is CleanupResult.Failed -> {
+                    if (cleanupPreferences(context).getBoolean(CLEANUP_PENDING, false)) {
+                        MockStateHolder.set(cleanupFailure(context, cleanup))
+                    } else {
+                        Log.w(TAG, "Startup provider cleanup unconfirmed: ${cleanup.failures.keys}")
+                    }
+                }
+            }
+        }
+
+        private fun cleanupFailure(context: Context, cleanup: CleanupResult.Failed): MockState.Failed {
+            val details = cleanup.failures.entries.joinToString { (provider, error) ->
+                "$provider: ${error.javaClass.simpleName}"
+            }
+            Log.e(TAG, "cleanup failed: $details")
+            return MockState.Failed(context.getString(R.string.cleanup_unconfirmed), needsCleanup = true)
+        }
+
         /** stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why). */
+        @MainThread
         fun stop(context: Context) {
             RoutePayloadStore.clear()
             val transitioned = MockStateHolder.tryStop()
             val stopped = context.stopService(Intent(context, MockService::class.java))
-            if (!stopped && transitioned && MockStateHolder.state.value is MockState.Stopping) {
+            if (stopped) return
+            if (MockStateHolder.state.value.needsCleanup) {
+                val restored = when (val cleanup = MockEngine(context).stop()) {
+                    CleanupResult.Cleaned -> {
+                        clearCleanupMarker(context)
+                        MockState.Idle
+                    }
+                    is CleanupResult.Failed -> cleanupFailure(context, cleanup)
+                }
+                MockStateHolder.set(restored)
+            } else if (transitioned && MockStateHolder.state.value is MockState.Stopping) {
                 MockStateHolder.set(MockState.Idle)
             }
         }

@@ -14,6 +14,7 @@ class MockProbeTest {
         var onReadback: () -> Readback? = { null },
     ) : TestProviderHost {
         override fun isLocationEnabled(): Boolean = true
+        override fun isMockLocationAllowed(): Boolean = true
         override fun addAndEnable(provider: String) = Unit
         override fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?) {
             onPush(position, accuracyM, altitudeM)

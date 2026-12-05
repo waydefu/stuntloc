@@ -1177,6 +1177,19 @@ core/src/main/kotlin/dev/stuntloc/
 | STL-01～04 修正後（244e06e，2026-12-03） | 使用者按開始：probe 第 0、10 次都 `Verified`，每秒一筆；約 12 秒後按停止，`push loop cancelled` 後 gps／network override 都移除，沒有 `Failed`。本輪沒有切到其他 App（背景推送已在 §8 bug 6 驗證）。logcat 裡的 `ForegroundServiceDidNotStartInTimeException` 都早於這版安裝 |
 | M1（STL-05～12）實機驗收（3490751，2026-12-03） | 正常啟停：`isForeground=true`、`types=0x8`、`gps`/`network` 皆 `[mock]`、probe `Verified`、每秒一筆；停止後服務／通知／wakelock／mock override 全清。快速連送兩次 `start` 再 `stop`（STL-05/08）：舊 loop 乾淨取消由新 loop 接手，無重疊推送與殘留。`am force-stop`（STL-11）：wakelock 由系統釋放，但 `gps`/`network [mock]` 確實殘留；重開 App 後 `StuntLocApp.onCreate` 的 `removeLeftovers()` 將兩者清除、恢復真實 provider 且無清理錯誤。`NOT_RUN`：撤銷 `appops`／`POST_NOTIFICATIONS`（未擅改使用者權限設定） |
 
+### 定位停止、快速重啟、單點路線複核（2026-12-06）
+
+候選為 `codex/stuntloc-debug-mock-readback` 工作樹，基準 `42453d8`。F8 Ultra 為 Android 16（API 36）。實測 debug APK SHA-256 為 `da9a76aa948539cfc1e11e2e97c3c4d4a687ccb41975ceec416d018e96114199`。
+
+| 情境 | 證據與結果 |
+|---|---|
+| 推送中撤權後停止 | AppOps 為 `ignore` 時，服務結束並記錄兩個 provider 清理未確認。恢復原授權後，在同一程序重試停止，確認兩個模擬 provider 均移除。PASS。 |
+| 撤權後強制停止與重開 | 冷啟動讀到尚未完成的清理，兩個 provider 的清理未確認均有記錄。恢復授權後重試，確認兩個模擬 provider 均移除。PASS。 |
+| 快速重新啟動 | 兩次啟動均有首筆 GPS probe `Verified`，停止後兩個 provider 與前景服務皆無殘留。F8 抽測 PASS，JVM 測試另驗證新請求在被服務取用之前就會讓舊 token 失效。 |
+| 單點 GPX 待執行請求 | Android Bundle 儀器測試驗證速度與循環的往返保存、舊 Bundle 的預設值、多點路線不寫入 Bundle。3/3 PASS。 |
+
+Android JVM 101/101 通過，debug、instrumentation 與未簽署 release APK 建置成功，debug lint 為 0 錯誤、23 警告。F8 已恢復原 APK、測試 APK 和原本 AppOps 設定，確認無前景推送服務或模擬 provider 殘留。
+
 ### 實機抓到並修掉的 bug
 
 1. **首次點「開始」閃退**：`startForegroundService()` 啟動的服務必須呼叫 `startForeground()`，但沒權限時又不能呼叫。閘門改到 Activity 先檢查。

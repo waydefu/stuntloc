@@ -309,7 +309,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun push(request: PushRequest) {
         val current = MockStateHolder.state.value
-        if (current is MockState.Starting || current is MockState.Stopping) return
+        if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return
         pending = request
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION,

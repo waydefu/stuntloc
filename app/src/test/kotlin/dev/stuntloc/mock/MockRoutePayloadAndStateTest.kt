@@ -75,6 +75,23 @@ class MockRoutePayloadAndStateTest {
     }
 
     @Test
+    fun requestIdentitySurvivesTakeAndIsInvalidatedAtAcceptanceOfReplacement() {
+        val first = RoutePayloadStore.put(listOf(origin))!!
+        assertEquals(listOf(origin), RoutePayloadStore.take(first))
+        assertTrue(RoutePayloadStore.isCurrent(first))
+
+        val second = RoutePayloadStore.put(listOf(origin))!!
+        assertFalse(RoutePayloadStore.isCurrent(first))
+        // A late callback or old service teardown must leave the replacement in place.
+        RoutePayloadStore.remove(first)
+        assertTrue(RoutePayloadStore.isCurrent(second))
+        assertEquals(listOf(origin), RoutePayloadStore.take(second))
+
+        RoutePayloadStore.clear()
+        assertFalse(RoutePayloadStore.isCurrent(second))
+    }
+
+    @Test
     fun `clear discards any unconsumed payload`() {
         val token = RoutePayloadStore.put(listOf(origin))!!
         RoutePayloadStore.clear()

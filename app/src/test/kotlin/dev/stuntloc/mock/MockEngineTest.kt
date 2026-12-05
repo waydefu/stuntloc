@@ -14,6 +14,8 @@ class MockEngineTest {
 
     private class FakeTestProviderHost : TestProviderHost {
         var locationEnabled: Boolean = true
+        var mockAllowed: Boolean = true
+        var afterRemove: () -> Unit = {}
         val registered = linkedSetOf<String>()
         val enabled = linkedSetOf<String>()
         val pushed = mutableListOf<Triple<String, LatLng, Pair<Float, Double?>>>()
@@ -27,6 +29,8 @@ class MockEngineTest {
         var readbackProvider: () -> Readback? = { null }
 
         override fun isLocationEnabled(): Boolean = locationEnabled
+
+        override fun isMockLocationAllowed(): Boolean = mockAllowed
 
         override fun addAndEnable(provider: String) {
             addErrorByProvider(provider)?.let { throw it }
@@ -53,9 +57,11 @@ class MockEngineTest {
         override fun remove(provider: String) {
             removedCalls.add(provider)
             removeErrorByProvider(provider)?.let { throw it }
+            if (!mockAllowed) return // AOSP can return normally when the AppOp is denied.
             if (!registered.remove(provider)) {
                 throw IllegalArgumentException("Provider \"$provider\" unknown")
             }
+            afterRemove()
         }
     }
 
@@ -123,6 +129,34 @@ class MockEngineTest {
         val failed = engine.push(point, 4.5f)
         assertTrue(failed.isFailure)
         assertSame(thrown, failed.exceptionOrNull())
+    }
+
+    @Test
+    fun `silent cleanup denial is not reported as success and can be retried`() {
+        val host = FakeTestProviderHost()
+        val engine = MockEngine(host)
+        assertTrue(engine.start().isSuccess)
+        host.mockAllowed = false
+
+        val failure = assertInstanceOf(CleanupResult.Failed::class.java, engine.stop())
+        assertEquals(setOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER), failure.failures.keys)
+        assertEquals(2, host.registered.size)
+
+        host.mockAllowed = true
+        assertEquals(CleanupResult.Cleaned, engine.stop())
+        assertTrue(host.registered.isEmpty())
+    }
+
+    @Test
+    fun `revocation during cleanup cannot confirm all removals`() {
+        val host = FakeTestProviderHost()
+        val engine = MockEngine(host)
+        assertTrue(engine.start().isSuccess)
+        host.afterRemove = { host.mockAllowed = false }
+
+        val failure = assertInstanceOf(CleanupResult.Failed::class.java, engine.stop())
+        assertEquals(setOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER), failure.failures.keys)
+        assertEquals(setOf(LocationManager.NETWORK_PROVIDER), host.registered)
     }
 
     @Test

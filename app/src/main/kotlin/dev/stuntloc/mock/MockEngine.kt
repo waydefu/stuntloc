@@ -1,9 +1,11 @@
 package dev.stuntloc.mock
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import dev.stuntloc.geo.LatLng
@@ -28,6 +30,7 @@ internal data class Readback(
 /** Minimal platform boundary around [LocationManager] test-provider APIs so [MockEngine] can be unit-tested. */
 internal interface TestProviderHost {
     fun isLocationEnabled(): Boolean
+    fun isMockLocationAllowed(): Boolean
     fun addAndEnable(provider: String)
     fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?)
     fun lastReadback(): Readback?
@@ -50,7 +53,7 @@ internal interface TestProviderHost {
 class MockEngine internal constructor(private val host: TestProviderHost) {
 
     constructor(context: Context) : this(
-        LocationManagerHost(context.getSystemService(LocationManager::class.java)),
+        LocationManagerHost(context),
     )
 
     /**
@@ -65,10 +68,13 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
 
     fun isLocationEnabled(): Boolean = host.isLocationEnabled()
 
+    internal fun isMockLocationAllowed(): Boolean = host.isMockLocationAllowed()
+
     /**
      * Registers the test providers. Replaces any provider of the same name, so calling this twice is harmless.
      */
     fun start(): Result<Unit> = runCatching {
+        requireMockLocationAccess()
         for (provider in providers) {
             host.addAndEnable(provider)
         }
@@ -133,22 +139,45 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
                         Log.w(TAG, "setTestProviderEnabled($provider, false) failed", error)
                     }
                 }
-            runCatching { host.remove(provider) }
-                .onFailure { error ->
-                    if (error !is IllegalArgumentException) {
-                        Log.w(TAG, "removeTestProvider($provider) failed", error)
-                        failures[provider] = error
-                    }
+            runCatching {
+                // A denied AppOp can make removeTestProvider return without removing anything.
+                requireMockLocationAccess()
+                try {
+                    host.remove(provider)
+                } catch (_: IllegalArgumentException) {
+                    // The provider was already absent.
                 }
+                requireMockLocationAccess()
+            }.onFailure { error ->
+                Log.w(TAG, "removeTestProvider($provider) unconfirmed", error)
+                failures[provider] = error
+            }
         }
         return if (failures.isEmpty()) CleanupResult.Cleaned else CleanupResult.Failed(failures)
     }
 
-    private class LocationManagerHost(
-        private val locationManager: LocationManager,
-    ) : TestProviderHost {
+    private fun requireMockLocationAccess() {
+        if (!host.isMockLocationAllowed()) throw SecurityException("Mock location AppOp is not allowed")
+    }
+
+    private class LocationManagerHost(context: Context) : TestProviderHost {
+        private val locationManager = context.getSystemService(LocationManager::class.java)
+        private val appOps = context.getSystemService(AppOpsManager::class.java)
+        private val uid = context.applicationInfo.uid
+        private val packageName = context.packageName
 
         override fun isLocationEnabled(): Boolean = locationManager.isLocationEnabled
+
+        @Suppress("DEPRECATION") // checkOpNoThrow became the supported variant again on API 36.
+        override fun isMockLocationAllowed(): Boolean {
+            val op = AppOpsManager.OPSTR_MOCK_LOCATION
+            val mode = if (Build.VERSION.SDK_INT >= 36) {
+                appOps.checkOpNoThrow(op, uid, packageName)
+            } else {
+                appOps.unsafeCheckOpNoThrow(op, uid, packageName)
+            }
+            return mode == AppOpsManager.MODE_ALLOWED
+        }
 
         override fun addAndEnable(provider: String) {
             // The API 31 overload. The older ten-boolean one still exists but this is the one to build on.

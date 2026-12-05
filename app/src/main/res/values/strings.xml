@@ -37,6 +37,8 @@
     <string name="failed_security">缺少啟動定位前景服務所需的系統權限。</string>
     <string name="failed_route_too_large">路線資料過大，無法傳遞給定位服務，請縮減路線點數後再試。</string>
     <string name="failed_start_runtime">啟動定位服務失敗：%1$s</string>
+    <string name="cleanup_unconfirmed">定位恢復未確認。請重新授權模擬定位後，再重試清理。</string>
+    <string name="cleanup_retry">重試清理</string>
     <string name="failed_pending_cancelled">待執行的定位請求已取消，請重新確認並開始推送。</string>
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
