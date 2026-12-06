@@ -58,25 +58,6 @@ fun Modifier.neonFill(color: Color = StuntColors.Brand, shape: Shape = PanelShap
     }
 }
 
-/** The 45° lattice behind everything, at 9%: one path per size. */
-fun Modifier.neonLattice(color: Color = StuntColors.Brand, step: Dp = 28.dp): Modifier = drawWithCache {
-    val s = step.toPx().coerceAtLeast(1f)
-    val w = size.width
-    val h = size.height
-    val path = Path()
-    var c = -h
-    while (c < w + h) {
-        path.moveTo(c, 0f)
-        path.lineTo(c + h, h)
-        path.moveTo(c + h, 0f)
-        path.lineTo(c, h)
-        c += s
-    }
-    val stroke = Stroke(1.dp.toPx())
-    val tint = color.copy(alpha = LATTICE_ALPHA)
-    onDrawBehind { drawPath(path, tint, style = stroke) }
-}
-
 private fun glowPaint(color: Color, strokeWidth: Float, radius: Float, fill: Boolean) =
     android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = if (fill) android.graphics.Paint.Style.FILL else android.graphics.Paint.Style.STROKE
@@ -87,4 +68,3 @@ private fun glowPaint(color: Color, strokeWidth: Float, radius: Float, fill: Boo
 
 private val GLOW_RADIUS = 6.dp
 private const val GLOW_ALPHA = 0.55f
-private const val LATTICE_ALPHA = 0.09f

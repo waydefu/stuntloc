@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,8 +61,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,9 +109,8 @@ import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
 import dev.stuntloc.ui.theme.rememberReducedMotion
 import dev.stuntloc.ui.theme.rememberRunningMotion
 import java.util.Locale
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.MapState
@@ -196,10 +199,19 @@ fun HomeScreen(
             Box(
                 (if (compact) Modifier.height(COMPACT_MAP_HEIGHT) else Modifier.weight(1f))
                     .fillMaxWidth()
-                    .onGloballyPositioned { areaBounds.value = it.boundsInRoot() }
-                    // The map takes no gestures; a tap anywhere on it opens the picker.
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tab_picker), onClick = onOpenPicker),
+                    // shortcut: in compact mode a half-scrolled window clips these bounds, so the dot drifts off the
+                    // camera point until it scrolls back; fine for the small-screen fallback, revisit if it is not.
+                    .onGloballyPositioned { areaBounds.value = it.boundsInRoot() },
             ) {
+                // The map takes no gestures; a tap on it opens the picker. A sibling under the cards, not their
+                // ancestor, so a tap or a TalkBack focus on a card never lands on it.
+                val pickerLabel = stringResource(R.string.tab_picker)
+                Spacer(
+                    Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = pickerLabel }
+                        .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker),
+                )
                 if (mapFailed) {
                     StyleError(styleError.orEmpty(), onRetryStyle, Modifier.align(Alignment.Center))
                 } else {
@@ -411,17 +423,24 @@ private fun rememberPushMeter(running: MockState.Running?, live: Boolean): PushM
     return meter
 }
 
-/** 0 → 1 once per push while [live]; 1 means no ring. */
+/**
+ * 0 → 1 once per new push while [live]; 1 means no ring. The count seen on (re)entering Home or on resuming is a
+ * baseline, not a push, so coming back to a stalled run never shows a ring.
+ */
 @Composable
 private fun rememberPulse(pushCount: Long?, live: Boolean, reducedMotion: Boolean): Animatable<Float, AnimationVector1D> {
     val pulse = remember { Animatable(1f) }
-    if (live && pushCount != null && !reducedMotion) {
-        LaunchedEffect(pushCount) {
+    val last = remember { longArrayOf(pushCount ?: -1L) }
+    val animate = live && !reducedMotion
+    LaunchedEffect(pushCount, animate) {
+        val fresh = pushCount != null && pushCount != last[0]
+        last[0] = pushCount ?: -1L
+        if (fresh && animate) {
             pulse.snapTo(0f)
             pulse.animateTo(1f, tween(PULSE_MS, easing = LinearOutSlowInEasing))
+        } else {
+            pulse.snapTo(1f)
         }
-    } else {
-        LaunchedEffect(Unit) { pulse.snapTo(1f) }
     }
     return pulse
 }
@@ -546,7 +565,7 @@ private fun AlertCard(message: String, colour: Color, detail: String? = null, ac
             .padding(start = HAZARD_WIDTH + 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -666,22 +685,32 @@ private fun MainKey(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MainKeyStyle, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            label,
+            style = MainKeyStyle,
+            color = ink,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            // Gate fixes are long ("▶ 開啟開發人員選項"): shrink at large fonts rather than cut.
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MainKeyStyle.fontSize),
+        )
     }
 }
 
 /**
- * The main key at the bottom centre, two keys level with it at the edges and two raised on a 42° arc between:
- * every key at least [ARC_GAP] from the main key, so a thumb aiming for one never lands on stop.
+ * The main key at the bottom centre, two keys level with it at the edges and two raised on the same arc between:
+ * every key's box at least [ARC_GAP] from the main key's, so a thumb aiming for one never lands on stop.
+ * Screen readers get the main key first, then the keys in list order, not the geometric order.
  */
 @Composable
 private fun ThumbArc(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Unit) {
     Layout(
         content = {
-            mainKey(Modifier)
-            keys.forEach { ArcKey(it) }
+            mainKey(Modifier.semantics { traversalIndex = -1f })
+            keys.forEachIndexed { i, key -> ArcKey(key, Modifier.semantics { traversalIndex = i.toFloat() }) }
         },
-        modifier = Modifier.fillMaxWidth().drawWithCache {
+        modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true }.drawWithCache {
             val g = arcGeometry(size.width, this)
             val guide = Stroke(1.dp.toPx())
             onDrawBehind {
@@ -735,11 +764,12 @@ private fun arcGeometry(width: Float, density: Density): ArcGeometry = with(dens
     val key = KEY.toPx()
     val mainW = mainKeyWidth(width.toDp()).toPx()
     val mainH = MainKeyHeight.toPx()
+    // Outer keys level with the main key, ARC_GAP beside it; inner keys on the same circle, ARC_GAP above it.
     val r = mainW / 2 + key / 2 + ARC_GAP.toPx()
-    val a = Math.toRadians(ARC_ANGLE_DEG)
-    val innerDy = (r * sin(a)).toFloat()
+    val innerDy = mainH / 2 + key / 2 + ARC_GAP.toPx()
+    val innerDx = sqrt((r * r - innerDy * innerDy).coerceAtLeast(0f))
     val cy = ARC_TOP.toPx() + innerDy + key / 2
-    ArcGeometry(width / 2, cy, r, (r * cos(a)).toFloat(), innerDy, mainW, mainH, key, cy + mainH / 2 + MainKeyBottom.toPx())
+    ArcGeometry(width / 2, cy, r, innerDx, innerDy, mainW, mainH, key, cy + mainH / 2 + MainKeyBottom.toPx())
 }
 
 /** The fallback for small screens and large fonts: the main key full width over a 2×2 grid. */
@@ -783,7 +813,6 @@ private val MainKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = Font
 
 private val KEY = 64.dp
 private val ARC_GAP = 24.dp
-private const val ARC_ANGLE_DEG = 42.0
 private val ARC_TOP = 6.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp

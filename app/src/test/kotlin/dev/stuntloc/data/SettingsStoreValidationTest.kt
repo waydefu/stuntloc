@@ -1,6 +1,7 @@
 package dev.stuntloc.data
 
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.GlowLevel
 import java.io.IOException
@@ -31,6 +32,13 @@ class SettingsStoreValidationTest {
         assertEquals(0, settings.acknowledgedNoticeVersion)
         assertFalse(settings.legacyWarningRead)
         assertNull(settings.aboutCopyBagRaw)
+        assertNull(settings.loadIssue)
+    }
+
+    @Test
+    fun `leftover panel_mode from the light-panel era is ignored without loadIssue`() {
+        val settings = preferencesOf(stringPreferencesKey("panel_mode") to "Light").toValidatedSettings()
+        assertEquals(GlowLevel.Standard, settings.glowLevel)
         assertNull(settings.loadIssue)
     }
 
