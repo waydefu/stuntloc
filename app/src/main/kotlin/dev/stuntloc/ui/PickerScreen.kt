@@ -314,7 +314,7 @@ fun PickerScreen(
                     // The texture map is transparent until its first frame, so the loader shows while it warms up. Static:
                     // once the map draws it covers the loader, which must not keep animating unseen underneath.
                     MapLoading(animationsActive = false, Modifier.align(Alignment.Center))
-                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi)
+                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi) { NeonAttribution(mapState) }
                     Crosshair(Modifier.align(Alignment.Center))
                 } else if (styleState is StyleState.Failed) {
                     Column(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,8 +45,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -55,7 +56,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -67,10 +67,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toSize
 import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
@@ -92,12 +90,16 @@ import dev.stuntloc.ui.components.isStoppable
 import dev.stuntloc.ui.components.neonFill
 import dev.stuntloc.ui.components.neonOutline
 import dev.stuntloc.ui.components.rememberFreshnessBadge
+import dev.stuntloc.ui.theme.MainKeyBottom
+import dev.stuntloc.ui.theme.MainKeyHeight
+import dev.stuntloc.ui.theme.MainKeyShape
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.StuntStatus
 import dev.stuntloc.ui.theme.UnitStyle
+import dev.stuntloc.ui.theme.mainKeyWidth
 import dev.stuntloc.ui.theme.rememberIsResumed
 import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
 import dev.stuntloc.ui.theme.rememberReducedMotion
@@ -110,7 +112,6 @@ import kotlinx.coroutines.delay
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
-import org.maplibre.compose.util.DpPadding
 
 /**
  * The home screen (DESIGN.md §6.12): the map full screen, the status plate and three readouts on top, one amber dot
@@ -144,6 +145,7 @@ fun HomeScreen(
     styleError: String? = null,
     onRetryStyle: (() -> Unit)? = null,
     animationsActive: Boolean = true,
+    onMapInsets: (PaddingValues) -> Unit = {},
 ) {
     val running = state as? MockState.Running
     val live = running != null && rememberIsResumed() && animationsActive
@@ -153,32 +155,32 @@ fun HomeScreen(
     val pulse = rememberPulse(running?.pushCount, live, rememberReducedMotion())
     val density = LocalDensity.current
 
-    // Layout facts the camera needs, written by onGloballyPositioned and read in an effect only.
-    val rootInRoot = remember { mutableStateOf(Offset.Unspecified) }
-    val rootSize = remember { mutableStateOf(Size.Zero) }
-    val focusInRoot = remember { mutableStateOf(Offset.Unspecified) }
+    // Where the free map is, written by onGloballyPositioned. The map's viewport insets follow it, which centres the
+    // camera on the dot and keeps the attribution above the arc.
+    val rootBounds = remember { mutableStateOf(Rect.Zero) }
+    val areaBounds = remember { mutableStateOf(Rect.Zero) }
+    val reportInsets by rememberUpdatedState(onMapInsets)
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            val root = rootBounds.value
+            val area = areaBounds.value
+            if (root.isEmpty || area.isEmpty) null else (area.top - root.top) to (root.bottom - area.bottom)
+        }.collect { insets ->
+            if (insets != null) {
+                with(density) { reportInsets(PaddingValues(top = insets.first.coerceAtLeast(0f).toDp(), bottom = insets.second.coerceAtLeast(0f).toDp())) }
+            }
+        }
+    }
 
     val shown = running?.current ?: target
     val currentPoint by rememberUpdatedState(shown)
     if (mapState != null) {
         LaunchedEffect(mapState) {
-            snapshotFlow { Triple(focusInRoot.value - rootInRoot.value, rootSize.value, currentPoint) }
-                .collect { (focus, size, point) ->
-                    if (!focus.isSpecified || size == Size.Zero || focus.y < 0f || focus.y > size.height) return@collect
-                    val h = with(density) { size.height.toDp() }
-                    if (h <= 1.dp) return@collect
-                    val padding = focusPadding(with(density) { focus.y.toDp() }, h)
-                    mapState.setCameraPosition(cameraAt(point).copy(padding = padding))
-                }
+            snapshotFlow { currentPoint }.collect { mapState.setCameraPosition(cameraAt(it)) }
         }
     }
 
-    BoxWithConstraints(
-        modifier.fillMaxSize().onGloballyPositioned {
-            rootInRoot.value = it.positionInRoot()
-            rootSize.value = it.size.toSize()
-        },
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
         val compact = maxHeight < 600.dp || maxWidth < 352.dp || density.fontScale > 1.3f
         val alerts = @Composable { m: Modifier ->
             Alerts(state, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m)
@@ -194,7 +196,7 @@ fun HomeScreen(
             Box(
                 (if (compact) Modifier.height(COMPACT_MAP_HEIGHT) else Modifier.weight(1f))
                     .fillMaxWidth()
-                    .onGloballyPositioned { focusInRoot.value = it.boundsInRoot().center }
+                    .onGloballyPositioned { areaBounds.value = it.boundsInRoot() }
                     // The map takes no gestures; a tap anywhere on it opens the picker.
                     .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tab_picker), onClick = onOpenPicker),
             ) {
@@ -213,23 +215,18 @@ fun HomeScreen(
 
 /**
  * Home's map, full screen, with no gestures. The app shell keeps it composed under all pages, so leaving Home and
- * coming back never tears its renderer down (the black flash before the map reappeared).
+ * coming back never tears its renderer down (the black flash before the map reappeared). [viewportInsets] is the
+ * part HomeScreen covers (its HUD and arc): the camera centres in what is left, and the data credit sits above the arc.
  */
 @Composable
-internal fun HomeMapLayer(mapState: MapState, modifier: Modifier = Modifier) {
+internal fun HomeMapLayer(mapState: MapState, viewportInsets: PaddingValues, modifier: Modifier = Modifier) {
     MaplibreMap(
         modifier.fillMaxSize().semantics { hideFromAccessibility() },
         mapState,
+        viewportInsets = viewportInsets,
         interactions = MapInteractions.None,
         uiOptions = TextureMapUi,
-    )
-}
-
-/** Camera padding that puts the map's centre [focusY] down a map [h] tall. */
-internal fun focusPadding(focusY: Dp, h: Dp): DpPadding {
-    val maxPad = (h - 1.dp).coerceAtLeast(0.dp)
-    val y = focusY.coerceIn(0.dp, h)
-    return if (y * 2 <= h) DpPadding(bottom = (h - y * 2).coerceIn(0.dp, maxPad)) else DpPadding(top = (y * 2 - h).coerceIn(0.dp, maxPad))
+    ) { NeonAttribution(mapState, viewportInsets) }
 }
 
 /** The status plate (lamp, state, isMock token, source) over PUSH (with the last 8 seconds), ACC and UP. */
@@ -736,13 +733,13 @@ private class ArcGeometry(
 
 private fun arcGeometry(width: Float, density: Density): ArcGeometry = with(density) {
     val key = KEY.toPx()
-    val mainW = (width * 0.34f).coerceIn(120.dp.toPx(), 148.dp.toPx())
-    val mainH = MAIN_KEY_HEIGHT.toPx()
+    val mainW = mainKeyWidth(width.toDp()).toPx()
+    val mainH = MainKeyHeight.toPx()
     val r = mainW / 2 + key / 2 + ARC_GAP.toPx()
     val a = Math.toRadians(ARC_ANGLE_DEG)
     val innerDy = (r * sin(a)).toFloat()
     val cy = ARC_TOP.toPx() + innerDy + key / 2
-    ArcGeometry(width / 2, cy, r, (r * cos(a)).toFloat(), innerDy, mainW, mainH, key, cy + mainH / 2 + ARC_BOTTOM.toPx())
+    ArcGeometry(width / 2, cy, r, (r * cos(a)).toFloat(), innerDy, mainW, mainH, key, cy + mainH / 2 + MainKeyBottom.toPx())
 }
 
 /** The fallback for small screens and large fonts: the main key full width over a 2×2 grid. */
@@ -780,17 +777,14 @@ private fun MockSource.labelRes(): Int = when (this) {
 private val HudFill = StuntColors.Surface.copy(alpha = 0.92f)
 private val PressShade = Color(0x33000000)
 private val CellShape = CutCornerShape(5.dp)
-private val MainKeyShape = CutCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
 private val CellHeadStyle = UnitStyle.copy(fontSize = 10.sp)
 private val CoordStyle = ReadoutStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
 private val MainKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
 
 private val KEY = 64.dp
-private val MAIN_KEY_HEIGHT = 64.dp
 private val ARC_GAP = 24.dp
 private const val ARC_ANGLE_DEG = 42.0
 private val ARC_TOP = 6.dp
-private val ARC_BOTTOM = 10.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp

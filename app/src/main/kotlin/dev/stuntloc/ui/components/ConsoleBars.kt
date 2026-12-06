@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
@@ -49,7 +47,11 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
 import dev.stuntloc.mock.evaluatePushFreshness
 import dev.stuntloc.mock.toFreshnessBadge
+import dev.stuntloc.ui.theme.MainKeyBottom
+import dev.stuntloc.ui.theme.MainKeyHeight
+import dev.stuntloc.ui.theme.MainKeyShape
 import dev.stuntloc.ui.theme.PanelShape
+import dev.stuntloc.ui.theme.mainKeyWidth
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
@@ -224,15 +226,15 @@ fun SubpageBottomBar(
             }
         }
         if (showStop) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = STOP_KEY_BOTTOM)) {
-                val keyW = stopKeyWidth(maxWidth)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = MainKeyBottom)) {
+                val keyW = mainKeyWidth(maxWidth)
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .testTag("subpage_stop_button")
-                        .size(keyW, STOP_KEY_HEIGHT)
-                        .neonOutline(if (stopping) StuntColors.Idle else StuntColors.Failed, StopKeyShape, 2.dp)
-                        .clip(StopKeyShape)
+                        .size(keyW, MainKeyHeight)
+                        .neonOutline(if (stopping) StuntColors.Idle else StuntColors.Failed, MainKeyShape, 2.dp)
+                        .clip(MainKeyShape)
                         .background(StopKeyFill)
                         .clickable(enabled = !stopping, role = Role.Button, onClick = onStop)
                         .semantics { contentDescription = stopLabel }
@@ -276,13 +278,6 @@ fun SubpageBottomBar(
     }
 }
 
-/** Home's main-key width rule (HomeScreen `arcGeometry`): a third of the width, clamped to 120–148dp. */
-private fun stopKeyWidth(width: Dp): Dp = (width * 0.34f).coerceIn(120.dp, 148.dp)
-
-// Mirrors HomeScreen's MainKeyShape / MAIN_KEY_HEIGHT / ARC_BOTTOM / HudFill so stop sits where Home's main key does.
-private val StopKeyShape = CutCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
-private val STOP_KEY_HEIGHT = 64.dp
-private val STOP_KEY_BOTTOM = 10.dp
 private val STOP_HOME_GAP = 20.dp
 private val StopKeyFill = StuntColors.Surface.copy(alpha = 0.92f)
 private val StopKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)

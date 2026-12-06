@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -179,6 +180,7 @@ fun StuntApp(
     val readyStyle = (styleState as? StyleState.Ready)?.json
     // Home's map stays composed under the pages. Its dot is HomeScreen's overlay (it pulses), not a map layer, so a
     // hidden map is not re-rendered on every push.
+    var homeInsets by remember { mutableStateOf(PaddingValues()) }
     val homeMap: MapState? = readyStyle?.let { json ->
         key(settings.mapStyleUrl, json) {
             rememberMapState(
@@ -209,7 +211,7 @@ fun StuntApp(
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
         // Under every page and kept composed, so the map renderer survives page changes (see HomeMapLayer).
-        homeMap?.let { HomeMapLayer(it) }
+        homeMap?.let { HomeMapLayer(it, homeInsets) }
 
         AnimatedContent(
             targetState = dest,
@@ -255,6 +257,7 @@ fun StuntApp(
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                     animationsActive = !anyOverlayOpen,
+                    onMapInsets = { homeInsets = it },
                     keys = listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
                         .map { (target, icon) -> MenuTile(stringResource(target.label), icon) { go(target) } },
                 )

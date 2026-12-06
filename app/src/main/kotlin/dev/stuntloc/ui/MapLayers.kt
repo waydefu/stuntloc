@@ -1,16 +1,28 @@
 package dev.stuntloc.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
 import org.maplibre.compose.map.AndroidRenderMode
+import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.overlay.AttributionLinks
+import org.maplibre.compose.overlay.MapOverlayScope
+import org.maplibre.compose.overlay.attributions
 import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.rememberGeoJsonSource
 
@@ -48,6 +60,23 @@ internal fun AmberLayers(points: List<LatLng>, route: List<LatLng>?) {
  * it is black until its first frame. A TextureView is an ordinary layer and is transparent until it draws.
  */
 internal val TextureMapUi = MapUiOptions(MapUiOptions.Standard) { renderMode = AndroidRenderMode.Texture }
+
+/**
+ * The map's overlay: only the data credit, as one dim amber line in the bottom-left corner above [insets]. It replaces
+ * MapLibre's default overlay (white pill, logo, scale bar, compass). The credit itself must stay: OSM's ODbL and
+ * OpenMapTiles require it on the map (.agents/rules/00-core-invariants.md keeps it intact).
+ */
+@Composable
+internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: PaddingValues = PaddingValues()) {
+    AttributionLinks(
+        mapState.style.attributions(),
+        Modifier.align(Alignment.BottomStart).padding(insets).padding(horizontal = 10.dp, vertical = 3.dp),
+        textStyle = AttributionTextStyle,
+        linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.NeonDim)),
+    )
+}
+
+private val AttributionTextStyle = UnitStyle.copy(fontSize = 9.sp, lineHeight = 12.sp, color = StuntColors.NeonDim)
 
 /** GeoJSON is longitude first. */
 private fun LatLng.json() = String.format(Locale.ROOT, "[%.7f,%.7f]", lon, lat)
