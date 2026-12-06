@@ -988,7 +988,7 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
    **狀態（2026-12-03）**：完成。首頁選單磚（副板、外側下沉 6dp、四個自繪圖示）與 `TopStrip` 已上機；設定從疊加層改成子頁，技術細節仍是疊加層。換頁用 120ms 淡出＋200ms 淡入橫移 12dp。HyperOS 擋程式模擬點擊，子頁截圖由使用者手動提供（2026-12-03）：四個子頁的 `TopStrip` 都正確，推送中顯示綠燈「推送中 · 標記正常」與次數；Pending／Failed 兩種狀態未截到。「需注意」橘點沒有觸發規則，未實作。
 3. **地圖樣式、遮罩、刻度環、弧帶、讀數格**：`MapStyleLoader` 重新著色；琥珀 GeoJSON 圖層；首頁完整版面；首頁 → 選點遮罩轉場。
    驗收：log 顯示刪除與重新著色的圖層數；刻度環每秒一格、推送時亮格；人為停掉推送迴圈後出現 ≥ 2 格空缺；螢幕關閉或 `ON_STOP` 時 `dumpsys gfxinfo` 幀數不再增加；360dp 寬下環縮小仍完整。
-   **狀態（2026-12-03）**：完成，實機（POCO F8 Ultra，400dp 寬、系統字級 1.25）已安裝並截圖。驗收逐項：
+   **狀態（2026-12-03）**：完成，實機（高階測試機，400dp 寬、系統字級 1.25）已安裝並截圖。驗收逐項：
    - PASS：log `style rewritten: 111 -> 99 layers, 17 labels native-only, 8 sprite/pattern layers dropped, 99 recoloured`（liberty）。
    - PASS：刻度環每秒一格、推送時亮格（相隔 4 秒的兩張推送中截圖：掃描頭前進，身後亮成檸檬色，UP 讀數同步走）。
    - PASS：人為停掉推送迴圈 5 秒（debug 版 `MainActivity` 的 `--es debug stall`，見下），掃描頭照走，身後留下一段沒有刻度的空缺。「≥ 2 秒才算空缺」另有 `core` 的 `PushRingTest` 8 項單元測試。
@@ -1225,11 +1225,11 @@ core/src/main/kotlin/dev/stuntloc/
 ./gradlew :core:test            編譯 + 跑 core 單元測試
 ```
 
-`app` 模組**在本機用 Gradle 建置並裝上實機驗證**（2026-12-02）：`tools/build-apk.sh`，Gradle 9.7.0 + AGP 9.5.3，經 `f8-heavy` 排隊。
+`app` 模組**在本機用 Gradle 建置並裝上實機驗證**（2026-12-02）：`tools/build-apk.sh`，Gradle 9.7.0 + AGP 9.5.3；記憶體吃緊的主機可用 `STUNTLOC_RUNNER` 經排隊工具執行。
 
 建置環境的三個坑（細節在 `build-apk.sh` 註解）：
 
-- **aapt2**：AGP 從 Maven 抓的是 x86-64。Debian 的 aapt2 2.19 讀不了 API 37 資源表；Termux 的 aapt2 2.20 讀得了，但要比裝置上新的 libprotobuf / abseil / libc++，而升級它們會危及 android-tools（原生 adb）。解法是把 aapt2 和那幾個函式庫**只解壓不安裝**到 `~/.local/share/stuntloc-aapt2/`，用 wrapper 設 `LD_LIBRARY_PATH`。
+- **aapt2**：AGP 從 Maven 抓的是 x86-64，aarch64 主機要另備原生 aapt2，用 `STUNTLOC_AAPT2` 指給 `build-apk.sh`。Debian 的 aapt2 2.19 讀不了 API 37 資源表，要 2.20 以上。若它要的函式庫比系統上的新，把 aapt2 和那幾個函式庫**只解壓不安裝**到獨立目錄、用 wrapper 設 `LD_LIBRARY_PATH`，不要為它升級系統函式庫。
 - **compileSdk 37.2**：Compose 1.13 整串與 MapLibre Compose 都要求 ≥37。targetSdk 維持 36。
 - **AGP 9 內建 Kotlin**：不能再套 `org.jetbrains.kotlin.android`。
 
@@ -1239,7 +1239,7 @@ core/src/main/kotlin/dev/stuntloc/
 
 | 項目 | 結果 |
 |---|---|
-| 模擬位置授權（F8 開發模式 widget，`appops`） | `deny → allow`，不需要「安全設定」 |
+| 模擬位置授權（`appops set dev.stuntloc android:mock_location allow`） | `deny → allow`，不需要「安全設定」 |
 | 前景服務 | `isForeground=true`，`types=0x8`（location） |
 | gps / network test provider | 皆 `[mock]`，座標 `25.033900, 121.564500`，`hAcc=5.0` |
 | 推送節奏（60 秒、20 次取樣） | 最大空檔 972 ms，0 次超過 1.5 秒 |
@@ -1376,14 +1376,14 @@ GpxParserTest
 
 ## 10. 已知的環境限制
 
-`cmd location` 的 script 路線在 Termux/PRoot 裡**不可用**。
+`cmd location` 的 script 路線在裝置上的一般 App 環境（例如終端機 App 或其中的 Linux 容器）裡**不可用**。
 
-實測：`/proc/self/status` 的 `Uid` 是 10365（Termux 的 app UID），
+實測：`/proc/self/status` 的 `Uid` 是 10365（終端機 App 的 UID），
 `cmd location` 回 exit 255 無輸出，`cmd appops` 直接丟
 `SecurityException: Permission Denial: from uid=10365`。
 
 binder 本身是通的（`cmd -l` 列出 558 個服務），所以不是環境問題，
-是 `cmd` 要求 shell UID (2000) 或真 root。PRoot 的 root 是假的。
+是 `cmd` 要求 shell UID (2000) 或真 root。容器裡的 root 是模擬出來的，不算。
 
 這也是為什麼要做 app 而不是 script：app 走 `addTestProvider`，
 閘門是使用者在開發者選項授權的 AppOps，不需要 shell UID。

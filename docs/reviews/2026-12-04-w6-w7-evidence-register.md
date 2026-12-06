@@ -72,9 +72,9 @@ Measured on ARM64 host, OpenJDK `21.0.12`, `-Xms512m -Xmx512m`, 3 warmups + 10 r
 
 The uploaded CI artifact contains evidence reports, not installable APKs. These are build outputs, not a release or a device performance baseline.
 
-## POCO F8 Ultra on-device evidence (2026-12-04, Debug candidate `51e005c`)
+## High-end test device evidence (2026-12-04, Debug candidate `51e005c`)
 
-- **Device & environment**: Xiaomi POCO F8 Ultra (`25102PCBEG`, `myron`), Android 16 (SDK 36, `OS3.0.303.0.WPMTWXM`), `1200×2608` @ `480 dpi` (`400×869 dp`), `120 Hz` (Skia Vulkan), `font_scale = 1.25`, `animator_duration_scale = 1.0`, dark theme, Debug variant.
+- **Device & environment**: High-end test device, Android 16 (SDK 36, HyperOS 3), `1200×2608` @ `480 dpi` (`400×869 dp`), `120 Hz` (Skia Vulkan), `font_scale = 1.25`, `animator_duration_scale = 1.0`, dark theme, Debug variant.
 - **Installed APKs verified via `sha256sum`**:
   - `dev.stuntloc`: `4ade5a3980d6e857d31d444c4be9981a66a3ace84e4a337f535ae84a144e780e` (`PR #31`, `51e005c`)
   - `dev.stuntloc.test`: `c93767266ec96384d77d849988aeb993c3c6b51417b3a5eda46a8edcd4f737df`

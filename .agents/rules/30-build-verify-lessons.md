@@ -5,7 +5,7 @@ description: "When building, running Gradle/CI/Lint, triaging Maven 429 or build
 # Build, CI, Lint & Testing Lessons (L2)
 
 ## Build & CI Root Causes (Keep Fixes, Drop Raw Logs)
-- **Host Android build**: Always run `local/build-here.sh` (routes through `f8-heavy`, pins local Gradle 9.7.0 and Termux `aapt2` 2.20+). Stock Maven `aapt2` is x86-64; Debian `aapt2` 2.19 fails on `compileSdk 37.2`.
+- **Host Android build**: Stock Maven `aapt2` is x86-64. On aarch64 hosts pass a native `aapt2` 2.20+ to `tools/build-apk.sh` via `STUNTLOC_AAPT2`; Debian `aapt2` 2.19 fails on `compileSdk 37.2`. Follow `local/HOST.md` when it exists.
 - **Android Lint `MissingPermission`**: Lint does not treat Kotlin `runCatching` as an explicit `SecurityException` handler. Keep explicit `try { ... } catch (e: SecurityException)` at `LocationManager.getLastKnownLocation` and `NotificationManagerCompat.notify` call sites.
 - **Gradle 9 JUnit Platform**: Both `:core` and `:app` need `testRuntimeOnly(libs.junit.platform.launcher)` and `useJUnitPlatform()`. `:app` uses `unitTests.isReturnDefaultValues = true` to run pure-JVM tests without Robolectric.
 - **Constructor JVM clash**: Two constructors taking `Flow<Preferences>` vs `Flow<Settings>` collide after type erasure; keep one primary constructor and derive the mapped Flow as a property.
