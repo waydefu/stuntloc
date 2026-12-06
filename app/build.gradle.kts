@@ -27,8 +27,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing comes from the maintainer's ~/.gradle/gradle.properties: stuntloc.keystore and
+    // stuntloc.keystorePassword (stuntloc.keyAlias defaults to "stuntloc", stuntloc.keyPassword to the store password).
+    // Without them, as in CI, assembleRelease still builds an unsigned APK.
+    val releaseKeystore = providers.gradleProperty("stuntloc.keystore").orNull
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.gradleProperty("stuntloc.keystorePassword").get()
+                keyAlias = providers.gradleProperty("stuntloc.keyAlias").getOrElse("stuntloc")
+                keyPassword = providers.gradleProperty("stuntloc.keyPassword").orNull ?: storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
