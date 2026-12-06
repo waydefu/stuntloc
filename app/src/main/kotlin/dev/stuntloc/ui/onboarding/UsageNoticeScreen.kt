@@ -102,7 +102,7 @@ fun UsageNoticeScreen(
                 Modifier.weight(1f).fillMaxWidth()
                     .then(if (scrollWhole) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             ) {
-                val panelHighlight = if (ink.light) Color(0x55FFFFFF) else Color(0x22FFFFFF)
+                val panelHighlight = Color(0x22FFFFFF)
                 val panelModifier = (if (scrollWhole) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth())
                     .reveal(0)
                     .clip(PanelShape)

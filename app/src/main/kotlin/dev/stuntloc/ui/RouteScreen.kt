@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -246,7 +248,7 @@ fun RouteScreen(
     }
 }
 
-/** "■ 進度 ▇▇▇░░░ 58%": lemon, on the page background, only while a route plays. Same value as Home's SOURCE tile. */
+/** "■ 進度 ■■■□□□ 58%": lemon, on the page background, only while a route plays. Same value as Home's SOURCE tile. */
 @Composable
 private fun RouteProgress(fraction: Float, completed: Boolean) {
     val label = stringResource(if (completed) R.string.route_completed else R.string.route_progress)
@@ -255,9 +257,22 @@ private fun RouteProgress(fraction: Float, completed: Boolean) {
         Text("■ $label", style = UnitStyle, color = StuntColors.TextSecondary)
         Spacer(Modifier.width(10.dp))
         Spacer(
-            Modifier.weight(1f).height(6.dp).drawBehind {
-                drawRect(StuntColors.GridLine)
-                drawRect(StuntColors.Brand, size = Size(size.width * clamped, size.height))
+            Modifier.weight(1f).height(PROGRESS_CELL).drawBehind {
+                // Square cells as many as fit: lit Brand for done, a NeonDim outline for the rest.
+                val cell = PROGRESS_CELL.toPx()
+                val gap = PROGRESS_GAP.toPx()
+                val count = ((size.width + gap) / (cell + gap)).toInt().coerceAtLeast(1)
+                val lit = (clamped * count).toInt()
+                val stroke = Stroke(1.dp.toPx())
+                val half = stroke.width / 2
+                for (i in 0 until count) {
+                    val x = i * (cell + gap)
+                    if (i < lit) {
+                        drawRect(StuntColors.Brand, Offset(x, 0f), Size(cell, cell))
+                    } else {
+                        drawRect(StuntColors.NeonDim, Offset(x + half, half), Size(cell - stroke.width, cell - stroke.width), style = stroke)
+                    }
+                }
             },
         )
         Spacer(Modifier.width(10.dp))
@@ -306,3 +321,6 @@ private fun duration(metres: Double, speedKmh: Double): String {
     val s = total % 60
     return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
 }
+
+private val PROGRESS_CELL = 8.dp
+private val PROGRESS_GAP = 3.dp

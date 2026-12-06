@@ -50,7 +50,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -272,7 +272,7 @@ private val MapStyleDraftSaver = listSaver<MapStyleDraft, Any>(
 @Composable
 private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
     val ink = LocalPanelInk.current
-    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
+    val highlight = Color(0x1EFFFFFF)
     CompositionLocalProvider(LocalInk provides ink) {
         Column(
             Modifier
@@ -296,7 +296,7 @@ private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun LinkRow(label: String, onClick: () -> Unit) {
     val ink = LocalPanelInk.current
-    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
+    val highlight = Color(0x1EFFFFFF)
     Row(
         Modifier
             .fillMaxWidth()
@@ -318,8 +318,8 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
     }
 }
 
-/** Rows and inputs take 2dp corners (§6.11.1). */
-private val RowShape = RoundedCornerShape(2.dp)
+/** Rows take a small 45° chamfer (§6.12). */
+private val RowShape = CutCornerShape(3.dp)
 
 /** Header for full-screen overlays: decoding code, title, and a close button. Shared with the technical page. */
 @Composable

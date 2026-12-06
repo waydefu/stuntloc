@@ -17,6 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -24,9 +27,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
+import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
@@ -34,7 +39,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * The sub-page header (DESIGN.md §6.11.2): breadcrumb on the left, live freshness-aware push status on the right.
+ * The sub-page header (DESIGN.md §6.11.2): `«` and the page title on the left, live freshness-aware push status on
+ * the right, a 1dp neon rule underneath.
  *
  * Keeps §5's rule visible while [SubpageBottomBar] provides the primary bottom return-home action.
  */
@@ -85,6 +91,16 @@ fun TopStrip(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .background(StuntColors.Background)
+            .drawWithCache {
+                // The 1dp neon rule under the strip: a blurred band behind a crisp line, cached per size.
+                val line = 1.dp.toPx()
+                val glow = 4.dp.toPx()
+                val y = size.height - line / 2
+                onDrawBehind {
+                    drawRect(StuntColors.Brand.copy(alpha = 0.12f), Offset(0f, size.height - glow), Size(size.width, glow))
+                    drawLine(StuntColors.Brand, Offset(0f, y), Offset(size.width, y), line)
+                }
+            }
             .clickable(role = Role.Button, onClick = onHome)
             .semantics(mergeDescendants = true) { contentDescription = navDescription }
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -94,10 +110,8 @@ fun TopStrip(
             Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("// ", style = UnitStyle, color = StuntColors.Brand)
-            Text(stringResource(R.string.tab_home), style = UnitStyle, color = StuntColors.TextSecondary, maxLines = 1)
-            Text(" / ", style = UnitStyle, color = StuntColors.GridLine)
-            Text(page, style = UnitStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("« ", style = TitleStyle, color = StuntColors.Brand)
+            Text(page, style = TitleStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Row(
@@ -121,3 +135,5 @@ fun TopStrip(
         }
     }
 }
+
+private val TitleStyle = DisplayStyle.copy(fontSize = 16.sp)
