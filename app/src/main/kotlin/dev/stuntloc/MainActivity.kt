@@ -68,7 +68,7 @@ import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.UsageNoticeScreen
 import dev.stuntloc.ui.onboarding.resolveStartupPhase
 import dev.stuntloc.ui.theme.StuntColors
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import dev.stuntloc.ui.theme.StuntLocTheme
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
             val settingsWriteStatus by settingsSession.status.collectAsStateWithLifecycle()
-            StuntLocTheme(settings?.panelMode ?: PanelMode.System) {
+            StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) {
                     if (state is MockState.Running) {
@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
                                         setTarget = { save(SettingsField.Target) { setTarget(it) } },
                                         setRadius = { save(SettingsField.Radius) { setRadius(it) } },
                                         setMapStyleUrl = { url -> save(SettingsField.MapStyle) { setMapStyleUrl(url) } },
-                                        setPanelMode = { save(SettingsField.PanelMode) { setPanelMode(it) } },
+                                        setGlowLevel = { save(SettingsField.Glow) { setGlowLevel(it) } },
                                         setSpeedKmh = { save(SettingsField.Speed) { setSpeedKmh(it) } },
                                         setLoopRoute = { save(SettingsField.Loop) { setLoopRoute(it) } },
                                         saveAboutCopyBag = { serialized ->

@@ -1,19 +1,22 @@
 package dev.stuntloc.ui.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/** Panels, cards, tiles. Endfield uses small rounded corners, not chamfers (DESIGN.md §6.11.1). */
-val PanelRadius = 3.dp
-val PanelShape = RoundedCornerShape(PanelRadius)
+/** v4 (DESIGN.md §6.12): 45° chamfers everywhere. Panels, cards, keys. */
+val PanelCut = 8.dp
+val PanelShape = CutCornerShape(PanelCut)
 
-/** Buttons, segmented controls, tags. */
-val PillShape = RoundedCornerShape(percent = 50)
+// shortcut: only HomeScreen/MenuTiles (rewritten in the thumb-arc slice) still draw rounded rects; delete then.
+internal val PanelRadius = 3.dp
+
+/** Small controls: buttons, segments, tags, chips. The name is from the pill era; the shape is a 5dp chamfer. */
+val PillShape = CutCornerShape(5.dp)
 
 val StuntShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(2.dp),
+    extraSmall = CutCornerShape(3.dp),
+    small = PillShape,
     medium = PanelShape,
     large = PanelShape,
     extraLarge = PanelShape,

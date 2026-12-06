@@ -2,7 +2,7 @@ package dev.stuntloc.data
 
 import androidx.datastore.preferences.core.preferencesOf
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -46,7 +46,7 @@ class SettingsStoreValidationTest {
             SettingsKeys.MAP_STYLE to "https://example.com/custom.json",
             SettingsKeys.SPEED to 1_000.0,
             SettingsKeys.LOOP to true,
-            SettingsKeys.PANEL_MODE to PanelMode.Dark.name,
+            SettingsKeys.GLOW_LEVEL to GlowLevel.Low.name,
         )
         val settings = prefs.toValidatedSettings()
         assertEquals(LatLng(24.1477, 120.6736), settings.target)
@@ -58,7 +58,7 @@ class SettingsStoreValidationTest {
         assertEquals("https://example.com/custom.json", settings.mapStyleUrl)
         assertEquals(1_000.0, settings.speedKmh)
         assertTrue(settings.loopRoute)
-        assertEquals(PanelMode.Dark, settings.panelMode)
+        assertEquals(GlowLevel.Low, settings.glowLevel)
         assertNull(settings.loadIssue)
     }
 
@@ -90,7 +90,7 @@ class SettingsStoreValidationTest {
     }
 
     @Test
-    fun `invalid radius speed style url target and panelMode recover to defaults and flag issue`() {
+    fun `invalid radius speed style url target and glowLevel recover to defaults and flag issue`() {
         val badLat = preferencesOf(SettingsKeys.TARGET_LAT to 95.0, SettingsKeys.TARGET_LON to 121.0)
             .toValidatedSettings()
         assertEquals(SettingsDefaults.TARGET, badLat.target)
@@ -118,8 +118,8 @@ class SettingsStoreValidationTest {
             assertEquals(SettingsIssue.RecoveredInvalidFields, s.loadIssue, "url=$badUrl")
         }
 
-        val badPanel = preferencesOf(SettingsKeys.PANEL_MODE to "UnknownMode").toValidatedSettings()
-        assertEquals(PanelMode.System, badPanel.panelMode)
+        val badPanel = preferencesOf(SettingsKeys.GLOW_LEVEL to "UnknownMode").toValidatedSettings()
+        assertEquals(GlowLevel.Standard, badPanel.glowLevel)
         assertEquals(SettingsIssue.RecoveredInvalidFields, badPanel.loadIssue)
     }
 
@@ -234,7 +234,7 @@ class SettingsStoreValidationTest {
         assertTrue(okStore.setTarget(LatLng(25.0339, 121.5645)).isSuccess)
         assertTrue(okStore.setWarningRead(true).isSuccess)
         assertTrue(okStore.setLoopRoute(true).isSuccess)
-        assertTrue(okStore.setPanelMode(PanelMode.Light).isSuccess)
+        assertTrue(okStore.setGlowLevel(GlowLevel.Low).isSuccess)
         assertEquals(7, writes.get())
 
         // Invalid inputs fail without invoking writePrefs.

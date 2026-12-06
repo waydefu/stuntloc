@@ -14,7 +14,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.stuntloc.geo.EDGE_MARGIN_METRES
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -38,7 +38,7 @@ data class Settings(
     val mapStyleUrl: String,
     val speedKmh: Double,
     val loopRoute: Boolean,
-    val panelMode: PanelMode,
+    val glowLevel: GlowLevel,
     val loadIssue: SettingsIssue? = null,
     val acknowledgedNoticeVersion: Int = 0,
     val legacyWarningRead: Boolean = false,
@@ -70,7 +70,7 @@ object SettingsDefaults {
         mapStyleUrl = MAP_STYLE_URL,
         speedKmh = SPEED_KMH,
         loopRoute = false,
-        panelMode = PanelMode.System,
+        glowLevel = GlowLevel.Standard,
         loadIssue = issue,
         acknowledgedNoticeVersion = 0,
         legacyWarningRead = false,
@@ -88,7 +88,7 @@ internal object SettingsKeys {
     val MAP_STYLE = stringPreferencesKey("map_style_url")
     val SPEED = doublePreferencesKey("speed_kmh")
     val LOOP = booleanPreferencesKey("loop_route")
-    val PANEL_MODE = stringPreferencesKey("panel_mode")
+    val GLOW_LEVEL = stringPreferencesKey("glow_level")
 }
 
 internal fun isValidRadiusM(metres: Double): Boolean =
@@ -148,12 +148,12 @@ internal fun Preferences.toValidatedSettings(): Settings {
         }
     }
 
-    val rawPanelMode = this[SettingsKeys.PANEL_MODE]
-    val panelMode = when (rawPanelMode) {
-        null -> PanelMode.System
-        else -> PanelMode.entries.firstOrNull { it.name == rawPanelMode } ?: run {
+    val rawGlowLevel = this[SettingsKeys.GLOW_LEVEL]
+    val glowLevel = when (rawGlowLevel) {
+        null -> GlowLevel.Standard
+        else -> GlowLevel.entries.firstOrNull { it.name == rawGlowLevel } ?: run {
             recovered = true
-            PanelMode.System
+            GlowLevel.Standard
         }
     }
 
@@ -176,7 +176,7 @@ internal fun Preferences.toValidatedSettings(): Settings {
         mapStyleUrl = mapStyleUrl,
         speedKmh = speedKmh,
         loopRoute = this[SettingsKeys.LOOP] ?: false,
-        panelMode = panelMode,
+        glowLevel = glowLevel,
         loadIssue = if (recovered) SettingsIssue.RecoveredInvalidFields else null,
         acknowledgedNoticeVersion = acknowledgedNoticeVersion,
         legacyWarningRead = legacyWarningRead,
@@ -273,8 +273,8 @@ class SettingsStore internal constructor(
     suspend fun setLoopRoute(loop: Boolean): Result<Unit> =
         editSafely { it[SettingsKeys.LOOP] = loop }
 
-    suspend fun setPanelMode(mode: PanelMode): Result<Unit> =
-        editSafely { it[SettingsKeys.PANEL_MODE] = mode.name }
+    suspend fun setGlowLevel(mode: GlowLevel): Result<Unit> =
+        editSafely { it[SettingsKeys.GLOW_LEVEL] = mode.name }
 
     private suspend fun editSafely(block: (MutablePreferences) -> Unit): Result<Unit> = try {
         writePrefs(block)

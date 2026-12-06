@@ -46,7 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val BUNDLED_FONTS = listOf(
-    "Space Grotesk" to "OFL-SpaceGrotesk.txt",
+    "Oxanium" to "OFL-Oxanium.txt",
     "JetBrains Mono" to "OFL-JetBrainsMono.txt",
 )
 

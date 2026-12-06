@@ -5,39 +5,40 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * v3 palette (DESIGN.md §6.11.1): neutral greys with no blue cast, and yellow in two tiers sampled from Endfield
- * screenshots — lemon for interface chrome, amber for content and the main action.
+ * v4 palette (DESIGN.md §6.12): neon amber on warm black. Chrome, content and the main action share one amber;
+ * the dim amber carries unlit cells and secondary outlines.
  *
- * The status lamp is still the only thing that lights up, which is why the status colours are mutually exclusive
- * by construction: [statusColor] takes one state and returns one colour. Dynamic colour is deliberately not
- * supported (§5).
+ * The status lamp is still the only thing that lights up in another hue (green / orange / red), which is why the
+ * status colours are mutually exclusive by construction: [statusColor] takes one state and returns one colour.
+ * Dynamic colour is deliberately not supported (§5).
  */
 object StuntColors {
-    val Background = Color(0xFF141414)
+    val Background = Color(0xFF0A0805)
 
     /** Dark panels and dialog title bars. */
-    val Surface = Color(0xFF252525)
+    val Surface = Color(0xFF120E07)
 
     /** Settings rows (`surface.row`), and panel bodies in the all-dark mode. */
-    val Row = Color(0xFF2B2C2E)
+    val Row = Color(0xFF1A1409)
 
     /** 1dp lines and unlit ticks on dark. */
-    val GridLine = Color(0xFF3A3A3A)
+    val GridLine = Color(0xFF3D3015)
 
-    val TextPrimary = Color(0xFFE6E6E6)
-    val TextSecondary = Color(0xFF8C8C8C)
+    val TextPrimary = Color(0xFFFFE7B0)
+    /** 6.1:1 on [Background], 5.6:1 on [Row]. */
+    val TextSecondary = Color(0xFFA88A4A)
 
-    /**
-     * Lemon: interface chrome — active segment, progress, section bars, lit ticks, press fill, index tags.
-     * Never more than ~8% of a screen; never as text on a light panel.
-     */
-    val Brand = Color(0xFFFFEC00)
+    /** Neon amber: outlines, lit cells, active segment, progress, press fill, index tags. */
+    val Brand = Color(0xFFFFD25A)
 
-    /** Amber: content and the main action — primary buttons, map target and route, selection end blocks. */
-    val Content = Color(0xFFFAC700)
+    /** Content and the main action — primary keys, map target and route. The same amber as [Brand] since v4. */
+    val Content = Color(0xFFFFD25A)
 
     /** Text on either yellow. */
-    val OnBrand = Color(0xFF141414)
+    val OnBrand = Color(0xFF0A0805)
+
+    /** Unlit meter cells, idle outlines and secondary keys: the neon with the power off. */
+    val NeonDim = Color(0xFF8A6A1F)
 
     /** Pushing. Green because a visible mock flag is correct operation, not a defect. */
     val Running = Color(0xFF00E5A0)
@@ -65,17 +66,15 @@ fun statusColor(status: StuntStatus): Color = when (status) {
 }
 
 /**
- * The colours of whatever surface content is drawn on: its fill, 1dp lines, and primary/secondary text.
- *
- * Panels come in two switchable looks (DESIGN.md §6.11.6 item 4): Endfield's light document panels, or all-dark.
- * Yellows, state colours and the map never change with it. Lemon is never used as text on a [light] surface.
+ * The colours of whatever surface content is drawn on: its fill, 1dp lines, and primary/secondary text. Since v4
+ * every surface is dark ([light] is false); the type stays so panels read their ink from one place.
  */
 @Immutable
 data class Ink(val fill: Color, val line: Color, val text: Color, val text2: Color, val light: Boolean)
 
 /**
  * A state colour used as *text* on this surface. On [Ink.light] fills the bright state colours fall to 1.3–2.8:1,
- * so text gets a darker shade of the same hue (>= 5:1 on `OnLight.fill`); dots, borders and lamps keep the original.
+ * so text gets a darker shade of the same hue (>= 5:1 on a light fill); dots, borders and lamps keep the original.
  */
 fun Ink.statusText(state: Color): Color = if (!light) state else when (state) {
     StuntColors.Pending -> Color(0xFF9E4400)
@@ -87,14 +86,11 @@ fun Ink.statusText(state: Color): Color = if (!light) state else when (state) {
 /** On the page background and dark title bars. */
 val OnDark = Ink(StuntColors.Surface, StuntColors.GridLine, StuntColors.TextPrimary, StuntColors.TextSecondary, light = false)
 
-/** `surface.light` panels, cards and readout tiles. */
-val OnLight = Ink(Color(0xFFE6E5E3), Color(0xFFBDBCBA), Color(0xFF141414), Color(0xFF5C5C5C), light = true)
-
 /** Panel bodies in the all-dark mode: one step up from the dark title bar so the two still read as separate. */
 val OnDarkPanel = OnDark.copy(fill = StuntColors.Row)
 
-/** The panel look chosen in Settings (provided by the theme). */
-val LocalPanelInk = staticCompositionLocalOf { OnLight }
+/** Panel bodies (provided by the theme). */
+val LocalPanelInk = staticCompositionLocalOf { OnDarkPanel }
 
 /** The surface being drawn on right now; panels provide [LocalPanelInk] to their bodies. */
 val LocalInk = staticCompositionLocalOf { OnDark }

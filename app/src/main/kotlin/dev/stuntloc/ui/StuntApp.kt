@@ -56,7 +56,7 @@ import dev.stuntloc.ui.onboarding.FullNoticeScreen
 import dev.stuntloc.ui.onboarding.LicenseScreen
 import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.UsageNoticeScreen
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.rememberReducedMotion
 import org.maplibre.compose.map.MapState
@@ -76,7 +76,7 @@ data class StuntActions(
     val setTarget: (LatLng) -> String,
     val setRadius: (Double) -> String,
     val setMapStyleUrl: (String) -> String,
-    val setPanelMode: (PanelMode) -> Unit,
+    val setGlowLevel: (GlowLevel) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
     val saveAboutCopyBag: (serialized: String) -> Unit,
@@ -315,7 +315,7 @@ fun StuntApp(
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
                             onSaveMapStyle = actions.setMapStyleUrl,
-                            onPanelMode = actions.setPanelMode,
+                            onGlowLevel = actions.setGlowLevel,
                             onAbout = {
                                 val serialized = aboutController.openManual(settings.aboutCopyBagRaw)
                                 actions.saveAboutCopyBag(serialized)
@@ -325,7 +325,7 @@ fun StuntApp(
                             onLicense = { pushOverlay(ConsoleSubOverlay.License) },
                             mapStyleWrite = settingsWriteStatus[SettingsField.MapStyle],
                             writeSessionId = settingsWriteStatus.sessionId,
-                            panelWrite = settingsWriteStatus[SettingsField.PanelMode],
+                            glowWrite = settingsWriteStatus[SettingsField.Glow],
                         )
                     }
                 }

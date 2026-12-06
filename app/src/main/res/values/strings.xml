@@ -111,10 +111,9 @@
     <string name="settings_tech">技術細節</string>
     <string name="settings_license">開源授權</string>
     <string name="settings_look_title">外觀</string>
-    <string name="settings_panel">面板顏色</string>
-    <string name="panel_system">跟隨系統</string>
-    <string name="panel_light">淺色面板</string>
-    <string name="panel_dark">全深色</string>
+    <string name="settings_glow">光暈強度</string>
+    <string name="glow_standard">標準</string>
+    <string name="glow_low">低（戶外強光）</string>
     <string name="source_route_pct">路線 %1$d%%</string>
     <string name="route_progress">進度</string>
     <string name="tech_fonts_title">字體授權</string>
