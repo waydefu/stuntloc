@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
@@ -44,14 +46,22 @@ import dev.stuntloc.ui.components.Segment
 import dev.stuntloc.ui.components.inkFieldColors
 import dev.stuntloc.ui.theme.PanelMode
 import dev.stuntloc.ui.theme.ReadoutStyle
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import dev.stuntloc.ui.components.ScrambleText
-import dev.stuntloc.ui.theme.DisplayStyle
+import dev.stuntloc.ui.theme.LocalInk
+import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
@@ -111,7 +121,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             DarkRow {
                 if (issueMessage != null) {
-                    Text(issueMessage, style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+                    Text(issueMessage, style = MaterialTheme.typography.bodySmall, color = LocalInk.current.statusText(StuntColors.Pending))
                 }
                 if (issueMessage != null && settingsWriteError) {
                     Spacer(Modifier.height(4.dp))
@@ -120,7 +130,7 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.settings_issue_write_failed),
                         style = MaterialTheme.typography.bodySmall,
-                        color = StuntColors.Failed,
+                        color = LocalInk.current.statusText(StuntColors.Failed),
                     )
                 }
             }
@@ -142,10 +152,10 @@ fun SettingsScreen(
             )
             if (urlErrorText != null) {
                 Spacer(Modifier.height(6.dp))
-                Text(urlErrorText, style = MaterialTheme.typography.bodySmall, color = StuntColors.Failed)
+                Text(urlErrorText, style = MaterialTheme.typography.bodySmall, color = LocalInk.current.statusText(StuntColors.Failed))
             }
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary)
+            Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = LocalInk.current.text2)
         }
         Spacer(Modifier.height(10.dp))
         Row {
@@ -190,7 +200,7 @@ fun SettingsScreen(
 
         SectionHeading(stringResource(R.string.settings_look_title))
         DarkRow {
-            Text(stringResource(R.string.settings_panel), style = UnitStyle, color = StuntColors.TextSecondary)
+            Text(stringResource(R.string.settings_panel), style = UnitStyle, color = LocalInk.current.text2)
             Spacer(Modifier.height(8.dp))
             val modes = listOf(PanelMode.System to R.string.panel_system, PanelMode.Light to R.string.panel_light, PanelMode.Dark to R.string.panel_dark)
             EfSegmented(
@@ -258,22 +268,53 @@ private val MapStyleDraftSaver = listSaver<MapStyleDraft, Any>(
     },
 )
 
-/** A `surface.row` block. */
+/** A panel-styled block matching [LocalPanelInk] and [EfPanel]'s industrial edge treatment. */
 @Composable
 private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(StuntColors.Row, RowShape).padding(12.dp), content = content)
+    val ink = LocalPanelInk.current
+    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
+    CompositionLocalProvider(LocalInk provides ink) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RowShape)
+                .background(ink.fill)
+                .drawWithContent {
+                    drawContent()
+                    val edge = 1.dp.toPx()
+                    drawLine(highlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
+                    drawLine(highlight, Offset(edge * 0.5f, edge), Offset(edge * 0.5f, size.height - edge), edge)
+                }
+                .border(1.dp, ink.line, RowShape)
+                .padding(12.dp),
+            content = content,
+        )
+    }
 }
 
-/** A row that opens something: label and ›. */
+/** A row that opens something: label and ›, respecting [LocalPanelInk] with a >= 48dp touch target. */
 @Composable
 private fun LinkRow(label: String, onClick: () -> Unit) {
+    val ink = LocalPanelInk.current
+    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).background(StuntColors.Row, RowShape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RowShape)
+            .background(ink.fill)
+            .drawWithContent {
+                drawContent()
+                val edge = 1.dp.toPx()
+                drawLine(highlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
+            }
+            .border(1.dp, ink.line, RowShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = StuntColors.TextPrimary, modifier = Modifier.weight(1f))
-        Text("›", style = ReadoutStyle, color = StuntColors.TextSecondary)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = ink.text, modifier = Modifier.weight(1f))
+        Text("›", style = ReadoutStyle, color = ink.text2)
     }
 }
 
@@ -289,10 +330,14 @@ internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             ScrambleText(code, style = UnitStyle, color = StuntColors.Brand)
-            Text(title, style = DisplayStyle, color = StuntColors.TextPrimary)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = StuntColors.TextPrimary,
+            )
         }
         Box(Modifier.widthIn(min = 104.dp, max = 148.dp)) {
-            EfButton(stringResource(R.string.close), onClose)
+            EfButton(stringResource(R.string.close), onClose, modifier = Modifier.testTag("overlay_header_close"))
         }
     }
 }

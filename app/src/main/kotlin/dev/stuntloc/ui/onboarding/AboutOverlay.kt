@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -95,7 +96,7 @@ fun AboutOverlay(
     val statusSummary = realMockStateSummary(state)
     val closeA11y = stringResource(R.string.about_close_a11y)
 
-    Column(modifier.fillMaxSize().background(StuntColors.Background).blockOverlayTouch()) {
+    Column(modifier.fillMaxSize().background(StuntColors.Background).blockOverlayTouch().testTag("about_overlay")) {
         ActiveRunStopBanner(
             state = state,
             onStop = onStop,
@@ -148,6 +149,7 @@ fun AboutOverlay(
                 index = "01",
                 code = "SYSTEM // REAL TELEMETRY & LICENSE",
                 title = stringResource(R.string.about_real_section_title),
+                modifier = Modifier.testTag("about_zone_real"),
                 order = 0,
             ) {
                 val ink = LocalInk.current
@@ -179,6 +181,7 @@ fun AboutOverlay(
                 index = "02",
                 code = "ARCHIVE // SATIRE",
                 title = stringResource(R.string.about_humor_section_title),
+                modifier = Modifier.testTag("about_zone_humor"),
                 order = 1,
             ) {
                 val ink = LocalInk.current
@@ -205,12 +208,16 @@ fun AboutOverlay(
                     }
 
                     // Internal pool codes and IDs remain in the draw, not in the UI.
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        draw?.lines.orEmpty().forEach { entry ->
+                    Column(
+                        Modifier.testTag("about_draw_lines"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        draw?.lines.orEmpty().forEachIndexed { index, entry ->
                             Text(
                                 entry.text,
                                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
                                 color = ink.text,
+                                modifier = Modifier.testTag("about_line_$index"),
                             )
                         }
                     }
@@ -277,6 +284,7 @@ fun AboutOverlay(
                 onClick = onDismiss,
                 style = EfButtonStyle.Primary,
                 modifier = Modifier
+                    .testTag("about_close_button")
                     .heightIn(min = 56.dp)
                     .semantics { contentDescription = closeA11y },
             )

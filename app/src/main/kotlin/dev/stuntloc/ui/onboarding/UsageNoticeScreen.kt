@@ -24,6 +24,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -98,22 +102,17 @@ fun UsageNoticeScreen(
                 Modifier.weight(1f).fillMaxWidth()
                     .then(if (scrollWhole) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("▬▬ ", style = UnitStyle, color = StuntColors.Brand)
-                    Text(
-                        "NOTICE // 001",
-                        style = UnitStyle,
-                        color = StuntColors.TextSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("═", style = UnitStyle, color = StuntColors.TextSecondary)
-                }
-                Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-
+                val panelHighlight = if (ink.light) Color(0x55FFFFFF) else Color(0x22FFFFFF)
                 val panelModifier = (if (scrollWhole) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth())
                     .reveal(0)
                     .clip(PanelShape)
                     .background(ink.fill)
+                    .drawWithContent {
+                        drawContent()
+                        val edge = 1.dp.toPx()
+                        drawLine(panelHighlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
+                        drawLine(panelHighlight, Offset(edge * 0.5f, edge), Offset(edge * 0.5f, size.height - edge), edge)
+                    }
                     .border(1.dp, ink.line, PanelShape)
 
                 Column(panelModifier) {
@@ -234,7 +233,10 @@ fun UsageNoticeScreen(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, ink.line)
+                                .drawBehind {
+                                    val edge = 1.dp.toPx()
+                                    drawLine(ink.line, Offset(0f, edge * 0.5f), Offset(size.width, edge * 0.5f), edge)
+                                }
                                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {

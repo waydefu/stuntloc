@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -138,12 +139,12 @@ fun LicenseScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "• " + CopyCatalog.fixedNotice("N08").text,
+                        CopyCatalog.fixedNotice("N08").text,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalInk.current.text2,
                     )
                     Text(
-                        "• " + CopyCatalog.fixedNotice("N09").text,
+                        CopyCatalog.fixedNotice("N09").text,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalInk.current.text2,
                     )
@@ -165,7 +166,7 @@ fun LicenseScreen(
                 label = stringResource(R.string.close),
                 onClick = onClose,
                 style = EfButtonStyle.Primary,
-                modifier = Modifier.heightIn(min = 56.dp),
+                modifier = Modifier.testTag("overlay_bottom_close").heightIn(min = 56.dp),
             )
         }
     }
@@ -196,7 +197,7 @@ internal fun ExpandableAssetLicense(
         Spacer(Modifier.height(8.dp))
         Text(
             text.orEmpty(),
-            style = UnitStyle.copy(fontSize = 10.sp, lineHeight = 15.sp),
+            style = UnitStyle.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = ink.text,
         )
     }

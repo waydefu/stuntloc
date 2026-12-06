@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,11 +53,18 @@ fun EfPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = LocalPanelInk.current
+    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x22FFFFFF)
     Column(
         modifier
             .reveal(order)
             .clip(PanelShape)
             .background(ink.fill)
+            .drawWithContent {
+                drawContent()
+                val edge = 1.dp.toPx()
+                drawLine(highlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
+                drawLine(highlight, Offset(edge * 0.5f, edge), Offset(edge * 0.5f, size.height - edge), edge)
+            }
             .border(1.dp, ink.line, PanelShape),
     ) {
         PanelTitleBar(index, code, title, order)
@@ -70,7 +78,16 @@ fun EfPanel(
 @Composable
 fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
     Row(
-        Modifier.fillMaxWidth().background(StuntColors.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(StuntColors.Surface)
+            .drawWithContent {
+                drawContent()
+                val edge = 1.dp.toPx()
+                drawLine(Color(0x1EFFFFFF), Offset(0f, edge * 0.5f), Offset(size.width, edge * 0.5f), edge)
+                drawLine(StuntColors.GridLine, Offset(0f, size.height - edge * 0.5f), Offset(size.width, size.height - edge * 0.5f), edge)
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SectionBar()

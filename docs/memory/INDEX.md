@@ -2,11 +2,15 @@
 
 > Read on task start before opening L3 archives. Do not duplicate full specs here.
 
-## Current Baseline (2026-12-04)
-- **Verified snapshot**: main `712c8af2`; [CI](https://github.com/waydefu/stuntloc/actions/runs/47168717140) core-test/android-build PASS; [CodeQL](https://github.com/waydefu/stuntloc/actions/runs/47168717135) java-kotlin PASS. No open PRs at snapshot; Issues #17–24 remain open.
-- **Merged implementation**: W0–W3.5 (#6–11), W4 (#13), W5 (#14–16); all 40/40 original STL IDs have merged repair coverage, not full device acceptance. #12 adds L0–L3 memory. #25 visual baseline, #26 preflight reliability, #27 SAX/map/UI candidates, #28 instrumentation/APK evidence/security workflows are merged.
-- **Current focus**: W6 PARTIAL, W7 PARTIAL. Follow [evidence register](../reviews/2026-12-04-w6-w7-evidence-register.md) for OPT-01–20, #17–24 and VQ01–08. Do not treat the first visual candidate as approved final quality.
-- **Device NOT_RUN on latest build**: primary-device visual/interaction regression, API31/32 provider compatibility, permission revocation, 100k GPX memory/time, offline retry/DataStore recovery, TalkBack/large font/rotation, startup/frame/PSS/thermal measurements. Instrumentation APK compiled, connected tests not run. Release unsigned; no publication.
+## Current Baseline (2026-12-06)
+- **Main**: W6 (#30, #31) with its evidence sync (#32), W7 v4 neon thumb-arc (#33), host-neutral docs (#34) and optional release signing (#35) are merged. Issues #17–24 remain open. Confirm live main/checks before relying on this snapshot.
+- **Merged implementation**: W0–W3.5 (#6–11), W4 (#13), W5 (#14–16), #12 memory, #25–29 W6/W7 baseline & candidates, #30–35; all 40/40 original STL IDs have merged repair coverage, not full device acceptance.
+- **Current spec**: `DESIGN.md` §6.12 (neon amber, thumb-arc home, glow 標準/低); its obsolete list overrides §6.11.
+- **Device evidence**:
+  - W6 candidate `51e005c` on the high-end test device (2026-12-04; Android 16 SDK 36, `1200×2608` 480dpi 120Hz, `font_scale=1.25`): connected androidTest 15/16 PASS (the failure was a test-coordinate overlap, fixed in #30), cold start median 336 ms, idle PSS 275–281 MB, mock start/stop clean. Full numbers in the [evidence register](../reviews/2026-12-04-w6-w7-evidence-register.md).
+  - W7 (#33): home idle/running and the route page DEVICE_VERIFIED by screenshots; the launcher icon was confirmed by the maintainer on the device.
+- **Remaining device NOT_RUN**: connected androidTest on the W7 build; W7 sub-page/compact/TalkBack screenshots; glow 低 outdoor legibility; API 31/32 device; release (R8) profiling and 30-min endurance.
+- **Release**: v0.1.0 pre-release in preparation (signed with the maintainer's local keystore via #35).
 - **Maintenance**: Refresh this index after material merges or new verification; confirm live main/checks before relying on this snapshot. Keep original evidence in L3, never duplicate entire specs.
 
 ## L2 On-Demand Rules & Skills
@@ -20,4 +24,4 @@
 - Current W6/W7 evidence: `docs/reviews/2026-12-04-w6-w7-evidence-register.md`
 - Visual execution baseline: `docs/reviews/2026-12-03-w6-visual-execution-baseline.md`
 - Review index: `docs/reviews/README.md`
-- Product spec (§6.11 active, §6.11.5 obsolete): `DESIGN.md`
+- Product spec (§6.12 active; obsolete items listed there): `DESIGN.md`

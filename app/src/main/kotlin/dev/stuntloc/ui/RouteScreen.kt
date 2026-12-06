@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -31,8 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +56,7 @@ import dev.stuntloc.ui.components.inkSwitchColors
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 
@@ -105,7 +109,7 @@ fun RouteScreen(
                 Text(
                     stringResource(R.string.route_cleared_after_reclaim, clearedFile),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = StuntColors.Pending,
+                    color = ink.statusText(StuntColors.Pending),
                 )
                 Spacer(Modifier.height(6.dp))
             }
@@ -192,9 +196,19 @@ fun RouteScreen(
                 onSelect = { onSpeedChange(PRESETS[it].second) },
             )
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = settings.loopRoute,
+                        role = Role.Switch,
+                        onValueChange = onLoopChange,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(stringResource(R.string.route_loop), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
-                Switch(checked = settings.loopRoute, onCheckedChange = onLoopChange, colors = inkSwitchColors())
+                Switch(checked = settings.loopRoute, onCheckedChange = null, colors = inkSwitchColors())
             }
         }
 
@@ -226,6 +240,7 @@ fun RouteScreen(
             EfButton(
                 stringResource(R.string.route_stop),
                 onClick = { onStop?.invoke() ?: MockService.stop(context) },
+                modifier = Modifier.testTag("route_stop_button"),
             )
         }
     }
@@ -236,7 +251,7 @@ fun RouteScreen(
 private fun RouteProgress(fraction: Float, completed: Boolean) {
     val label = stringResource(if (completed) R.string.route_completed else R.string.route_progress)
     val clamped = if (completed) 1f else fraction.coerceIn(0f, 1f)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Text("■ $label", style = UnitStyle, color = StuntColors.TextSecondary)
         Spacer(Modifier.width(10.dp))
         Spacer(
@@ -256,7 +271,7 @@ private fun TrackRow(n: Int, item: TrackSummary, speedKmh: Double, selected: Boo
     val metres = item.metres
     val ink = LocalInk.current
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).height(IntrinsicSize.Min)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

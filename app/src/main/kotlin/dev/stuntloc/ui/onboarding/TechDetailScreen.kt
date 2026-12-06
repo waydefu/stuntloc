@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,6 @@ import dev.stuntloc.ui.components.Hairline
 import dev.stuntloc.ui.components.blockOverlayTouch
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.StuntColors
-import dev.stuntloc.ui.theme.UnitStyle
 
 /**
  * The technical layer (DESIGN.md §6.3, U16 §3): explains how Android preserves the mock flag without making
@@ -66,7 +66,7 @@ fun TechDetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         stringResource(R.string.tech_body),
-                        style = UnitStyle.copy(fontSize = 12.sp, lineHeight = 19.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                         color = ink.text,
                     )
                     Hairline()
@@ -105,7 +105,7 @@ fun TechDetailScreen(
                 label = stringResource(R.string.close),
                 onClick = onClose,
                 style = EfButtonStyle.Primary,
-                modifier = Modifier.heightIn(min = 56.dp),
+                modifier = Modifier.testTag("overlay_bottom_close").heightIn(min = 56.dp),
             )
         }
     }
