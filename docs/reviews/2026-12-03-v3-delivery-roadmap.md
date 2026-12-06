@@ -5,7 +5,7 @@
 ## 1. 已交付與剩餘狀態
 
 - PR #1：研究與 40 項 STL 主追蹤。
-- PR #2：V3 UI slices 1–4、STL-01–12、22、37、39 修復涵蓋，CI 基礎。PR 記錄 83/83 core tests 與部分 F8 Ultra 實機結果；非本輪獨立重跑。main 基準 `62f7b4a` 的 [CI](https://github.com/waydefu/stuntloc/actions/runs/47022095674) 通過 core-test、debug build、lint。
+- PR #2：V3 UI slices 1–4、STL-01–12、22、37、39 修復涵蓋，CI 基礎。PR 記錄 83/83 core tests 與部分 高階測試機 實機結果；非本輪獨立重跑。main 基準 `62f7b4a` 的 [CI](https://github.com/waydefu/stuntloc/actions/runs/47022095674) 通過 core-test、debug build、lint。
 - PR #3、#4：U16/U17 純文件合併；各 head 的 core-test、android-build 成功，未代表新 UI 實作。[#3 CI](https://github.com/waydefu/stuntloc/actions/runs/47027381332)；[#4 CI](https://github.com/waydefu/stuntloc/actions/runs/47030141290)。
 - 原主表 40 項中，15 項有合併修復涵蓋（37.5%），25 項未明確結案；不視為 15 項全部實機驗收完成。
 - U16、U17、VQ01–08 尚未完整產品驗收；F01–07 原作逐幀量測仍 NOT MEASURED，非必要發布前置條件。
@@ -21,7 +21,7 @@
 | W3 平台／設定／地圖 | P1/P2 | STL-23–30、T06–09/T11 | 安全請求取消或明確保留上下文；設定恢復與驗證；有界地圖備援及快取、HTTPS、搜尋取消與逾時、日誌資料最小化；維持地圖標記及署名 | W0 |
 | W4 介面狀態與導航 | P1/P2 | STL-31–36、U15、T10 | 路線選擇、獨立計時、過期狀態、始終可停止、適應尺寸、數字動畫、無障礙；底部固定返回首頁、雙手可操作 | W1、W3 介面契約 |
 | W5 聲明與 ABOUT | P2 | U16、U17、OB01–06、U17-01–06 | 版本化聲明、完整與技術／授權頁；111 條七池抽選、跨啟動進度、避免重複，18 情境文案；必要告知及安全操作不受覆層影響 | W3 設定契約、W4 覆層契約 |
-| W6 高精度 V3 | P2 | UI-01–06、VQ01–08 | 場景、材質、環框、局部光效、地圖可讀、原創動效；四入口及獨立主操作；F8 Ultra 截圖與錄影、API31/32 降級、效能量測 | W3–W5；靜態設計原型可提前 |
+| W6 高精度 V3 | P2 | UI-01–06、VQ01–08 | 場景、材質、環框、局部光效、地圖可讀、原創動效；四入口及獨立主操作；高階測試機 截圖與錄影、API31/32 降級、效能量測 | W3–W5；靜態設計原型可提前 |
 | W7 發布驗收 | P0/P1 閘門 | M5、全部工作包 | 完整回歸、交叉審查、平台矩陣、長時間背景／耗電／記憶體、無障礙、release build、發布說明與版本；未通過阻擋項不得發布 | W0–W6 |
 
 W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫相同模組而無整合責任人。每個工作包採獨立 PR，標明 STL/U/VQ 對應、改動範圍、測試輸出、未測及回退方案。先確保核心及平台契約，再接合 UI。此排序為本輪規劃決策，非工期承諾。
@@ -39,7 +39,7 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
 | 項目 | 最低證據 |
 |---|---|
 | 核心 | CI URL、JUnit 報告、負向 fixture 與競態測試 |
-| Android | API31/32/33 及目標 API 路徑，F8 Ultra 實機紀錄；通知、撤銷授權、恢復定位、錯誤與停止驗收 |
+| Android | API31/32/33 及目標 API 路徑，高階測試機 實機紀錄；通知、撤銷授權、恢復定位、錯誤與停止驗收 |
 | 視覺 | 360/412/600dp、橫向、大字體、TalkBack、動畫縮放 0；實機畫面／錄影、地圖地標及署名 |
 | 效能 | 30 分鐘以上授權測試、記憶體及電池溫度／耗電、實際 frame timing，記錄裝置及設定 |
 | 治理 | core/debug/lint/release 驗證；所有 P0/P1 關閉或有明確接受與證據；必要安全契約不豁免 |
@@ -54,15 +54,15 @@ W1/W2/W3 可在介面契約穩定後分支並行，禁止多分支同時重寫�
 | 工作包 | 狀態 | PR / 合併 Commit | 驗證證據與待測（NOT_RUN） |
 |---|---|---|---|
 | W0 基準與 CI（STL-38/40、M3） | **VERIFIED（CI）** | [PR #6](https://github.com/waydefu/stuntloc/pull/6) / `9e4166d` | `core-test` 與 `android-build`（`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:lintDebug`、`:app:assembleRelease`）CI 全綠；JDK 21 與交付入口已補齊。實機：`NOT_RUN`（純建置／文件基準）。 |
-| W1 核心補充驗收（STL-01–12、22） | **PARTIAL（JVM VERIFIED / 實機 PARTIAL）** | [PR #7](https://github.com/waydefu/stuntloc/pull/7) / `d2641f7` | 新增 `MockEngineTest`、`MockProbeTest`、`MockStateHolderTest`、`BoundedReadTest`，本地與 CI 全綠；F8 Ultra 先前已驗證正常啟停、快速重啟與 `force-stop` 重開清理（PR #2 / `7201842`）。**`NOT_RUN`**：API 31/32 實機匯入與下載、實機撤銷 `appops`／`POST_NOTIFICATIONS`。 |
+| W1 核心補充驗收（STL-01–12、22） | **PARTIAL（JVM VERIFIED / 實機 PARTIAL）** | [PR #7](https://github.com/waydefu/stuntloc/pull/7) / `d2641f7` | 新增 `MockEngineTest`、`MockProbeTest`、`MockStateHolderTest`、`BoundedReadTest`，本地與 CI 全綠；高階測試機 先前已驗證正常啟停、快速重啟與 `force-stop` 重開清理（PR #2 / `7201842`）。**`NOT_RUN`**：API 31/32 實機匯入與下載、實機撤銷 `appops`／`POST_NOTIFICATIONS`。 |
 | W2 GPX 與資料運算（STL-13–21、T02–04/T12） | **IMPLEMENTED / JVM VERIFIED** | [PR #9](https://github.com/waydefu/stuntloc/pull/9) / `0f2b700` | `RoutePayloadStore` 進程內傳遞、`Dispatchers.Default` 建 `RouteWalker`、GPX 根元素與命名空間白名單、非有限 `<ele>` 忽略、多段 `<trkseg>` 拆段、混合 `<trk>`/`<rte>` 保留、對跖點插值、半徑上限 1,000 km、匯入互斥與失敗檔名分離、非循環終點 `routeCompleted`。含 Round 5 §4 全 6 組 JVM fixture 與 100k 點 GPX 測試，CI 全綠。**`NOT_RUN`**：實機 100k 點匯入流暢度與終點橫幅肉眼驗證。 |
 | W3 平台／設定／地圖（STL-23–30、T06–09/T11） | **IMPLEMENTED / JVM VERIFIED** | [PR #8](https://github.com/waydefu/stuntloc/pull/8) / `c58a9d2` | 單點上下文保存與多點重建取消、DataStore IO 復原與欄位驗證、HTTPS-only 與 4 筆 LRU 樣式快取、移除無界 `BaseStyle.Uri` 後備改顯式錯誤重試（保留道路／地標／`poi_transit`／OSM 署名）、`PlaceSearch` 10s 超時與取消重拋、URL／座標日誌脫敏。新增 `MapStyleUrlAndCacheTest`、`SettingsStoreValidationTest`、`PlaceSearchTest`，CI 全綠。**`NOT_RUN`**：實機離線重試畫面、真機 OEM `Geocoder` 逾時與 DataStore 損壞復原。 |
 | W3.5 品質收斂（W1–W3 交叉修補） | **IMPLEMENTED / JVM VERIFIED** | [PR #11](https://github.com/waydefu/stuntloc/pull/11) / `fccff96` | DataStore `ReplaceFileCorruptionHandler` 復原、開場寫入失敗回饋、API 31/32 `Geocoder` 逾時隔離、有界單槽 `RoutePayloadStore`、樣式 URL 脫敏與安全錯誤摘要。三項殘留風險於 W4（PR #13）完成收斂修復。 |
-| W4 介面狀態與導航（STL-31–36、U15、W3.5 殘留風險） | **IMPLEMENTED / JVM VERIFIED** | [PR #13](https://github.com/waydefu/stuntloc/pull/13) / `21ba0bb` | `RouteDraftStore` 跨頁／旋轉保留與 single-flight 匯入、行程回收提示；`MockState.Running.lastPushElapsedMs` 與單調計時 `PushFreshness`（`Fresh`/`Stalled`/`Stale`）；`ConsoleBars`（子頁底部固定置中 `SubpageBottomBar`、首頁無重複導航、覆層 `ActiveRunStopBanner`）；精簡／橫向／大字體適應與地圖 `DpPadding` 夾限；`DigitRoll` 右對齊 `tnum` 與合併語意；`ANIMATOR_DURATION_SCALE` 減動效與 `selectableGroup`/`RadioButton` 語意；修復 `SettingsStore` `retryEpoch`、`PlaceSearch` 有界並發與 permit 先釋放再 resume、`ScenarioScreen` 半徑輸入競態。獨立 `ponytail-review` + [CI 47086267199](https://github.com/waydefu/stuntloc/actions/runs/47086267199) 全綠（`:core:test` 100/100、`:app:testDebugUnitTest` 77/77、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：F8 Ultra 實機 360dp／橫向／2.0x 字體、左右手單手操作、TalkBack、`ANIMATOR_DURATION_SCALE=0`、`debugStall` 實機畫面與 API 31/32 真機 `Geocoder`。 |
-| W5 聲明與 ABOUT（U16、U17、OB01–06、U17-01–06） | **IMPLEMENTED / JVM VERIFIED** | [PR #14](https://github.com/waydefu/stuntloc/pull/14) / `ff448f2` | `:core` `CopyCatalog` 納入全部 146 項核准文案（L=44 含原句與預設版、A=14、B=5、C=10、D=14、E=9、F=15，111 隨機／58,212,000 理論組合；9 固定聲明 `N01..N09`；8 幽默成分 `H01..H08`；18 情境吐槽 `Q01..Q18`），機器逐字比對 146/146 零誤差、零「隱形」字串殘留；`SevenPoolDrawer` 七池獨立 shuffle bag、跨版本增刪遷移、邊界與相鄰防重複、可注入 `Random`、`SevenPoolBagCodec`；`SettingsStore` `CURRENT_NOTICE_VERSION=1` 與舊 `warning_read` 明確遷移；`StartupCoordinator` / `AboutSessionController`（冷啟動就緒後自動顯示一次、運行／異常抑制且停止後不突襲、旋轉／重組／背景返回不重抽、寫入失敗降級記憶體、owner token 防跨實例 `onDestroy` 競態）；實作 `UsageNoticeScreen`、`FullNoticeScreen`、`AboutOverlay`、`TechDetailScreen`、`LicenseScreen`（內附 `LICENSE-Apache-2.0.txt` + `OFL-*.txt`）與觸控／TalkBack 隔離。獨立 `ponytail-review` + [CI 47091994047](https://github.com/waydefu/stuntloc/actions/runs/47091994047) 全綠（`:core:test` 113/113、`:app:testDebugUnitTest` 85/85、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：F8 Ultra／API 31+ 實機驗證（OB04、OB06、U17-06：視覺、長文捲動、大字體、TalkBack、左右手底部關閉、覆層上直接停止與熱／冷啟動切換）。 |
+| W4 介面狀態與導航（STL-31–36、U15、W3.5 殘留風險） | **IMPLEMENTED / JVM VERIFIED** | [PR #13](https://github.com/waydefu/stuntloc/pull/13) / `21ba0bb` | `RouteDraftStore` 跨頁／旋轉保留與 single-flight 匯入、行程回收提示；`MockState.Running.lastPushElapsedMs` 與單調計時 `PushFreshness`（`Fresh`/`Stalled`/`Stale`）；`ConsoleBars`（子頁底部固定置中 `SubpageBottomBar`、首頁無重複導航、覆層 `ActiveRunStopBanner`）；精簡／橫向／大字體適應與地圖 `DpPadding` 夾限；`DigitRoll` 右對齊 `tnum` 與合併語意；`ANIMATOR_DURATION_SCALE` 減動效與 `selectableGroup`/`RadioButton` 語意；修復 `SettingsStore` `retryEpoch`、`PlaceSearch` 有界並發與 permit 先釋放再 resume、`ScenarioScreen` 半徑輸入競態。獨立 `ponytail-review` + [CI 47086267199](https://github.com/waydefu/stuntloc/actions/runs/47086267199) 全綠（`:core:test` 100/100、`:app:testDebugUnitTest` 77/77、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：高階測試機 實機 360dp／橫向／2.0x 字體、左右手單手操作、TalkBack、`ANIMATOR_DURATION_SCALE=0`、`debugStall` 實機畫面與 API 31/32 真機 `Geocoder`。 |
+| W5 聲明與 ABOUT（U16、U17、OB01–06、U17-01–06） | **IMPLEMENTED / JVM VERIFIED** | [PR #14](https://github.com/waydefu/stuntloc/pull/14) / `ff448f2` | `:core` `CopyCatalog` 納入全部 146 項核准文案（L=44 含原句與預設版、A=14、B=5、C=10、D=14、E=9、F=15，111 隨機／58,212,000 理論組合；9 固定聲明 `N01..N09`；8 幽默成分 `H01..H08`；18 情境吐槽 `Q01..Q18`），機器逐字比對 146/146 零誤差、零「隱形」字串殘留；`SevenPoolDrawer` 七池獨立 shuffle bag、跨版本增刪遷移、邊界與相鄰防重複、可注入 `Random`、`SevenPoolBagCodec`；`SettingsStore` `CURRENT_NOTICE_VERSION=1` 與舊 `warning_read` 明確遷移；`StartupCoordinator` / `AboutSessionController`（冷啟動就緒後自動顯示一次、運行／異常抑制且停止後不突襲、旋轉／重組／背景返回不重抽、寫入失敗降級記憶體、owner token 防跨實例 `onDestroy` 競態）；實作 `UsageNoticeScreen`、`FullNoticeScreen`、`AboutOverlay`、`TechDetailScreen`、`LicenseScreen`（內附 `LICENSE-Apache-2.0.txt` + `OFL-*.txt`）與觸控／TalkBack 隔離。獨立 `ponytail-review` + [CI 47091994047](https://github.com/waydefu/stuntloc/actions/runs/47091994047) 全綠（`:core:test` 113/113、`:app:testDebugUnitTest` 85/85、`lintDebug`、`assembleDebug`、`assembleRelease`）。**`NOT_RUN`**：高階測試機／API 31+ 實機驗證（OB04、OB06、U17-06：視覺、長文捲動、大字體、TalkBack、左右手底部關閉、覆層上直接停止與熱／冷啟動切換）。 |
 | W6–W7（高精度 V3 視覺、發布驗收） | **PARTIAL（候選已合併）** | #25–28、#12；見 §7 | 保留 W4/W5 契約；實機、效能、視覺及發布驗收尚未完成。 |
 
-- **主追蹤 40 項最新口徑**：**40/40 項（`STL-01–40`）皆已有合併修復涵蓋**，另涵蓋 `U15`、`U16`、`U17`、`OB01–06` 與 `U17-01–06` 實作與 JVM 測試；**合併涵蓋與 CI 全綠 ≠ 實機驗收完成**，所有 `NOT_RUN` 實機項目（F8 Ultra 與 API 31/32 矩陣）留待實機驗證與 W7 發布閘門。
+- **主追蹤 40 項最新口徑**：**40/40 項（`STL-01–40`）皆已有合併修復涵蓋**，另涵蓋 `U15`、`U16`、`U17`、`OB01–06` 與 `U17-01–06` 實作與 JVM 測試；**合併涵蓋與 CI 全綠 ≠ 實機驗收完成**，所有 `NOT_RUN` 實機項目（高階測試機 與 API 31/32 矩陣）留待實機驗證與 W7 發布閘門。
 - **共享介面契約（已凍結並落地）**：
   - `MockState.Running` 保持既有欄位並追加預設值欄位 `val routeCompleted: Boolean = false`、`val lastPushElapsedMs: Long = startedAtElapsedMs`。
   - `MockService.start(...)` 簽名不變，路線點經同進程 `RoutePayloadStore` token 傳遞；GPX 草稿與匯入由 `RouteDraftStore` 同進程單槽管理。

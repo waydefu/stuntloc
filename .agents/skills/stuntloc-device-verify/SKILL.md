@@ -1,20 +1,18 @@
 ---
 name: stuntloc-device-verify
 description: >-
-  Run on-device verification for StuntLoc on the POCO F8 Ultra using Termux native
-  adb (-P 5038), debug intents, dumpsys location/services/power checks, and honest
-  PASS/NOT_RUN evidence recording.
+  Run on-device verification for StuntLoc over adb: debug intents, dumpsys
+  location/services/power checks, and honest PASS/NOT_RUN evidence recording.
 ---
 
 # StuntLoc On-Device Verification Runbook
 
 ## Environment Rules
-- Use Termux native ADB on port `5038` only (never touch `5037`, never run `logcat -c`):
-  - `PORT=$(f8-adb-port)`
-  - `ADB="env HOME=/data/data/com.termux/files/home /data/data/com.termux/files/usr/bin/adb -P 5038 -s 127.0.0.1:$PORT"`
-- Never install experimental APKs over `com.termux.x11`. Target package is strictly `dev.stuntloc`.
-- Under AGY, `adb install` is blocked by F8 redline hook (`ask -> deny`): ask the user to run the single install command in terminal.
-- HyperOS blocks programmatic taps; ask the user for manual UI screenshots (`/sdcard/Pictures/Screenshots`) or drive debug actions via `MainActivity` debug intents.
+- Host-specific adb setup and red lines live in the untracked `local/HOST.md` of the main checkout. Read it first when it exists; it overrides the generic defaults below.
+- Put the full adb command, pinned to one device, in `ADB` (e.g. `ADB="adb -s <serial>"`). Never restart or kill the adb server, never run `logcat -c`.
+- Target package is strictly `dev.stuntloc`; never install over, stop or reconfigure other apps.
+- If the agent's `adb install` is blocked by a host hook, ask the user to run the single `adb install -r` command.
+- Some OEM builds (e.g. HyperOS) block injected taps: ask the user for manual UI screenshots, or drive debug actions via `MainActivity` debug intents.
 
 ## Standard Verification Flow
 1. **Confirm install & permissions** (read-only; do not mutate user `appops`/`POST_NOTIFICATIONS` without explicit consent):

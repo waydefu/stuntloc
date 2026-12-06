@@ -8,7 +8,8 @@ trigger: always_on
 - Keep Stop controls reachable from active runs, preserve API 31/32 compatibility (`minSdk 31`, `targetSdk 36`, `compileSdk 37.2`, `jvmToolchain(21)`), and keep map roads, labels, `poi_transit`, and OSM attribution intact.
 
 ## Build, Verification & Evidence Discipline
-- Local Android builds/tests on this aarch64 PRoot host MUST use `local/build-here.sh` (`f8-heavy` queue, Termux `aapt2`, Gradle 9.7.0). Do not run `local/verify-core.sh` (obsolete); use `:core:test` and `:app:testDebugUnitTest`.
+- Local Android builds/tests: `./gradlew` on x86-64; on aarch64 Linux use `tools/build-apk.sh` (its header documents `STUNTLOC_AAPT2`, `STUNTLOC_GRADLE`, `STUNTLOC_RUNNER`). Unit tests are `:core:test` and `:app:testDebugUnitTest`.
+- Host-specific build commands, device access and red lines live in the untracked `local/HOST.md` of the main checkout. When it exists it is mandatory and overrides the generic defaults here.
 - Never conflate coverage with device sign-off: `CI PASS != exception paths complete`, `JVM_VERIFIED != DEVICE_VERIFIED`, `NOT_RUN != PASS`. Mark unexecuted device checks `NOT_RUN`.
 - Use Ponytail Full (smallest complete change, no speculative wrappers/deps) and run independent cross-review (`ponytail-review`) before merging. After fixing a bug, check secondary regressions and verify errors reach the UI.
 
