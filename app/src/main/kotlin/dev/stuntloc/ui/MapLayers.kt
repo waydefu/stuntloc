@@ -9,6 +9,8 @@ import java.util.Locale
 import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.map.AndroidRenderMode
+import org.maplibre.compose.map.MapUiOptions
 import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.rememberGeoJsonSource
 
@@ -39,6 +41,13 @@ internal fun AmberLayers(points: List<LatLng>, route: List<LatLng>?) {
         )
     }
 }
+
+/**
+ * Both maps render into a TextureView, not the default SurfaceView: a SurfaceView punches through the window, so
+ * Compose fades, clips and covering pages never reach it (the full-screen map flashing during page changes), and
+ * it is black until its first frame. A TextureView is an ordinary layer and is transparent until it draws.
+ */
+internal val TextureMapUi = MapUiOptions(MapUiOptions.Standard) { renderMode = AndroidRenderMode.Texture }
 
 /** GeoJSON is longitude first. */
 private fun LatLng.json() = String.format(Locale.ROOT, "[%.7f,%.7f]", lon, lat)

@@ -180,12 +180,16 @@ fun StuntApp(
     // draw our amber layers over the rewritten greyscale base style (which keeps roads, place labels,
     // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
     val readyStyle = (styleState as? StyleState.Ready)?.json
+    // Home's map stays composed under the pages; while one covers it, its dot is frozen so a hidden map is not
+    // re-rendered on every push.
+    var homePoint by remember { mutableStateOf(running?.current ?: settings.target) }
+    if (dest == Dest.Home) homePoint = running?.current ?: settings.target
     val homeMap: MapState? = readyStyle?.let { json ->
         key(settings.mapStyleUrl, json) {
             rememberMapState(
                 baseStyle = BaseStyle.Json(json),
-                initialCameraPosition = cameraAt(running?.current ?: settings.target),
-            ) { AmberLayers(listOf(running?.current ?: settings.target), shownRoute) }
+                initialCameraPosition = cameraAt(homePoint),
+            ) { AmberLayers(listOf(homePoint), shownRoute) }
         }
     }
     val mapState: MapState? = readyStyle?.takeIf { pickerVisited }?.let { json ->
@@ -210,9 +214,14 @@ fun StuntApp(
     val risePx = with(LocalDensity.current) { 8.dp.roundToPx() }
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
+        // Under every page and kept composed, so the map renderer survives page changes (see HomeMapLayer).
+        homeMap?.let { HomeMapLayer(it) }
+
         AnimatedContent(
             targetState = dest,
-            // §6.11.4: the old page fades out on dark in 120ms, the new one fades in after it and slides 12dp.
+            // §6.11.4 motion (fade + 12dp slide), but pages never leave a gap: the incoming page fades in over the outgoing one, which stays until it is covered,
+            // and Home slides in *under* a page that fades away. With Home's map living outside the pages, a moment with
+            // neither page drawn would show that map full screen.
             transitionSpec = {
                 if (reducedMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
@@ -222,12 +231,14 @@ fun StuntApp(
                         // that full map and rises 8dp.
                         initialState == Dest.Home && targetState == Dest.Picker ->
                             (fadeIn(tween(200)) + slideInVertically(tween(200)) { risePx }) togetherWith ExitTransition.KeepUntilTransitionsFinished
-                        // Home comes back at once with its hole at full size and shrinks it (280ms) itself.
-                        initialState == Dest.Picker && targetState == Dest.Home -> EnterTransition.None togetherWith fadeOut(tween(120))
+                        // Home is there at once underneath (from the picker with its hole at full size, which it then
+                        // shrinks in 280ms itself); the page on top fades away.
+                        targetState == Dest.Home ->
+                            (EnterTransition.None togetherWith fadeOut(tween(180))).apply { targetContentZIndex = -1f }
                         else -> {
                             val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                            (fadeIn(tween(200, delayMillis = 120)) + slideInHorizontally(tween(200, delayMillis = 120)) { dir * slidePx }) togetherWith
-                                fadeOut(tween(120))
+                            (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { dir * slidePx }) togetherWith
+                                ExitTransition.KeepUntilTransitionsFinished
                         }
                     }
                 }
@@ -268,7 +279,8 @@ fun StuntApp(
                 )
                 return@AnimatedContent
             }
-            Column(Modifier.fillMaxSize()) {
+            // Opaque: Home's map is underneath every page.
+            Column(Modifier.fillMaxSize().background(StuntColors.Background)) {
                 TopStrip(stringResource(d.label), state, onHome = home, animationsActive = !anyOverlayOpen)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (d) {

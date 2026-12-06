@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -136,8 +137,8 @@ private val BELOW_RING = 84.dp
  * The home screen (DESIGN.md §6.11.3): the push count, the status lamp, and the 60-cell clock ring around a dark
  * map, with the amber band (coordinates, main action) at the bottom of the disc and three readouts under it.
  *
- * The map fills the screen behind a `bg.field` mask with a round hole, so the map's renderer is irrelevant: the
- * mask is plain Compose drawing on top. Opening the picker grows the hole to the screen diagonal (320ms); coming
+ * The map fills the screen behind a `bg.field` mask with a round hole; the mask is plain Compose drawing on top.
+ * The map itself is [HomeMapLayer], drawn by the app shell under every page so its renderer outlives this screen. Opening the picker grows the hole to the screen diagonal (320ms); coming
  * back from it shrinks it again (280ms).
  *
  * Motion rules (§6.8): nothing here reads an animated value in composition — the ring, the head and the mask
@@ -233,14 +234,6 @@ fun HomeScreen(
             rootSize.value = Size(it.size.width.toFloat(), it.size.height.toFloat())
         },
     ) {
-        if (mapState != null) {
-            MaplibreMap(
-                Modifier.fillMaxSize().semantics { hideFromAccessibility() },
-                mapState,
-                interactions = MapInteractions.None,
-            )
-        }
-
         // Cached low-frequency industrial environment outside the map aperture.
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
@@ -371,7 +364,7 @@ fun HomeScreen(
                 } else {
                     // Diameter = min(width − 32dp, what is left): the ring takes the slack, so small screens shrink it. Ring,
                     // cables and readouts stay together, centred in whatever height is left over.
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = RingClusterAlignment) {
                         val d = minOf(maxWidth - 32.dp, maxHeight - BELOW_RING).coerceAtLeast(180.dp)
                         RingCluster(
                             d = d,
@@ -402,6 +395,23 @@ fun HomeScreen(
         }
     }
 }
+
+/**
+ * Home's map, full screen, with no gestures. The app shell keeps it composed under all pages, so leaving Home and
+ * coming back never tears its renderer down (the black flash before the map reappeared).
+ */
+@Composable
+internal fun HomeMapLayer(mapState: MapState, modifier: Modifier = Modifier) {
+    MaplibreMap(
+        modifier.fillMaxSize().semantics { hideFromAccessibility() },
+        mapState,
+        interactions = MapInteractions.None,
+        uiOptions = TextureMapUi,
+    )
+}
+
+/** The ring cluster sits above centre in the space left over, closer to the status block than to the tiles. */
+private val RingClusterAlignment = BiasAlignment(0f, -0.45f)
 
 @Composable
 private fun RingCluster(

@@ -311,7 +311,10 @@ fun PickerScreen(
                     .clip(PanelShape),
             ) {
                 if (mapState != null) {
-                    MaplibreMap(Modifier.fillMaxSize(), mapState)
+                    // The texture map is transparent until its first frame, so the loader shows while it warms up. Static:
+                    // once the map draws it covers the loader, which must not keep animating unseen underneath.
+                    MapLoading(animationsActive = false, Modifier.align(Alignment.Center))
+                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi)
                     Crosshair(Modifier.align(Alignment.Center))
                 } else if (styleState is StyleState.Failed) {
                     Column(
@@ -348,19 +351,7 @@ fun PickerScreen(
                         }
                     }
                 } else {
-                    Column(
-                        Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth(), active = animationsActive)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            CopyCatalog.quip(QuipContext.MAP_LOADING).text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StuntColors.TextSecondary,
-                            maxLines = 2,
-                        )
-                    }
+                    MapLoading(animationsActive, Modifier.align(Alignment.Center))
                 }
                 Box(
                     Modifier
@@ -463,5 +454,20 @@ private fun Crosshair(modifier: Modifier = Modifier) {
         drawLine(StuntColors.TextPrimary, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
         drawLine(StuntColors.TextPrimary, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
         drawLine(StuntColors.TextPrimary, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
+    }
+}
+
+/** The picker map's loading state: shown while the style loads, and under the map until it draws its first frame. */
+@Composable
+private fun MapLoading(animationsActive: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth(), active = animationsActive)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            CopyCatalog.quip(QuipContext.MAP_LOADING).text,
+            style = MaterialTheme.typography.bodySmall,
+            color = StuntColors.TextSecondary,
+            maxLines = 2,
+        )
     }
 }
