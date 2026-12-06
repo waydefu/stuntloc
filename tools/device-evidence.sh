@@ -149,9 +149,9 @@ WARM_WAIT=()
     } > "$OUT_DIR/meminfo.txt"
 
     echo
-    echo "=== Warm Start (KEYCODE_HOME + am start -W, N=5) ==="
+    echo "=== Warm Start (HOME intent + am start -W, N=5) ==="
     for i in 1 2 3 4 5; do
-        adb_exec shell input keyevent KEYCODE_HOME >/dev/null
+        adb_exec shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
         sleep 1
         out="$(adb_exec shell am start -W -n "$MAIN_COMPONENT" | tr -d '\r')"
         echo "--- warm run $i ---"

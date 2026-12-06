@@ -1,21 +1,27 @@
 package dev.stuntloc.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.stuntloc.copy.SevenPoolDrawer
 import dev.stuntloc.data.SettingsDefaults
@@ -24,6 +30,7 @@ import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.ui.components.ActiveRunStopBanner
 import dev.stuntloc.ui.components.SubpageBottomBar
+import dev.stuntloc.ui.onboarding.AboutOverlay
 import dev.stuntloc.ui.onboarding.AboutSessionController
 import dev.stuntloc.ui.theme.StuntLocTheme
 import kotlin.random.Random
@@ -188,7 +195,36 @@ class ConsoleNavigationAndStopTest {
     }
 
     @Test
-    fun aboutOverlayBlocksTouchPassThroughAndHidesUnderlyingAccessibility() {
+    fun aboutOverlayBlocksTouchPassThroughToUnderlyingSurface() {
+        var behindClicks = 0
+        val draw = SevenPoolDrawer(random = Random(3)).draw()
+
+        compose.setContent {
+            StuntLocTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().clickable { behindClicks++ })
+                    AboutOverlay(
+                        draw = draw,
+                        persistFailed = false,
+                        onDismiss = {},
+                        onOpenFullNotice = {},
+                        onOpenTech = {},
+                        onOpenLicense = {},
+                    )
+                }
+            }
+        }
+
+        // Tap the non-interactive upper hero area of AboutOverlay; blockOverlayTouch() must absorb it
+        // rather than letting the click fall through to the full-screen clickable surface underneath.
+        compose.onNodeWithTag("about_overlay")
+            .assertIsDisplayed()
+            .performTouchInput { click(Offset(width * 0.5f, height * 0.14f)) }
+        compose.runOnIdle { assertEquals(0, behindClicks) }
+    }
+
+    @Test
+    fun aboutOverlayHidesUnderlyingAccessibilityUntilDismissed() {
         val settings = SettingsDefaults.fallback().copy(
             mapStyleUrl = "http://invalid",
             acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
@@ -215,13 +251,10 @@ class ConsoleNavigationAndStopTest {
             check(nodes.isNotEmpty()) { "Expected underlying content to have HideFromAccessibility while AboutOverlay is open" }
         }
 
-        // Touching the screen area corresponding to tile_route must be absorbed by blockOverlayTouch().
-        compose.onNodeWithTag("tile_route").performClick()
+        // Tapping the non-interactive upper area of AboutOverlay keeps the overlay open and blocks navigation.
+        compose.onNodeWithTag("about_overlay").performTouchInput { click(Offset(width * 0.5f, height * 0.14f)) }
         compose.onNodeWithTag("about_overlay").assertIsDisplayed()
         compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
-        compose.onAllNodesWithTag("route_stop_button").fetchSemanticsNodes().let { nodes ->
-            assertEquals(0, nodes.size)
-        }
 
         compose.onNodeWithTag("about_close_button").performClick()
         compose.onNodeWithTag("about_overlay").assertDoesNotExist()
