@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
@@ -67,6 +69,7 @@ import dev.stuntloc.ui.components.reveal
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 
@@ -156,17 +159,17 @@ fun ScenarioScreen(
                 } else {
                     R.string.scenario_radius_bad
                 }
-                Text(stringResource(errorRes), style = UnitStyle, color = StuntColors.Failed)
+                Text(stringResource(errorRes), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Failed))
             }
             if (radiusWrite?.phase == WritePhase.Pending) {
-                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
+                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Pending))
             }
             if (settingsWriteError) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(R.string.settings_issue_write_failed),
                     style = MaterialTheme.typography.bodySmall,
-                    color = StuntColors.Failed,
+                    color = LocalInk.current.statusText(StuntColors.Failed),
                 )
             }
         }
@@ -216,6 +219,7 @@ private fun ScenarioCard(
         ScenarioKind.Teleport -> R.string.scenario_teleport to R.string.scenario_teleport_expect
     }
     val ink = LocalPanelInk.current
+    val pushingState = pushCount?.let { stringResource(R.string.scenario_pushing_state, it) }
 
     Row(
         modifier
@@ -223,6 +227,13 @@ private fun ScenarioCard(
             .clip(PanelShape)
             .background(ink.fill)
             .border(1.dp, ink.line, PanelShape)
+            .then(
+                if (pushingState != null) {
+                    Modifier.semantics { stateDescription = pushingState }
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         Column(Modifier.weight(1f).padding(12.dp)) {

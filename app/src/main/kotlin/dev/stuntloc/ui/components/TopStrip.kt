@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -28,8 +27,6 @@ import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
-import dev.stuntloc.mock.evaluatePushFreshness
-import dev.stuntloc.mock.toFreshnessBadge
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
@@ -42,20 +39,16 @@ import java.util.Locale
  * Keeps §5's rule visible while [SubpageBottomBar] provides the primary bottom return-home action.
  */
 @Composable
-fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modifier = Modifier) {
+fun TopStrip(
+    page: String,
+    state: MockState,
+    onHome: () -> Unit,
+    modifier: Modifier = Modifier,
+    animationsActive: Boolean = true,
+) {
     val running = state as? MockState.Running
-    val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
-    val badge by remember(running) {
-        derivedStateOf {
-            running?.let {
-                evaluatePushFreshness(
-                    nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = it.startedAtElapsedMs,
-                    lastPushElapsedMs = it.lastPushElapsedMs,
-                ).toFreshnessBadge()
-            }
-        }
-    }
+    val elapsedNowMs = rememberMonotonicElapsedMs(running != null && animationsActive)
+    val badge by rememberFreshnessBadge(running, elapsedNowMs)
 
     val (color, hollow, text) = when (state) {
         MockState.Idle -> Triple(StuntColors.TextSecondary, true, stringResource(R.string.flag_off))
@@ -90,16 +83,15 @@ fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modif
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 32.dp)
+            .heightIn(min = 48.dp)
             .background(StuntColors.Background)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .clickable(role = Role.Button, onClick = onHome)
+            .semantics(mergeDescendants = true) { contentDescription = navDescription }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier
-                .weight(1f)
-                .clickable(role = Role.Button, onClick = onHome)
-                .semantics { contentDescription = navDescription },
+            Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("// ", style = UnitStyle, color = StuntColors.Brand)
@@ -109,9 +101,6 @@ fun TopStrip(page: String, state: MockState, onHome: () -> Unit, modifier: Modif
         }
         Spacer(Modifier.width(8.dp))
         Row(
-            Modifier
-                .clickable(role = Role.Button, onClick = onHome)
-                .semantics(mergeDescendants = true) { contentDescription = navDescription },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Canvas(Modifier.size(8.dp)) {

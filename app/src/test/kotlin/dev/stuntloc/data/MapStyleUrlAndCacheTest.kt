@@ -3,6 +3,8 @@ package dev.stuntloc.data
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -203,5 +205,61 @@ class MapStyleUrlAndCacheTest {
         MapStyleLoader.invalidateCache(url)
         assertEquals("3", MapStyleLoader.load(url, fetcher) { it }.getOrThrow())
         assertEquals("2", MapStyleLoader.load(other, fetcher) { it }.getOrThrow())
+    }
+
+    @Test
+    fun `invalidating one URL mid-flight does not block concurrent load of another URL and retains POI layers`() = runBlocking {
+        val urlA = "https://example.com/a.json"
+        val urlB = "https://example.com/b.json"
+        val enteredA = CompletableDeferred<Unit>()
+        val enteredB = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val counts = mutableMapOf<String, Int>()
+
+        val jobA = async {
+            MapStyleLoader.load(
+                url = urlA,
+                fetcher = { u ->
+                    counts[u] = (counts[u] ?: 0) + 1
+                    enteredA.complete(Unit)
+                    release.await()
+                    "stale-a"
+                },
+                rewriter = { it },
+            )
+        }
+        val jobB = async {
+            MapStyleLoader.load(
+                url = urlB,
+                fetcher = { u ->
+                    counts[u] = (counts[u] ?: 0) + 1
+                    enteredB.complete(Unit)
+                    release.await()
+                    "fresh-b"
+                },
+                rewriter = { it },
+            )
+        }
+
+        enteredA.await()
+        enteredB.await()
+        MapStyleLoader.invalidateCache(urlA)
+        release.complete(Unit)
+
+        assertEquals("stale-a", jobA.await().getOrThrow())
+        assertEquals("fresh-b", jobB.await().getOrThrow())
+
+        // urlA was invalidated mid-flight so its result must not be cached; urlB must be cached.
+        assertFalse(urlA in MapStyleLoader.cachedKeys())
+        assertTrue(urlB in MapStyleLoader.cachedKeys())
+        assertEquals("fresh-b", MapStyleLoader.load(urlB, { error("urlB should hit cache") }) { it }.getOrThrow())
+
+        // Existing POI layers remain retained while natural_earth and sprite/pattern layers are dropped.
+        assertTrue(MapStyleLoader.shouldKeepLayer("poi_r1", "symbol"))
+        assertTrue(MapStyleLoader.shouldKeepLayer("poi_r7", "symbol"))
+        assertTrue(MapStyleLoader.shouldKeepLayer("poi_r20", "symbol"))
+        assertTrue(MapStyleLoader.shouldKeepLayer("poi_transit", "symbol"))
+        assertFalse(MapStyleLoader.shouldKeepLayer("natural_earth", "raster"))
+        assertFalse(MapStyleLoader.shouldKeepLayer("building-3d", "fill-extrusion"))
     }
 }

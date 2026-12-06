@@ -20,9 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
+import dev.stuntloc.mock.FreshnessBadge
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
 import dev.stuntloc.mock.evaluatePushFreshness
@@ -88,17 +91,7 @@ fun ActiveRunStopBanner(
 
     val running = state as? MockState.Running
     val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
-    val badge by remember(running) {
-        derivedStateOf {
-            running?.let {
-                evaluatePushFreshness(
-                    nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = it.startedAtElapsedMs,
-                    lastPushElapsedMs = it.lastPushElapsedMs,
-                ).toFreshnessBadge()
-            }
-        }
-    }
+    val badge by rememberFreshnessBadge(running, elapsedNowMs)
 
     val (dotColor, hollow, statusText) = when (state) {
         MockState.Starting -> Triple(StuntColors.Pending, true, stringResource(R.string.strip_starting))
@@ -273,3 +266,27 @@ fun SubpageBottomBar(
 }
 
 private val CapsuleShape = RoundedCornerShape(999.dp)
+
+/**
+ * The freshness badge of a run, re-derived as [elapsedNowMs] ticks. Keyed on the run's start only: each push
+ * changes `lastPushElapsedMs`, which is read through [rememberUpdatedState] so the derivation is not rebuilt.
+ */
+@Composable
+internal fun rememberFreshnessBadge(running: MockState.Running?, elapsedNowMs: State<Long>): State<FreshnessBadge?> {
+    val lastPushElapsedMs = rememberUpdatedState(running?.lastPushElapsedMs)
+    val startedAtElapsedMs = running?.startedAtElapsedMs
+    return remember(startedAtElapsedMs, elapsedNowMs) {
+        derivedStateOf {
+            val lastPush = lastPushElapsedMs.value
+            if (startedAtElapsedMs != null && lastPush != null) {
+                evaluatePushFreshness(
+                    nowElapsedMs = elapsedNowMs.value,
+                    startedAtElapsedMs = startedAtElapsedMs,
+                    lastPushElapsedMs = lastPush,
+                ).toFreshnessBadge()
+            } else {
+                null
+            }
+        }
+    }
+}

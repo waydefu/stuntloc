@@ -28,9 +28,9 @@ import dev.stuntloc.ui.theme.rememberReducedMotion
  * lambda.
  */
 @Composable
-fun SegmentedLoader(label: String, modifier: Modifier = Modifier) {
+fun SegmentedLoader(label: String, modifier: Modifier = Modifier, active: Boolean = true) {
     val reducedMotion = rememberReducedMotion()
-    val step = if (reducedMotion) {
+    val step = if (!active || reducedMotion) {
         rememberUpdatedState((SEGMENTS / 2).toFloat())
     } else {
         rememberInfiniteTransition(label = "loader").animateFloat(

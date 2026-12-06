@@ -43,6 +43,10 @@ fun StuntLocTheme(panelMode: PanelMode = PanelMode.System, content: @Composable 
         typography = StuntTypography,
         shapes = StuntShapes,
     ) {
-        CompositionLocalProvider(LocalPanelInk provides if (dark) OnDarkPanel else OnLight, content = content)
+        CompositionLocalProvider(
+            LocalPanelInk provides if (dark) OnDarkPanel else OnLight,
+            LocalReducedMotion provides observeReducedMotion(),
+            content = content,
+        )
     }
 }

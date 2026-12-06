@@ -1,6 +1,8 @@
 package dev.stuntloc.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +64,7 @@ import dev.stuntloc.ui.components.panelChrome
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.components.reveal
 import dev.stuntloc.ui.theme.PanelShape
+import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
@@ -90,6 +94,7 @@ fun PickerScreen(
     onRetryStyle: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     targetWrite: SettingsWrite? = null,
+    animationsActive: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -249,13 +254,20 @@ fun PickerScreen(
                     ResultRow(i + 1, place, onClick = { choose(place.position, place.name); results = emptyList() })
                 }
 
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
-                    style = UnitStyle,
-                    color = ink.text2,
-                    modifier = Modifier.clickable { showCoords = !showCoords }.padding(vertical = 4.dp),
-                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { showCoords = !showCoords }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
+                        style = UnitStyle,
+                        color = ink.text2,
+                    )
+                }
                 if (showCoords) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -299,7 +311,10 @@ fun PickerScreen(
                     .clip(PanelShape),
             ) {
                 if (mapState != null) {
-                    MaplibreMap(Modifier.fillMaxSize(), mapState)
+                    // The texture map is transparent until its first frame, so the loader shows while it warms up. Static:
+                    // once the map draws it covers the loader, which must not keep animating unseen underneath.
+                    MapLoading(animationsActive = false, Modifier.align(Alignment.Center))
+                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi)
                     Crosshair(Modifier.align(Alignment.Center))
                 } else if (styleState is StyleState.Failed) {
                     Column(
@@ -336,26 +351,23 @@ fun PickerScreen(
                         }
                     }
                 } else {
-                    Column(
-                        Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            CopyCatalog.quip(QuipContext.MAP_LOADING).text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StuntColors.TextSecondary,
-                            maxLines = 2,
-                        )
-                    }
+                    MapLoading(animationsActive, Modifier.align(Alignment.Center))
                 }
-                Text(
-                    "02  MAP // FINE TUNE",
-                    style = UnitStyle,
-                    color = StuntColors.Brand,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp),
-                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 10.dp)
+                        .clip(PillShape)
+                        .background(StuntColors.Background.copy(alpha = 0.82f))
+                        .border(1.dp, StuntColors.GridLine, PillShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "02  MAP // FINE TUNE",
+                        style = UnitStyle,
+                        color = StuntColors.Brand,
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -394,7 +406,11 @@ fun PickerScreen(
 private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
     val ink = LocalInk.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("%02d".format(n), style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = ink.text2)
@@ -438,5 +454,20 @@ private fun Crosshair(modifier: Modifier = Modifier) {
         drawLine(StuntColors.TextPrimary, Offset(c.x, c.y + gap), Offset(c.x, c.y + r), w)
         drawLine(StuntColors.TextPrimary, Offset(c.x - r, c.y), Offset(c.x - gap, c.y), w)
         drawLine(StuntColors.TextPrimary, Offset(c.x + gap, c.y), Offset(c.x + r, c.y), w)
+    }
+}
+
+/** The picker map's loading state: shown while the style loads, and under the map until it draws its first frame. */
+@Composable
+private fun MapLoading(animationsActive: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth(), active = animationsActive)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            CopyCatalog.quip(QuipContext.MAP_LOADING).text,
+            style = MaterialTheme.typography.bodySmall,
+            color = StuntColors.TextSecondary,
+            maxLines = 2,
+        )
     }
 }
