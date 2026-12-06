@@ -30,6 +30,7 @@
 ./gradlew :app:lintDebug :app:assembleRelease           # Lint 與 release build 檢查
 ```
 
+- **Release 簽章**：在 `~/.gradle/gradle.properties` 設 `stuntloc.keystore`、`stuntloc.keystorePassword`（選填 `stuntloc.keyAlias`、`stuntloc.keyPassword`）；沒設時 `assembleRelease` 產出未簽章 APK。
 - **JDK 21（必要）**：`:core` 固定使用 `jvmToolchain(21)`（Gradle 9.7.0）；請安裝 Eclipse Temurin 21（例如透過 `sdkman`、`apt` 或 GitHub Actions `actions/setup-java@v4`），並搭配 Android SDK（`compileSdk 37.2`，`targetSdk 36`，`minSdk 31`）。
 - 在 aarch64 Linux 上建置請看 [tools/build-apk.sh](tools/build-apk.sh)。
 - 設計細節見 [DESIGN.md](DESIGN.md)（現行以 §6.11 定稿為主，舊版衝突項已於 §6.11.5 列為作廢）；現行交付路線與問題追蹤見 [docs/reviews/2026-12-03-v3-delivery-roadmap.md](docs/reviews/2026-12-03-v3-delivery-roadmap.md)。
