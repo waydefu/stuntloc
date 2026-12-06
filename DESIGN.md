@@ -46,7 +46,7 @@ Kotlin + Jetpack Compose，minSdk 31，target API 36，免 root。
 
 | 項目 | 結論 | 依據 |
 |---|---|---|
-| `ACCESS_MOCK_LOCATION` | **不要宣告**。`signature` + `@hide`，一般 app 取不到 | AOSP `core/res/AndroidManifest.xml` |
+| `ACCESS_MOCK_LOCATION` | **要宣告，但不靠它授權**。`signature` + `@hide`，宣告了也取不到；可是開發人員選項的「選取模擬位置應用程式」只列出有宣告它的 app，不宣告就只看得到「無」（2026-12-06 正式版實機發現；先前都用 `appops` 授權，沒走過這個清單） | AOSP `core/res/AndroidManifest.xml`、Settings `AppPicker` |
 | 真正的閘門 | AppOps `OPSTR_MOCK_LOCATION` 必須 `MODE_ALLOWED`，由使用者在開發者選項授權 | `LocationManager` 文件 |
 | `addTestProvider` | 用 API 31 的 `ProviderProperties` overload，不用 10 參數舊版 | `LocationManager` 文件 |
 | `Location` 欄位 | 必須 `isComplete()`：provider + accuracy + `time` + `elapsedRealtimeNanos`。缺一個丟 `IllegalArgumentException` | `LocationManagerService.setTestProviderLocation` |
@@ -369,7 +369,8 @@ sealed interface MockState {
 
   AppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。
   由使用者在開發者選項授權，app 無法自行取得
-  （ACCESS_MOCK_LOCATION 是 signature + @hide）。
+  （ACCESS_MOCK_LOCATION 是 signature + @hide；宣告它只為了讓
+  開發者選項的清單列出替身）。
 
   AOSP 實作是 if (!noteOp(...)) return; ——
   被拒時可能靜默返回而非丟 SecurityException，
