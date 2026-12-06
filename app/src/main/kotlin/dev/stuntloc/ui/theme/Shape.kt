@@ -8,9 +8,6 @@ import androidx.compose.ui.unit.dp
 val PanelCut = 8.dp
 val PanelShape = CutCornerShape(PanelCut)
 
-// shortcut: only HomeScreen/MenuTiles (rewritten in the thumb-arc slice) still draw rounded rects; delete then.
-internal val PanelRadius = 3.dp
-
 /** Small controls: buttons, segments, tags, chips. The name is from the pill era; the shape is a 5dp chamfer. */
 val PillShape = CutCornerShape(5.dp)
 

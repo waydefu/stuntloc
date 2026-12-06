@@ -45,7 +45,6 @@ import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.ui.components.MenuTile
-import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.components.TopStrip
@@ -178,16 +177,14 @@ fun StuntApp(
     // draw our amber layers over the rewritten greyscale base style (which keeps roads, place labels,
     // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
     val readyStyle = (styleState as? StyleState.Ready)?.json
-    // Home's map stays composed under the pages; while one covers it, its dot is frozen so a hidden map is not
-    // re-rendered on every push.
-    var homePoint by remember { mutableStateOf(running?.current ?: settings.target) }
-    if (dest == Dest.Home) homePoint = running?.current ?: settings.target
+    // Home's map stays composed under the pages. Its dot is HomeScreen's overlay (it pulses), not a map layer, so a
+    // hidden map is not re-rendered on every push.
     val homeMap: MapState? = readyStyle?.let { json ->
         key(settings.mapStyleUrl, json) {
             rememberMapState(
                 baseStyle = BaseStyle.Json(json),
-                initialCameraPosition = cameraAt(homePoint),
-            ) { AmberLayers(listOf(homePoint), shownRoute) }
+                initialCameraPosition = cameraAt(running?.current ?: settings.target),
+            ) { AmberLayers(emptyList(), shownRoute) }
         }
     }
     val mapState: MapState? = readyStyle?.takeIf { pickerVisited }?.let { json ->
@@ -258,15 +255,8 @@ fun StuntApp(
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                     animationsActive = !anyOverlayOpen,
-                    tiles = { openPicker ->
-                        MenuTiles(
-                            listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
-                                .map { (target, icon) ->
-                                    MenuTile(stringResource(target.label), icon) { if (target == Dest.Picker) openPicker() else go(target) }
-                                },
-                            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                        )
-                    },
+                    keys = listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
+                        .map { (target, icon) -> MenuTile(stringResource(target.label), icon) { go(target) } },
                 )
                 return@AnimatedContent
             }
