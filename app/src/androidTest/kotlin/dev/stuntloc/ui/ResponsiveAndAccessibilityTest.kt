@@ -60,7 +60,6 @@ class ResponsiveAndAccessibilityTest {
                             state = MockState.Idle,
                             target = SettingsDefaults.TARGET,
                             mapState = null,
-                            enteringFromPicker = false,
                             onOpenPicker = {},
                             onStart = { startClicks++ },
                             onStop = {},

@@ -39,7 +39,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -63,7 +62,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -76,7 +74,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
@@ -111,7 +108,6 @@ import dev.stuntloc.ui.theme.rememberRunningMotion
 import java.util.Locale
 import androidx.compose.ui.unit.Dp
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,16 +126,19 @@ private val BAND_HEIGHT = 64.dp
 /** Where the 2dp seam sits, right of centre: the coordinates need the width, the action is one short word. */
 private val SEAM_OFFSET = 44.dp
 
+/** The harness between the ring and the readouts: the gap that keeps the two apart. */
+private val CABLE_HEIGHT = 26.dp
+
 /** Cables plus the readout row, kept out of the ring's height budget. */
-private val BELOW_RING = 84.dp
+private val BELOW_RING = 70.dp + CABLE_HEIGHT
 
 /**
  * The home screen (DESIGN.md §6.11.3): the push count, the status lamp, and the 60-cell clock ring around a dark
  * map, with the amber band (coordinates, main action) at the bottom of the disc and three readouts under it.
  *
  * The map fills the screen behind a `bg.field` mask with a round hole; the mask is plain Compose drawing on top.
- * The map itself is [HomeMapLayer], drawn by the app shell under every page so its renderer outlives this screen. Opening the picker grows the hole to the screen diagonal (320ms); coming
- * back from it shrinks it again (280ms).
+ * The map itself is [HomeMapLayer], drawn by the app shell under every page so its renderer outlives this screen.
+ * The picker opens like any page, fading in over Home; the hole no longer grows to full screen first.
  *
  * Motion rules (§6.8): nothing here reads an animated value in composition — the ring, the head and the mask
  * read theirs in draw lambdas; the second ticker and the push watcher exist only while running and RESUMED.
@@ -149,7 +148,6 @@ fun HomeScreen(
     state: MockState,
     target: LatLng,
     mapState: MapState?,
-    enteringFromPicker: Boolean,
     onOpenPicker: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -170,7 +168,6 @@ fun HomeScreen(
     val resumed = rememberIsResumed()
     val reducedMotion = rememberReducedMotion()
     val motion = rememberRunningMotion(running != null && animationsActive)
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val band = BAND_HEIGHT * density.fontScale.coerceIn(1f, 1.35f)
 
@@ -183,23 +180,6 @@ fun HomeScreen(
     val ringCentreInRoot = remember { mutableStateOf(Offset.Unspecified) }
     val holeRadius = remember { mutableFloatStateOf(0f) }
 
-    // 0 = hole at the ring, 1 = hole past the screen corners.
-    val reveal = remember { Animatable(if (enteringFromPicker && !reducedMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (enteringFromPicker) {
-            if (reducedMotion) reveal.snapTo(0f) else reveal.animateTo(0f, tween(280, easing = EnterEasing))
-        }
-    }
-    val openPicker: () -> Unit = {
-        if (reducedMotion) {
-            onOpenPicker()
-        } else {
-            scope.launch {
-                reveal.animateTo(1f, tween(320, easing = EnterEasing))
-                onOpenPicker()
-            }
-        }
-    }
 
     val clock = rememberClockRing(running, resumed && animationsActive, reducedMotion)
 
@@ -277,7 +257,7 @@ fun HomeScreen(
                         drawRect(ambient)
                         drawRect(vignette)
                     } else {
-                        val r = lerp(holeRadius.floatValue, hypot(size.width, size.height), reveal.value)
+                        val r = holeRadius.floatValue
                         hole.reset()
                         hole.addOval(Rect(c, r))
                         clipPath(hole, ClipOp.Difference) {
@@ -305,7 +285,7 @@ fun HomeScreen(
             },
         )
 
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val outerWidth = maxWidth
             val outerHeight = maxHeight
             val compactScroll = outerHeight < 600.dp || outerWidth < 352.dp || density.fontScale > 1.3f
@@ -351,7 +331,7 @@ fun HomeScreen(
                             mapState = mapState,
                             styleError = styleError,
                             onRetryStyle = onRetryStyle,
-                            openPicker = openPicker,
+                            openPicker = onOpenPicker,
                             onStart = onStart,
                             onStop = onStop,
                             onRequestPermission = onRequestPermission,
@@ -378,7 +358,7 @@ fun HomeScreen(
                             mapState = mapState,
                             styleError = styleError,
                             onRetryStyle = onRetryStyle,
-                            openPicker = openPicker,
+                            openPicker = onOpenPicker,
                             onStart = onStart,
                             onStop = onStop,
                             onRequestPermission = onRequestPermission,
@@ -390,7 +370,7 @@ fun HomeScreen(
                     }
                 }
 
-                tiles(openPicker)
+                tiles(onOpenPicker)
             }
         }
     }
@@ -507,7 +487,7 @@ private fun RingCluster(
                 modifier = Modifier.align(Alignment.Center).offset(y = holeR - band / 2).width(holeR * 2).height(band),
             )
         }
-        Cables(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 16.dp))
+        Cables(Modifier.fillMaxWidth().height(CABLE_HEIGHT).padding(horizontal = 16.dp))
         Readouts(running, elapsedNowMs)
     }
 }
@@ -580,27 +560,32 @@ private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State
             is MockState.Running,
             -> null to Color.Unspecified
         }
-        if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
-        val secondaryQuip = when (state) {
-            MockState.Idle -> CopyCatalog.quip(QuipContext.IDLE).text
-            MockState.NeedLocationPermission,
-            MockState.NeedLocationEnabled,
-            MockState.NeedDevOptionsSelection,
-            -> CopyCatalog.quip(QuipContext.PERMISSION_DENIED).text
-            MockState.Starting,
-            MockState.Stopping,
-            is MockState.Running,
-            is MockState.Failed,
-            -> null
-        }
-        if (secondaryQuip != null) {
-            Text(
-                secondaryQuip,
-                style = MaterialTheme.typography.bodySmall,
-                color = StuntColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        // One line is always reserved, so Idle (one quip line) and Starting / Running / Stopping (none) are the same
+        // height and the ring below does not jump when the run starts or stops.
+        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+        Column(Modifier.heightIn(min = lineHeight)) {
+            if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
+            val secondaryQuip = when (state) {
+                MockState.Idle -> CopyCatalog.quip(QuipContext.IDLE).text
+                MockState.NeedLocationPermission,
+                MockState.NeedLocationEnabled,
+                MockState.NeedDevOptionsSelection,
+                -> CopyCatalog.quip(QuipContext.PERMISSION_DENIED).text
+                MockState.Starting,
+                MockState.Stopping,
+                is MockState.Running,
+                is MockState.Failed,
+                -> null
+            }
+            if (secondaryQuip != null) {
+                Text(
+                    secondaryQuip,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StuntColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

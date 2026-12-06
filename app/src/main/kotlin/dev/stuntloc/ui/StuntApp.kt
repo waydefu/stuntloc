@@ -2,7 +2,6 @@ package dev.stuntloc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
@@ -129,8 +128,7 @@ fun StuntApp(
     aboutController: AboutSessionController = AboutSessionStore.controller,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
-    var lastDest by remember { mutableStateOf(Dest.Home) }
-    val go = { to: Dest -> lastDest = dest; dest = to }
+    val go = { to: Dest -> dest = to }
     var overlayStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val topSubOverlay = overlayStack.lastOrNull()?.let { name ->
         ConsoleSubOverlay.entries.firstOrNull { it.name == name }
@@ -211,7 +209,6 @@ fun StuntApp(
     val home = { go(Dest.Home) }
     val anyOverlayOpen = topSubOverlay != null || aboutSnapshot.isVisible
     val slidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
-    val risePx = with(LocalDensity.current) { 8.dp.roundToPx() }
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
         // Under every page and kept composed, so the map renderer survives page changes (see HomeMapLayer).
@@ -227,12 +224,7 @@ fun StuntApp(
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
                     when {
-                        // Home has already grown its mask hole over the whole screen (320ms); the picker fades in over
-                        // that full map and rises 8dp.
-                        initialState == Dest.Home && targetState == Dest.Picker ->
-                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { risePx }) togetherWith ExitTransition.KeepUntilTransitionsFinished
-                        // Home is there at once underneath (from the picker with its hole at full size, which it then
-                        // shrinks in 280ms itself); the page on top fades away.
+                        // Home is there at once underneath; the page on top fades away.
                         targetState == Dest.Home ->
                             (EnterTransition.None togetherWith fadeOut(tween(180))).apply { targetContentZIndex = -1f }
                         else -> {
@@ -253,7 +245,6 @@ fun StuntApp(
                     state = state,
                     target = settings.target,
                     mapState = homeMap,
-                    enteringFromPicker = lastDest == Dest.Picker,
                     onOpenPicker = { go(Dest.Picker) },
                     onStart = actions.startTarget,
                     onStop = actions.stop,
