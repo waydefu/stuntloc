@@ -92,6 +92,13 @@ class MainActivity : ComponentActivity() {
      */
     private var pending: PushRequest? = null
     private var awaitingDevOptions = false
+
+    /**
+     * Gates already opened by themselves for the current start press. Pressing start opens a blocking gate's screen
+     * (permission dialog, location settings, developer options) straight away, once per gate; coming back still
+     * blocked shows the gate card instead of bouncing the user back. Null when no start press is in flight.
+     */
+    private var autoOpened: MutableSet<MockState>? = null
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
@@ -148,9 +155,16 @@ class MainActivity : ComponentActivity() {
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state) {
-                    if (state is MockState.Running) {
-                        pending = null
-                        awaitingDevOptions = false
+                    when (state) {
+                        is MockState.Running -> {
+                            pending = null
+                            awaitingDevOptions = false
+                            autoOpened = null
+                        }
+                        // Reported by the service once its probe is refused, so it is caught here rather than in push().
+                        MockState.NeedDevOptionsSelection -> autoOpen(MockState.NeedDevOptionsSelection, ::openDevOptions)
+                        MockState.Idle, is MockState.Failed -> autoOpened = null
+                        else -> Unit
                     }
                 }
 
@@ -187,18 +201,14 @@ class MainActivity : ComponentActivity() {
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
                                     actions = StuntActions(
-                                        startTarget = { push(PushRequest(listOf(s.target), MockSource.Fixed)) },
+                                        startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                         startPoints = { points, source, speedMps, loop ->
-                                            push(PushRequest(points, source, speedMps, loop))
+                                            userPush(PushRequest(points, source, speedMps, loop))
                                         },
                                         stop = ::cancelPendingAndStop,
                                         requestPermission = ::requestPermissions,
-                                        openLocationSettings = { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                                        openDevOptions = {
-                                            if (open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) {
-                                                awaitingDevOptions = true
-                                            }
-                                        },
+                                        openLocationSettings = ::openLocationSettings,
+                                        openDevOptions = ::openDevOptions,
                                         allowBackground = ::requestBackgroundExemption,
                                         allowNotifications = ::allowNotifications,
                                         setTarget = { save(SettingsField.Target) { setTarget(it) } },
@@ -304,10 +314,12 @@ class MainActivity : ComponentActivity() {
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) {
             MockStateHolder.set(MockState.NeedLocationPermission)
+            autoOpen(MockState.NeedLocationPermission, ::requestPermissions)
             return
         }
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
             MockStateHolder.set(MockState.NeedLocationEnabled)
+            autoOpen(MockState.NeedLocationEnabled, ::openLocationSettings)
             return
         }
         val wasRunning = current is MockState.Running
@@ -356,6 +368,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A start the user pressed: each blocking gate may open its own screen once (see [autoOpened]). */
+    private fun userPush(request: PushRequest) {
+        autoOpened = mutableSetOf()
+        push(request)
+    }
+
+    private fun autoOpen(gate: MockState, open: () -> Unit) {
+        if (autoOpened?.add(gate) == true) open()
+    }
+
+    private fun openLocationSettings() {
+        open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+    }
+
+    /** Developer options; AOSP-style Settings also highlight the mock-location row from the extra, others ignore it. */
+    private fun openDevOptions() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "mock_location_app")
+        if (open(intent)) awaitingDevOptions = true
+    }
+
     private fun cancelPendingAndStop() {
         pending = null
         awaitingDevOptions = false
@@ -376,11 +409,11 @@ class MainActivity : ComponentActivity() {
     private fun save(field: SettingsField, block: suspend SettingsStore.() -> Result<Unit>): String =
         settingsSession.submit(field, block)
 
-    private fun open(action: String): Boolean = try {
-        startActivity(Intent(action))
+    private fun open(intent: Intent): Boolean = try {
+        startActivity(intent)
         true
     } catch (e: ActivityNotFoundException) {
-        Log.w(TAG, "activity not found for $action, falling back to app details", e)
+        Log.w(TAG, "activity not found for ${intent.action}, falling back to app details", e)
         try {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             true

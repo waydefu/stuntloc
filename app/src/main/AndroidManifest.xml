@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      ACCESS_MOCK_LOCATION is deliberately NOT declared. It is signature + @hide in AOSP, so an ordinary app can
-      never hold it and declaring it has no effect on API 36. The real gate is the AppOps op
-      OPSTR_MOCK_LOCATION / "android:mock_location", granted either by the user in Developer options
-      ("選擇模擬位置應用程式") or by `appops set dev.stuntloc android:mock_location allow` over adb.
+      ACCESS_MOCK_LOCATION grants nothing (signature + @hide in AOSP); the real gate is the AppOps op
+      OPSTR_MOCK_LOCATION / "android:mock_location". It is declared anyway because Developer options'
+      "選擇模擬位置應用程式" picker only lists apps that request it: without it the list holds nothing but 無 and
+      the op can only be granted over adb (`appops set dev.stuntloc android:mock_location allow`).
+      Mocking location is this app's whole purpose, so the lint checks against shipping it are suppressed.
     -->
+    <uses-permission
+        android:name="android.permission.ACCESS_MOCK_LOCATION"
+        tools:ignore="MockLocation,ProtectedPermissions" />
 
     <!--
       Required before startForeground for a `location` type service: Android 14 throws SecurityException if the

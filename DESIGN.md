@@ -46,7 +46,7 @@ Kotlin + Jetpack Compose，minSdk 31，target API 36，免 root。
 
 | 項目 | 結論 | 依據 |
 |---|---|---|
-| `ACCESS_MOCK_LOCATION` | **不要宣告**。`signature` + `@hide`，一般 app 取不到 | AOSP `core/res/AndroidManifest.xml` |
+| `ACCESS_MOCK_LOCATION` | **要宣告，但不靠它授權**。`signature` + `@hide`，宣告了也取不到；可是開發人員選項的「選取模擬位置應用程式」只列出有宣告它的 app，不宣告就只看得到「無」（2026-12-06 正式版實機發現；先前都用 `appops` 授權，沒走過這個清單） | AOSP `core/res/AndroidManifest.xml`、Settings `AppPicker` |
 | 真正的閘門 | AppOps `OPSTR_MOCK_LOCATION` 必須 `MODE_ALLOWED`，由使用者在開發者選項授權 | `LocationManager` 文件 |
 | `addTestProvider` | 用 API 31 的 `ProviderProperties` overload，不用 10 參數舊版 | `LocationManager` 文件 |
 | `Location` 欄位 | 必須 `isComplete()`：provider + accuracy + `time` + `elapsedRealtimeNanos`。缺一個丟 `IllegalArgumentException` | `LocationManagerService.setTestProviderLocation` |
@@ -369,7 +369,8 @@ sealed interface MockState {
 
   AppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。
   由使用者在開發者選項授權，app 無法自行取得
-  （ACCESS_MOCK_LOCATION 是 signature + @hide）。
+  （ACCESS_MOCK_LOCATION 是 signature + @hide；宣告它只為了讓
+  開發者選項的清單列出替身）。
 
   AOSP 實作是 if (!noteOp(...)) return; ——
   被拒時可能靜默返回而非丟 SecurityException，
@@ -1251,7 +1252,7 @@ core/src/main/kotlin/dev/stuntloc/
 ### 實機抓到並修掉的 bug
 
 1. **首次點「開始」閃退**：`startForegroundService()` 啟動的服務必須呼叫 `startForeground()`，但沒權限時又不能呼叫。閘門改到 Activity 先檢查。
-2. **從設定回來仍卡在閘門畫面**：閘門狀態只在按下時寫一次。`onResume` 重新檢查，閘門已解除就接著開始推送。
+2. **從設定回來仍卡在閘門畫面**：閘門狀態只在按下時寫一次。`onResume` 重新檢查，閘門已解除就接著開始推送。（2026-12-06）按下開始時，擋住的閘門直接打開對應畫面：權限對話框、定位設定，或開發人員選項（附 `:settings:fragment_args_key=mock_location_app`，AOSP 系設定會標亮那一列）。每按一次開始，每個閘門只自動打開一次；回來仍未解除就停在閘門卡，不會反覆彈回設定。
 3. **推送一筆後停住，服務和通知卻還在**：迴圈移出主執行緒，加 `PARTIAL_WAKE_LOCK`，迴圈的每一種結束方式都記 log。**根因未完全查明**：trace 顯示一次 `delay(1000)` 實際睡了 20 秒，代表整個行程被 HyperOS 暫停過；兩項修改同時上，無法分辨是哪一個讓它恢復穩定。建議把 app 省電策略設為「無限制」。
 4. **probe 對固定座標失明**：只比座標不比新鮮度，讀回舊資料也判「已驗證」。改為要求讀回的 `elapsedRealtimeNanos` 不早於這次推送。
 5. **停止後留下滑不掉的通知**：迴圈移到 `Dispatchers.Default` 後與 `onDestroy` 平行執行，迴圈在 `onDestroy` 之後 215 ms 又貼了一則（`ONGOING` 但非前景服務）。協程取消只在暫停點生效，`notify()` 不是暫停點。改為「發布狀態＋通知」與「標記停止」共用一把鎖，`onDestroy` 另外主動撤掉通知。
