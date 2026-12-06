@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
@@ -292,7 +293,7 @@ internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
             Text(title, style = DisplayStyle, color = StuntColors.TextPrimary)
         }
         Box(Modifier.widthIn(min = 104.dp, max = 148.dp)) {
-            EfButton(stringResource(R.string.close), onClose)
+            EfButton(stringResource(R.string.close), onClose, modifier = Modifier.testTag("overlay_header_close"))
         }
     }
 }

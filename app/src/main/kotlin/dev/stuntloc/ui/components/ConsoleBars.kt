@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,6 +128,7 @@ fun ActiveRunStopBanner(
 
     Row(
         modifier
+            .testTag("active_run_stop_banner")
             .fillMaxWidth()
             .clip(PanelShape)
             .background(StuntColors.Surface)
@@ -157,11 +159,13 @@ fun ActiveRunStopBanner(
         Spacer(Modifier.width(10.dp))
         Box(
             Modifier
+                .testTag("active_run_stop_button")
                 .heightIn(min = 48.dp)
                 .clip(PillShape)
                 .background(if (stopping) StuntColors.Idle else StuntColors.Failed.copy(alpha = 0.16f))
                 .border(1.dp, if (stopping) StuntColors.GridLine else StuntColors.Failed, PillShape)
                 .clickable(enabled = !stopping, role = Role.Button, onClick = onStop)
+                .semantics { contentDescription = stopLabel }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -214,6 +218,7 @@ fun SubpageBottomBar(
         ) {
             Box(
                 Modifier
+                    .testTag("subpage_home_button")
                     .heightIn(min = 48.dp)
                     .clip(CapsuleShape)
                     .background(StuntColors.Row)
@@ -234,6 +239,7 @@ fun SubpageBottomBar(
                 Spacer(Modifier.width(1.dp).height(24.dp).background(StuntColors.GridLine))
                 Box(
                     Modifier
+                        .testTag("subpage_stop_button")
                         .heightIn(min = 48.dp)
                         .clip(CapsuleShape)
                         .background(if (stopping) StuntColors.Idle else StuntColors.Failed.copy(alpha = 0.16f))

@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -165,7 +166,7 @@ fun LicenseScreen(
                 label = stringResource(R.string.close),
                 onClick = onClose,
                 style = EfButtonStyle.Primary,
-                modifier = Modifier.heightIn(min = 56.dp),
+                modifier = Modifier.testTag("overlay_bottom_close").heightIn(min = 56.dp),
             )
         }
     }
