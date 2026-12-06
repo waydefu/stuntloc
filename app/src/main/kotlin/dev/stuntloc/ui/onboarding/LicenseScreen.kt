@@ -50,7 +50,7 @@ private val BUNDLED_FONTS = listOf(
     "JetBrains Mono" to "OFL-JetBrainsMono.txt",
 )
 
-/** Open-source license overlay: Apache 2.0 + bundled SIL OFL 1.1 font texts + labeled developer notes (N08/N09). */
+/** Open-source license overlay: Apache 2.0, bundled SIL OFL 1.1 font texts, map data and engine credits, developer notes (N08/N09). */
 @Composable
 fun LicenseScreen(
     onClose: () -> Unit,
@@ -133,9 +133,24 @@ fun LicenseScreen(
 
             EfPanel(
                 index = "03",
+                code = "MAP // DATA + ENGINE",
+                title = stringResource(R.string.license_map_title),
+                order = 2,
+            ) {
+                Text(
+                    stringResource(R.string.license_map_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalInk.current.text2,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            EfPanel(
+                index = "04",
                 code = "NOTES // OPEN SOURCE",
                 title = stringResource(R.string.license_notes_title),
-                order = 2,
+                order = 3,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(

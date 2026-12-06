@@ -10,6 +10,7 @@ captures/
 *.apk
 *.aab
 *.keystore
+*.jks
 .kotlin/
 # Machine-specific notes and scripts, kept out of the public repo.
 local/

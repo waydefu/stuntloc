@@ -91,6 +91,8 @@
     <string name="license_apache_intro">StuntLoc 採用 Apache License 2.0 授權釋出。</string>
     <string name="license_apache_show">展開 Apache 2.0 全文</string>
     <string name="license_apache_hide">收起</string>
+    <string name="license_map_title">地圖資料與引擎</string>
+    <string name="license_map_body">地圖資料 © OpenStreetMap 貢獻者，依 ODbL 1.0 授權。向量圖磚 © OpenMapTiles（CC BY 4.0），由 OpenFreeMap 免費提供。地圖引擎 MapLibre Native（BSD 2-Clause）與 MapLibre Compose（BSD 3-Clause）。地圖下方那一行出處依授權必須保留。</string>
     <string name="license_notes_title">開發者備註（非財務或授權承諾）</string>
 
     <!-- Settings -->

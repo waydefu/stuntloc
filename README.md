@@ -31,11 +31,19 @@
 ```
 
 - **JDK 21（必要）**：`:core` 固定使用 `jvmToolchain(21)`（Gradle 9.7.0）；請安裝 Eclipse Temurin 21（例如透過 `sdkman`、`apt` 或 GitHub Actions `actions/setup-java@v4`），並搭配 Android SDK（`compileSdk 37.2`，`targetSdk 36`，`minSdk 31`）。
-- 在 aarch64 Linux 上建置請看 [tools/build-apk.sh](tools/build-apk.sh)。
-- 設計細節見 [DESIGN.md](DESIGN.md)（現行以 §6.11 定稿為主，舊版衝突項已於 §6.11.5 列為作廢）；現行交付路線與問題追蹤見 [docs/reviews/2026-12-03-v3-delivery-roadmap.md](docs/reviews/2026-12-03-v3-delivery-roadmap.md)。
+- `tools/*.sh` 是作者自己主機（aarch64 Linux）的建置與實機取證腳本，一般環境用上面的 `./gradlew` 即可。
+- 設計細節見 [DESIGN.md](DESIGN.md)（現行介面以 §6.12 霓虹拇指弧為準，作廢項列在該節）。
+
+## 回報問題與貢獻
+
+- 錯誤與建議請開 [GitHub Issue](https://github.com/waydefu/stuntloc/issues)，附 Android 版本、機型與重現步驟。
+- 歡迎 PR；送出前請跑過上面的測試與 Lint。
+- 隱藏 `isMock()`、繞過模擬定位偵測之類的反偵測功能不會接受。
 
 ## 授權
 
 程式碼：[Apache License 2.0](LICENSE)。字型：JetBrains Mono、Oxanium，皆為 SIL OFL 1.1，見 [licenses/](licenses/)。
+
+地圖資料 © [OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者，依 ODbL 1.0 授權；向量圖磚 © [OpenMapTiles](https://openmaptiles.org/)（CC BY 4.0），由 [OpenFreeMap](https://openfreemap.org/) 免費提供。地圖引擎 [MapLibre Native](https://github.com/maplibre/maplibre-native)（BSD 2-Clause）與 [MapLibre Compose](https://github.com/maplibre/maplibre-compose)（BSD 3-Clause）。App 內地圖下方的出處依授權保留。
 
 介面風格受《明日方舟：終末地》啟發，未使用任何該遊戲的素材、字型或標誌。

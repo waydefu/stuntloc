@@ -216,11 +216,13 @@ fun SubpageBottomBar(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                // The short page name on the key ("« 首頁" fits beside the stop key on one line); TalkBack reads homeLabel.
                 Text(
-                    "« $homeLabel",
+                    "« " + stringResource(R.string.tab_home),
                     style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
                     color = StuntColors.TextPrimary,
-                    maxLines = 2,
+                    maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

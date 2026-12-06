@@ -473,8 +473,8 @@ class MockService : LifecycleService() {
         }
 
         return NotificationCompat.Builder(this, StuntLocApp.PUSH_CHANNEL_ID)
-            // Placeholder: swap for a project drawable once there is one.
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_stat_stuntloc)
+            .setColor(ContextCompat.getColor(this, R.color.stunt_brand))
             .setContentTitle(position.format())
             .setContentText(getString(statusTextRes))
             .setContentIntent(open)
