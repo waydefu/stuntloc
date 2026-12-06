@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only on-device evidence collector for StuntLoc.
-# Inject ADB via environment (e.g. ADB="env HOME=... adb -P 5038 -s 127.0.0.1:$PORT").
-# Never touches port 5037, never clears logcat, never installs APKs, never mutates permissions/settings.
+# Inject ADB via environment (e.g. ADB="adb -s <serial>").
+# Never restarts the adb server, never clears logcat, never installs APKs, never mutates permissions/settings.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -31,7 +31,7 @@ import org.json.JSONObject
  *  - show the native name only, instead of Latin + newline + native;
  *  - drop the natural_earth shaded-relief raster, one more stream of tile requests.
  *
- * Then the v3 greyscale pass (DESIGN.md §6.11.2): every layer is recoloured by `type` + `source-layer` (OpenMapTiles
+ * Then the v4 amber-dark pass (DESIGN.md §6.12): every layer is recoloured by `type` + `source-layer` (OpenMapTiles
  * schema), so a custom style gets the same treatment; `id` is only used to tell road classes apart. Layers drawn
  * from coloured sprites or patterns are dropped. Target, route and position are not in here — they are our own
  * amber GeoJSON layers on top (MapLayers.kt).
@@ -245,50 +245,50 @@ object MapStyleLoader {
         return style.toString()
     }
 
-    /** Sets the greyscale colours from the §6.11.2 table. Returns false for a layer type it leaves alone. */
+    /** Sets the amber-dark colours from the §6.12 table. Returns false for a layer type it leaves alone. */
     private fun recolour(layer: JSONObject): Boolean {
         val id = layer.optString("id")
         val sourceLayer = layer.optString("source-layer")
         val paint = layer.optJSONObject("paint") ?: JSONObject().also { layer.put("paint", it) }
         when (layer.optString("type")) {
-            "background" -> paint.put("background-color", "#1A1A1A")
+            "background" -> paint.put("background-color", "#0E0B06")
             "fill" -> {
                 paint.put("fill-color", areaColour(sourceLayer))
-                if (sourceLayer == "building") paint.put("fill-outline-color", "#2E2E2E") else paint.remove("fill-outline-color")
+                if (sourceLayer == "building") paint.put("fill-outline-color", "#2A2112") else paint.remove("fill-outline-color")
             }
             "line" -> paint.put("line-color", lineColour(id, sourceLayer))
             "symbol" -> {
                 paint.put(
                     "text-color",
                     when {
-                        sourceLayer == "place" && CITY_OR_ABOVE.containsMatchIn(id) -> "#C8C8C8"
-                        sourceLayer == "place" -> "#A8A8A8"
-                        else -> "#8C8C8C"
+                        sourceLayer == "place" && CITY_OR_ABOVE.containsMatchIn(id) -> "#F2D9A0"
+                        sourceLayer == "place" -> "#C9AE74"
+                        else -> "#9C8456"
                     },
                 )
-                paint.put("text-halo-color", "#141414") // halo width left as the style set it
+                paint.put("text-halo-color", "#0A0805") // halo width left as the style set it
             }
-            "raster" -> paint.put("raster-saturation", -1)
+            "raster" -> paint.put("raster-saturation", -1) // no tint for rasters: grey under amber reads as dimmed
             else -> return false
         }
         return true
     }
 
     private fun areaColour(sourceLayer: String) = when (sourceLayer) {
-        "water" -> "#0E0E0E"
-        "landcover", "park" -> "#1F201F"
-        "building" -> "#262626"
-        else -> "#1D1D1D" // landuse, aeroway and anything a custom style adds
+        "water" -> "#060504"
+        "landcover", "park" -> "#15120A"
+        "building" -> "#1C160C"
+        else -> "#120F08" // landuse, aeroway and anything a custom style adds
     }
 
     private fun lineColour(id: String, sourceLayer: String) = when {
-        sourceLayer == "water" || sourceLayer == "waterway" -> "#0E0E0E"
-        sourceLayer == "park" -> "#262626"
-        sourceLayer == "boundary" -> "#555555"
-        sourceLayer == "building" -> "#2E2E2E"
-        "casing" in id -> "#121212"
-        "rail" in id -> "#333333"
-        MAJOR_ROAD.containsMatchIn(id) -> "#6A6A6A"
-        else -> "#474747" // minor roads, paths, aeroways, anything else
+        sourceLayer == "water" || sourceLayer == "waterway" -> "#060504"
+        sourceLayer == "park" -> "#1C160C"
+        sourceLayer == "boundary" -> "#6B5428"
+        sourceLayer == "building" -> "#2A2112"
+        "casing" in id -> "#0A0805"
+        "rail" in id -> "#3A2E16"
+        MAJOR_ROAD.containsMatchIn(id) -> "#9A7628"
+        else -> "#4E3E1C" // minor roads, paths, aeroways, anything else
     }
 }

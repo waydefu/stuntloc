@@ -148,7 +148,7 @@ class OnboardingAndAboutTest {
         val fontShowLabel = context.getString(R.string.tech_font_show)
         compose.onAllNodesWithText(fontShowLabel)[0].performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 5_000L) {
-            compose.onAllNodesWithText("Copyright 2020 The Space Grotesk Project Authors", substring = true)
+            compose.onAllNodesWithText("Copyright 2019 The Oxanium Project Authors", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 

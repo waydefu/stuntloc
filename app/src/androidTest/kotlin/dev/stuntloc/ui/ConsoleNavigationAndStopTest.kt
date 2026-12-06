@@ -57,7 +57,7 @@ class ConsoleNavigationAndStopTest {
         setTarget = { "" },
         setRadius = { "" },
         setMapStyleUrl = { "" },
-        setPanelMode = {},
+        setGlowLevel = {},
         setSpeedKmh = {},
         setLoopRoute = {},
         saveAboutCopyBag = {},

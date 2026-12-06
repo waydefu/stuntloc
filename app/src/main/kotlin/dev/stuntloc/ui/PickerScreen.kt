@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
+import org.maplibre.compose.overlay.DisappearingCompassButton
 import org.maplibre.spatialk.geojson.Position
 
 /**
@@ -314,7 +315,11 @@ fun PickerScreen(
                     // The texture map is transparent until its first frame, so the loader shows while it warms up. Static:
                     // once the map draws it covers the loader, which must not keep animating unseen underneath.
                     MapLoading(animationsActive = false, Modifier.align(Alignment.Center))
-                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi)
+                    MaplibreMap(Modifier.fillMaxSize(), mapState, uiOptions = TextureMapUi) {
+                        NeonAttribution(mapState)
+                        // Shows once the map is rotated; a tap turns it back to north.
+                        DisappearingCompassButton(Modifier.align(Alignment.TopEnd).padding(8.dp))
+                    }
                     Crosshair(Modifier.align(Alignment.Center))
                 } else if (styleState is StyleState.Failed) {
                     Column(

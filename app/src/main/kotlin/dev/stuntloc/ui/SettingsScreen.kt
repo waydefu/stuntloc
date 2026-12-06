@@ -44,13 +44,13 @@ import dev.stuntloc.ui.components.EfSegmented
 import dev.stuntloc.ui.components.SectionHeading
 import dev.stuntloc.ui.components.Segment
 import dev.stuntloc.ui.components.inkFieldColors
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import dev.stuntloc.ui.theme.ReadoutStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -78,14 +78,14 @@ internal enum class StyleFeedback {
 fun SettingsScreen(
     settings: Settings,
     onSaveMapStyle: (String) -> String,
-    onPanelMode: (PanelMode) -> Unit,
+    onGlowLevel: (GlowLevel) -> Unit,
     onAbout: () -> Unit,
     onRereadWarning: () -> Unit,
     onTech: () -> Unit,
     onLicense: () -> Unit,
     modifier: Modifier = Modifier,
     mapStyleWrite: SettingsWrite? = null,
-    panelWrite: SettingsWrite? = null,
+    glowWrite: SettingsWrite? = null,
     writeSessionId: String = "",
 ) {
     var draft by rememberSaveable(stateSaver = MapStyleDraftSaver) {
@@ -97,7 +97,7 @@ fun SettingsScreen(
     val styleUrl = draft.text
     val styleFeedback = draft.feedback
     val mapStyleWriteError = mapStyleWrite?.phase == WritePhase.Failed
-    val settingsWriteError = mapStyleWriteError || panelWrite?.phase == WritePhase.Failed
+    val settingsWriteError = mapStyleWriteError || glowWrite?.phase == WritePhase.Failed
     fun submitStyle(url: String, feedback: StyleFeedback) {
         draft = draft.submitted(url, onSaveMapStyle(url), feedback)
     }
@@ -200,13 +200,13 @@ fun SettingsScreen(
 
         SectionHeading(stringResource(R.string.settings_look_title))
         DarkRow {
-            Text(stringResource(R.string.settings_panel), style = UnitStyle, color = LocalInk.current.text2)
+            Text(stringResource(R.string.settings_glow), style = UnitStyle, color = LocalInk.current.text2)
             Spacer(Modifier.height(8.dp))
-            val modes = listOf(PanelMode.System to R.string.panel_system, PanelMode.Light to R.string.panel_light, PanelMode.Dark to R.string.panel_dark)
+            val modes = listOf(GlowLevel.Standard to R.string.glow_standard, GlowLevel.Low to R.string.glow_low)
             EfSegmented(
                 options = modes.map { Segment(stringResource(it.second), "") },
-                selected = modes.indexOfFirst { it.first == settings.panelMode },
-                onSelect = { onPanelMode(modes[it].first) },
+                selected = modes.indexOfFirst { it.first == settings.glowLevel },
+                onSelect = { onGlowLevel(modes[it].first) },
             )
         }
 
@@ -272,7 +272,7 @@ private val MapStyleDraftSaver = listSaver<MapStyleDraft, Any>(
 @Composable
 private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
     val ink = LocalPanelInk.current
-    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
+    val highlight = Color(0x1EFFFFFF)
     CompositionLocalProvider(LocalInk provides ink) {
         Column(
             Modifier
@@ -296,7 +296,7 @@ private fun DarkRow(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun LinkRow(label: String, onClick: () -> Unit) {
     val ink = LocalPanelInk.current
-    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x1EFFFFFF)
+    val highlight = Color(0x1EFFFFFF)
     Row(
         Modifier
             .fillMaxWidth()
@@ -318,8 +318,8 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
     }
 }
 
-/** Rows and inputs take 2dp corners (§6.11.1). */
-private val RowShape = RoundedCornerShape(2.dp)
+/** Rows take a small 45° chamfer (§6.12). */
+private val RowShape = CutCornerShape(3.dp)
 
 /** Header for full-screen overlays: decoding code, title, and a close button. Shared with the technical page. */
 @Composable

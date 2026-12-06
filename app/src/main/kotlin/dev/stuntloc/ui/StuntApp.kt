@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +46,6 @@ import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.ui.components.MenuTile
-import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.components.TopStrip
@@ -56,7 +56,7 @@ import dev.stuntloc.ui.onboarding.FullNoticeScreen
 import dev.stuntloc.ui.onboarding.LicenseScreen
 import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.UsageNoticeScreen
-import dev.stuntloc.ui.theme.PanelMode
+import dev.stuntloc.ui.theme.GlowLevel
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.rememberReducedMotion
 import org.maplibre.compose.map.MapState
@@ -76,7 +76,7 @@ data class StuntActions(
     val setTarget: (LatLng) -> String,
     val setRadius: (Double) -> String,
     val setMapStyleUrl: (String) -> String,
-    val setPanelMode: (PanelMode) -> Unit,
+    val setGlowLevel: (GlowLevel) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
     val saveAboutCopyBag: (serialized: String) -> Unit,
@@ -175,19 +175,18 @@ fun StuntApp(
     val shownRoute = route?.takeIf { running?.source == MockSource.Route }
 
     // Two maps: Home's (no gestures, always there) and the picker's (created on first visit, then kept). Both
-    // draw our amber layers over the rewritten greyscale base style (which keeps roads, place labels,
+    // draw our amber layers over the rewritten amber-dark base style (which keeps roads, place labels,
     // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
     val readyStyle = (styleState as? StyleState.Ready)?.json
-    // Home's map stays composed under the pages; while one covers it, its dot is frozen so a hidden map is not
-    // re-rendered on every push.
-    var homePoint by remember { mutableStateOf(running?.current ?: settings.target) }
-    if (dest == Dest.Home) homePoint = running?.current ?: settings.target
+    // Home's map stays composed under the pages. Its dot is HomeScreen's overlay (it pulses), not a map layer, so a
+    // hidden map is not re-rendered on every push.
+    var homeInsets by remember { mutableStateOf(PaddingValues()) }
     val homeMap: MapState? = readyStyle?.let { json ->
         key(settings.mapStyleUrl, json) {
             rememberMapState(
                 baseStyle = BaseStyle.Json(json),
-                initialCameraPosition = cameraAt(homePoint),
-            ) { AmberLayers(listOf(homePoint), shownRoute) }
+                initialCameraPosition = cameraAt(running?.current ?: settings.target),
+            ) { AmberLayers(emptyList(), shownRoute) }
         }
     }
     val mapState: MapState? = readyStyle?.takeIf { pickerVisited }?.let { json ->
@@ -212,7 +211,7 @@ fun StuntApp(
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
         // Under every page and kept composed, so the map renderer survives page changes (see HomeMapLayer).
-        homeMap?.let { HomeMapLayer(it) }
+        homeMap?.let { HomeMapLayer(it, homeInsets) }
 
         AnimatedContent(
             targetState = dest,
@@ -258,15 +257,9 @@ fun StuntApp(
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                     animationsActive = !anyOverlayOpen,
-                    tiles = { openPicker ->
-                        MenuTiles(
-                            listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
-                                .map { (target, icon) ->
-                                    MenuTile(stringResource(target.label), icon) { if (target == Dest.Picker) openPicker() else go(target) }
-                                },
-                            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                        )
-                    },
+                    onMapInsets = { homeInsets = it },
+                    keys = listOf(Dest.Picker to TileIcon.Picker, Dest.Route to TileIcon.Route, Dest.Scenario to TileIcon.Scenario, Dest.Settings to TileIcon.Settings)
+                        .map { (target, icon) -> MenuTile(stringResource(target.label), icon) { go(target) } },
                 )
                 return@AnimatedContent
             }
@@ -315,7 +308,7 @@ fun StuntApp(
                         Dest.Settings -> SettingsScreen(
                             settings = settings,
                             onSaveMapStyle = actions.setMapStyleUrl,
-                            onPanelMode = actions.setPanelMode,
+                            onGlowLevel = actions.setGlowLevel,
                             onAbout = {
                                 val serialized = aboutController.openManual(settings.aboutCopyBagRaw)
                                 actions.saveAboutCopyBag(serialized)
@@ -325,7 +318,7 @@ fun StuntApp(
                             onLicense = { pushOverlay(ConsoleSubOverlay.License) },
                             mapStyleWrite = settingsWriteStatus[SettingsField.MapStyle],
                             writeSessionId = settingsWriteStatus.sessionId,
-                            panelWrite = settingsWriteStatus[SettingsField.PanelMode],
+                            glowWrite = settingsWriteStatus[SettingsField.Glow],
                         )
                     }
                 }

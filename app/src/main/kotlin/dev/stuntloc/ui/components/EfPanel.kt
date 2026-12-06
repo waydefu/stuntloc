@@ -1,7 +1,6 @@
 package dev.stuntloc.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -21,25 +20,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.LocalPanelInk
-import dev.stuntloc.ui.theme.PanelRadius
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
- * The panel (DESIGN.md §6.11.2, ref. 05): a dark title bar — lemon section bar, decoding Latin code, Chinese title,
- * index tag — over a body in the chosen panel look ([LocalPanelInk]: light document panel, or all-dark). The body
- * provides that look as [LocalInk], so text and controls inside pick the right colours. Lemon stays on the title
- * bar, where it is on dark.
+ * The panel (DESIGN.md §6.12): a chamfered dark body with a neon outline, under a title bar — amber section bar,
+ * decoding Latin code, Chinese title, index tag. The body provides its ink as [LocalInk], so text and controls
+ * inside pick the right colours.
  *
  * @param order reveal stagger position on its screen.
  */
@@ -53,19 +49,12 @@ fun EfPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = LocalPanelInk.current
-    val highlight = if (ink.light) Color(0x55FFFFFF) else Color(0x22FFFFFF)
     Column(
         modifier
             .reveal(order)
+            .neonOutline()
             .clip(PanelShape)
-            .background(ink.fill)
-            .drawWithContent {
-                drawContent()
-                val edge = 1.dp.toPx()
-                drawLine(highlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
-                drawLine(highlight, Offset(edge * 0.5f, edge), Offset(edge * 0.5f, size.height - edge), edge)
-            }
-            .border(1.dp, ink.line, PanelShape),
+            .background(ink.fill),
     ) {
         PanelTitleBar(index, code, title, order)
         CompositionLocalProvider(LocalInk provides ink) {
@@ -84,7 +73,6 @@ fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
             .drawWithContent {
                 drawContent()
                 val edge = 1.dp.toPx()
-                drawLine(Color(0x1EFFFFFF), Offset(0f, edge * 0.5f), Offset(size.width, edge * 0.5f), edge)
                 drawLine(StuntColors.GridLine, Offset(0f, size.height - edge * 0.5f), Offset(size.width, size.height - edge * 0.5f), edge)
             }
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -107,7 +95,7 @@ fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
     }
 }
 
-/** Lemon 3×16dp bar that opens a section heading (§6.11.1 line widths). Only ever on dark. */
+/** Amber 3×16dp bar that opens a section heading (§6.11.1 line widths). Only ever on dark. */
 @Composable
 fun SectionBar() {
     Spacer(Modifier.size(3.dp, 16.dp).background(StuntColors.Brand))
@@ -153,15 +141,13 @@ fun inkSwitchColors() = LocalInk.current.let { ink ->
     )
 }
 
-/** Rounded fill + 1dp border, cached per size. Frames the picker map. */
+/** Chamfered fill + 1dp border, cached per size. Frames the picker map. */
 fun Modifier.panelChrome(fill: Color = StuntColors.Surface, border: Color = StuntColors.GridLine): Modifier =
     this.drawWithCache {
-        val stroke = 1.dp.toPx()
-        val r = CornerRadius(PanelRadius.toPx())
-        val inset = Offset(stroke / 2, stroke / 2)
-        val borderSize = Size(size.width - stroke, size.height - stroke)
+        val outline = PanelShape.createOutline(size, layoutDirection, this)
+        val stroke = Stroke(1.dp.toPx())
         onDrawBehind {
-            drawRoundRect(fill, cornerRadius = r)
-            drawRoundRect(border, topLeft = inset, size = borderSize, cornerRadius = r, style = Stroke(stroke))
+            drawOutline(outline, fill)
+            drawOutline(outline, border, style = stroke)
         }
     }

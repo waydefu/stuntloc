@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class SettingsField { Notice, Target, Radius, MapStyle, PanelMode, Speed, Loop }
+enum class SettingsField { Notice, Target, Radius, MapStyle, Glow, Speed, Loop }
 enum class WritePhase { Pending, Saved, Failed }
 data class SettingsWrite(val token: String, val phase: WritePhase)
 

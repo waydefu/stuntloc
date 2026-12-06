@@ -2,7 +2,6 @@ package dev.stuntloc.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -23,7 +22,6 @@ import dev.stuntloc.copy.SevenPoolDrawer
 import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.ui.components.MenuTile
-import dev.stuntloc.ui.components.MenuTiles
 import dev.stuntloc.ui.components.TileIcon
 import dev.stuntloc.ui.onboarding.AboutOverlay
 import dev.stuntloc.ui.onboarding.UsageNoticeScreen
@@ -70,17 +68,12 @@ class ResponsiveAndAccessibilityTest {
                             onAllowBackground = {},
                             notificationMissing = false,
                             onAllowNotifications = {},
-                            tiles = {
-                                MenuTiles(
-                                    listOf(
-                                        MenuTile(context.getString(R.string.tab_picker), TileIcon.Picker) { pickerClicks++ },
-                                        MenuTile(context.getString(R.string.tab_route), TileIcon.Route) { routeClicks++ },
-                                        MenuTile(context.getString(R.string.tab_scenario), TileIcon.Scenario) { scenarioClicks++ },
-                                        MenuTile(context.getString(R.string.settings), TileIcon.Settings) { settingsClicks++ },
-                                    ),
-                                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                                )
-                            },
+                            keys = listOf(
+                                MenuTile(context.getString(R.string.tab_picker), TileIcon.Picker) { pickerClicks++ },
+                                MenuTile(context.getString(R.string.tab_route), TileIcon.Route) { routeClicks++ },
+                                MenuTile(context.getString(R.string.tab_scenario), TileIcon.Scenario) { scenarioClicks++ },
+                                MenuTile(context.getString(R.string.settings), TileIcon.Settings) { settingsClicks++ },
+                            ),
                         )
                     }
                 }

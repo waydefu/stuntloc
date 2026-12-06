@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the launch window background lives here. The real palette is StuntColors in Kotlin; this value must be
-     kept equal to StuntColors.Background. -->
+<!-- Only what the system draws lives here: the launch window and launcher-icon background, and the notification
+     accent. The real palette is StuntColors in Kotlin; these values must stay equal to StuntColors.Background and
+     StuntColors.Brand. -->
 <resources>
-    <color name="stunt_background">#FF0A0C0F</color>
+    <color name="stunt_background">#FF0A0805</color>
+    <color name="stunt_brand">#FFFFD25A</color>
 </resources>

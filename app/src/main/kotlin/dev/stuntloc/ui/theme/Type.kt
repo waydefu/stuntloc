@@ -47,17 +47,17 @@ object StuntFonts {
     )
 
     /**
-     * Space Grotesk. Normal width, round O, low-contrast geometric skeleton — the closest OFL match to Endfield's
-     * Latin (DESIGN.md §6.11.1); the v2 face was square and wide, the opposite. Latin only.
+     * Oxanium (v4, DESIGN.md §6.12): squared, chamfer-friendly letterforms that match the neon panels. Variable
+     * 200–800; Latin only.
      */
     val Display = FontFamily(
         Font(
-            R.font.spacegrotesk,
+            R.font.oxanium,
             weight = FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500)),
         ),
         Font(
-            R.font.spacegrotesk,
+            R.font.oxanium,
             weight = FontWeight.SemiBold,
             variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
