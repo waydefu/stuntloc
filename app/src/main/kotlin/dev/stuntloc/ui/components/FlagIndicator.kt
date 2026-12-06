@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.ReadoutStyle
@@ -45,7 +46,8 @@ fun FlagIndicator(
     val accent = statusColor(status)
 
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(INDICATOR_SIZE)) {
+        // Own layer: the breathing glow redraws every frame and must not re-record the ring layer around it.
+        Canvas(Modifier.size(INDICATOR_SIZE).graphicsLayer()) {
             // Read inside the draw lambda: this is a draw-only invalidation, no recomposition.
             val intensity = glow?.value ?: 0f
             val core = size.minDimension * 0.22f

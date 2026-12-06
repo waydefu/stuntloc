@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -28,8 +27,6 @@ import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
-import dev.stuntloc.mock.evaluatePushFreshness
-import dev.stuntloc.mock.toFreshnessBadge
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
@@ -51,21 +48,7 @@ fun TopStrip(
 ) {
     val running = state as? MockState.Running
     val elapsedNowMs = rememberMonotonicElapsedMs(running != null && animationsActive)
-    val startedAtElapsedMs = running?.startedAtElapsedMs
-    val lastPushElapsedMs = running?.lastPushElapsedMs
-    val badge by remember(startedAtElapsedMs, lastPushElapsedMs) {
-        derivedStateOf {
-            if (startedAtElapsedMs != null && lastPushElapsedMs != null) {
-                evaluatePushFreshness(
-                    nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = startedAtElapsedMs,
-                    lastPushElapsedMs = lastPushElapsedMs,
-                ).toFreshnessBadge()
-            } else {
-                null
-            }
-        }
-    }
+    val badge by rememberFreshnessBadge(running, elapsedNowMs)
 
     val (color, hollow, text) = when (state) {
         MockState.Idle -> Triple(StuntColors.TextSecondary, true, stringResource(R.string.flag_off))

@@ -41,7 +41,7 @@ fun SegmentedLoader(label: String, modifier: Modifier = Modifier, active: Boolea
         )
     }
     Column(modifier) {
-        ScrambleText(label, style = UnitStyle, color = StuntColors.Brand, durationMs = if (active) 350 else 0)
+        ScrambleText(label, style = UnitStyle, color = StuntColors.Brand)
         Spacer(Modifier.height(8.dp))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
             val gapPx = 3.dp.toPx()

@@ -191,6 +191,7 @@ private fun Tile(tile: MenuTile, modifier: Modifier) {
                     )
                 }
             }
+            .focusOutline(interaction, TileInk, PanelShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

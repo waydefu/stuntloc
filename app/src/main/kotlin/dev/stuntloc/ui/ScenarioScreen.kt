@@ -69,6 +69,7 @@ import dev.stuntloc.ui.components.reveal
 import dev.stuntloc.ui.theme.PanelShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 
@@ -158,17 +159,17 @@ fun ScenarioScreen(
                 } else {
                     R.string.scenario_radius_bad
                 }
-                Text(stringResource(errorRes), style = UnitStyle, color = StuntColors.Failed)
+                Text(stringResource(errorRes), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Failed))
             }
             if (radiusWrite?.phase == WritePhase.Pending) {
-                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
+                Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Pending))
             }
             if (settingsWriteError) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(R.string.settings_issue_write_failed),
                     style = MaterialTheme.typography.bodySmall,
-                    color = StuntColors.Failed,
+                    color = LocalInk.current.statusText(StuntColors.Failed),
                 )
             }
         }

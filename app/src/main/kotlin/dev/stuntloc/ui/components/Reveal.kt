@@ -35,7 +35,9 @@ const val REVEAL_STAGGER_MS = 60
 fun Modifier.reveal(order: Int = 0): Modifier {
     val reducedMotion = rememberReducedMotion()
     var settled by remember { mutableStateOf(false) }
-    if (reducedMotion || settled) return this
+    // Shown without motion counts as revealed: turning animations back on must not replay the wipe.
+    if (reducedMotion) settled = true
+    if (settled) return this
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(order * REVEAL_STAGGER_MS.toLong())

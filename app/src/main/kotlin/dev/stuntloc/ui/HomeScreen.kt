@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,13 +85,14 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
 import dev.stuntloc.mock.evaluatePushFreshness
 import dev.stuntloc.mock.formatUptime
-import dev.stuntloc.mock.toFreshnessBadge
 import dev.stuntloc.ring.PushRing
 import dev.stuntloc.ui.components.DigitRoll
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.FlagIndicator
 import dev.stuntloc.ui.components.ScrambleText
+import dev.stuntloc.ui.components.focusOutline
 import dev.stuntloc.ui.components.isStoppable
+import dev.stuntloc.ui.components.rememberFreshnessBadge
 import dev.stuntloc.ui.theme.BigNumberStyle
 import dev.stuntloc.ui.theme.DisplayStyle
 import dev.stuntloc.ui.theme.PanelRadius
@@ -455,16 +455,18 @@ private fun RingCluster(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    // A small dial leaves ~69dp above the band: two lines + 8dp + the 48dp retry would slide under it.
+                    val tight = onRetryStyle != null && holeR * 2 - band < RETRY_ROOMY_HEIGHT
                     Text(
                         stringResource(R.string.picker_map_failed, styleError),
                         style = UnitStyle,
                         color = StuntColors.Failed,
                         textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        maxLines = if (tight) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (onRetryStyle != null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(if (tight) 4.dp else 8.dp))
                         Box(
                             Modifier
                                 .heightIn(min = 48.dp)
@@ -504,21 +506,7 @@ private fun RingCluster(
 @Composable
 private fun StatusBlock(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?) {
     val running = state as? MockState.Running
-    val startedAtElapsedMs = running?.startedAtElapsedMs
-    val lastPushElapsedMs = running?.lastPushElapsedMs
-    val badge by remember(startedAtElapsedMs, lastPushElapsedMs) {
-        derivedStateOf {
-            if (startedAtElapsedMs != null && lastPushElapsedMs != null) {
-                evaluatePushFreshness(
-                    nowElapsedMs = elapsedNowMs.value,
-                    startedAtElapsedMs = startedAtElapsedMs,
-                    lastPushElapsedMs = lastPushElapsedMs,
-                ).toFreshnessBadge()
-            } else {
-                null
-            }
-        }
-    }
+    val badge by rememberFreshnessBadge(running, elapsedNowMs)
     val freshness = badge?.freshness
     val indicatorStatus = when {
         running == null -> state.toStatus()
@@ -656,25 +644,12 @@ private fun Band(
 
         if (gate != null) {
             val gateInteraction = remember { MutableInteractionSource() }
-            val gatePressed by gateInteraction.collectIsPressedAsState()
+            val gatePressed = gateInteraction.collectIsPressedAsState()
             Box(
                 Modifier
                     .fillMaxSize()
-                    .drawWithCache {
-                        val amberMetal = Brush.linearGradient(
-                            0f to Color(0xFFFFD447),
-                            0.55f to Color(0xFFFAC700),
-                            1f to Color(0xFFD5A100),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                        onDrawBehind {
-                            drawRect(amberMetal)
-                            if (gatePressed) {
-                                drawRect(Color.White.copy(alpha = 0.24f))
-                            }
-                        }
-                    }
+                    .amberMetal(pressed = gatePressed)
+                    .focusOutline(gateInteraction, StuntColors.OnBrand)
                     .clickable(
                         interactionSource = gateInteraction,
                         indication = null,
@@ -705,16 +680,7 @@ private fun Band(
                 Modifier
                     .fillMaxHeight()
                     .width(leftWidth)
-                    .drawWithCache {
-                        val amberMetal = Brush.linearGradient(
-                            0f to Color(0xFFFFD447),
-                            0.55f to Color(0xFFFAC700),
-                            1f to Color(0xFFD5A100),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                        onDrawBehind { drawRect(amberMetal) }
-                    },
+                    .amberMetal(),
             ) {
                 // The label shares the latitude's line: stacked, the longitude would sink to where the disc narrows.
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 5.dp), horizontalAlignment = Alignment.End) {
@@ -748,28 +714,11 @@ private fun Band(
             val stoppable = state.isStoppable()
             val disabled = state is MockState.Stopping
             val actionInteraction = remember { MutableInteractionSource() }
-            val actionPressed by actionInteraction.collectIsPressedAsState()
+            val actionPressed = actionInteraction.collectIsPressedAsState()
             Box(
                 Modifier.fillMaxHeight().weight(1f)
-                    .drawWithCache {
-                        val amberMetal = Brush.linearGradient(
-                            0f to Color(0xFFFFD447),
-                            0.55f to Color(0xFFFAC700),
-                            1f to Color(0xFFD5A100),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                        onDrawBehind {
-                            if (disabled) {
-                                drawRect(StuntColors.Idle)
-                            } else {
-                                drawRect(amberMetal)
-                                if (actionPressed) {
-                                    drawRect(Color.White.copy(alpha = 0.24f))
-                                }
-                            }
-                        }
-                    }
+                    .amberMetal(pressed = actionPressed, disabled = disabled)
+                    .focusOutline(actionInteraction, StuntColors.OnBrand)
                     .clickable(
                         interactionSource = actionInteraction,
                         indication = null,
@@ -797,6 +746,30 @@ private fun Band(
         }
     }
 }
+
+/** The band's brushed amber metal, shared by the coordinate face and its buttons; [pressed] is read at draw time. */
+private fun Modifier.amberMetal(pressed: State<Boolean>? = null, disabled: Boolean = false): Modifier = drawWithCache {
+    val metal = Brush.linearGradient(
+        0f to Color(0xFFFFD447),
+        0.55f to Color(0xFFFAC700),
+        1f to Color(0xFFD5A100),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height),
+    )
+    onDrawBehind {
+        if (disabled) {
+            drawRect(StuntColors.Idle)
+        } else {
+            drawRect(metal)
+            if (pressed?.value == true) drawRect(BandPressSheen)
+        }
+    }
+}
+
+private val BandPressSheen = Color.White.copy(alpha = 0.24f)
+
+/** Height above the band that fits two error lines, the gap and a 48dp retry (2 × 16dp + 8dp + 48dp). */
+private val RETRY_ROOMY_HEIGHT = 88.dp
 
 /** A disc segment: the box's own width is the disc's diameter, and the disc's bottom is the box's bottom. */
 private val BandShape = GenericShape { size, _ ->

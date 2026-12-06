@@ -61,6 +61,7 @@ import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 
 /**
@@ -120,7 +121,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             DarkRow {
                 if (issueMessage != null) {
-                    Text(issueMessage, style = MaterialTheme.typography.bodySmall, color = StuntColors.Pending)
+                    Text(issueMessage, style = MaterialTheme.typography.bodySmall, color = LocalInk.current.statusText(StuntColors.Pending))
                 }
                 if (issueMessage != null && settingsWriteError) {
                     Spacer(Modifier.height(4.dp))
@@ -129,7 +130,7 @@ fun SettingsScreen(
                     Text(
                         stringResource(R.string.settings_issue_write_failed),
                         style = MaterialTheme.typography.bodySmall,
-                        color = StuntColors.Failed,
+                        color = LocalInk.current.statusText(StuntColors.Failed),
                     )
                 }
             }
@@ -151,7 +152,7 @@ fun SettingsScreen(
             )
             if (urlErrorText != null) {
                 Spacer(Modifier.height(6.dp))
-                Text(urlErrorText, style = MaterialTheme.typography.bodySmall, color = StuntColors.Failed)
+                Text(urlErrorText, style = MaterialTheme.typography.bodySmall, color = LocalInk.current.statusText(StuntColors.Failed))
             }
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.settings_map_style_hint), style = MaterialTheme.typography.bodySmall, color = LocalInk.current.text2)

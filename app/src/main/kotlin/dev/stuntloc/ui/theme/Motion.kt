@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -113,8 +114,19 @@ internal fun rememberIsResumed(): Boolean {
 internal fun isReducedMotionScale(scale: Float): Boolean =
     !scale.isFinite() || scale <= 0f
 
+/**
+ * The reduced-motion flag, observed once by [StuntLocTheme] and shared with every caller of
+ * [rememberReducedMotion]; null outside the theme (then each caller observes the setting itself).
+ */
+val LocalReducedMotion = staticCompositionLocalOf<Boolean?> { null }
+
+/** Whether animations are off. Inside [StuntLocTheme] this is one shared settings observer, not one per caller. */
 @Composable
-fun rememberReducedMotion(): Boolean {
+fun rememberReducedMotion(): Boolean = LocalReducedMotion.current ?: observeReducedMotion()
+
+/** Reads `ANIMATOR_DURATION_SCALE` and follows live changes; registers one system settings observer. */
+@Composable
+internal fun observeReducedMotion(): Boolean {
     val context = LocalContext.current
     val resumed = rememberIsResumed()
     var reduced by remember(context) { mutableStateOf(readReducedMotion(context)) }

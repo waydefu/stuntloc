@@ -73,6 +73,17 @@ fun statusColor(status: StuntStatus): Color = when (status) {
 @Immutable
 data class Ink(val fill: Color, val line: Color, val text: Color, val text2: Color, val light: Boolean)
 
+/**
+ * A state colour used as *text* on this surface. On [Ink.light] fills the bright state colours fall to 1.3–2.8:1,
+ * so text gets a darker shade of the same hue (>= 5:1 on `OnLight.fill`); dots, borders and lamps keep the original.
+ */
+fun Ink.statusText(state: Color): Color = if (!light) state else when (state) {
+    StuntColors.Pending -> Color(0xFF9E4400)
+    StuntColors.Failed -> Color(0xFFB8241C)
+    StuntColors.Running -> Color(0xFF006B4A)
+    else -> state
+}
+
 /** On the page background and dark title bars. */
 val OnDark = Ink(StuntColors.Surface, StuntColors.GridLine, StuntColors.TextPrimary, StuntColors.TextSecondary, light = false)
 

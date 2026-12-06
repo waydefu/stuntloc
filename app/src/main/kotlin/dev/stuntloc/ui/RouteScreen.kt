@@ -56,6 +56,7 @@ import dev.stuntloc.ui.components.inkSwitchColors
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
+import dev.stuntloc.ui.theme.statusText
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 
@@ -108,7 +109,7 @@ fun RouteScreen(
                 Text(
                     stringResource(R.string.route_cleared_after_reclaim, clearedFile),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = StuntColors.Pending,
+                    color = ink.statusText(StuntColors.Pending),
                 )
                 Spacer(Modifier.height(6.dp))
             }

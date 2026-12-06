@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -67,11 +68,12 @@ private object RingHousingShaderHelper {
 /**
  * Static, original precision metal housing (Z3). All lighting, chamfers, and amber reflections are static
  * decorative material shading from a unified top-left (~315 deg) light source — never an operating-status signal.
- * All brushes and geometry are cached in `drawWithCache` for zero per-frame allocation.
+ * All brushes, strokes and geometry are cached in `drawWithCache`; the housing draws into its own layer.
  */
 @Composable
 internal fun RingHousing(modifier: Modifier = Modifier) {
-    Spacer(modifier.drawWithCache {
+    // Own RenderNode: animating siblings in the parent layer (flag glow, ring head) re-record only themselves.
+    Spacer(modifier.graphicsLayer().drawWithCache {
         val r = size.minDimension / 2f
         val c = Offset(size.width / 2f, size.height / 2f)
         val rim = 1.dp.toPx()
@@ -191,32 +193,49 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
         val amberArcTopLeft = Offset(c.x - amberArcR, c.y - amberArcR)
         val amberArcSize = Size(amberArcR * 2f, amberArcR * 2f)
 
+        // Draw styles live in the cache too, so a redraw of this node allocates nothing.
+        val shadowStyle1 = Stroke(shadowStroke1)
+        val shadowStyle2 = Stroke(shadowStroke2)
+        val housingStyle = Stroke(housingStrokeW)
+        val metalStyle = Stroke(metalStrokeW)
+        val grooveStyle = Stroke(grooveStrokeW)
+        val collarStyle = Stroke(collarStrokeW)
+        val hairline07 = Stroke(0.7.dp.toPx())
+        val hairline08 = Stroke(0.8.dp.toPx())
+        val hairline09 = Stroke(0.9.dp.toPx())
+        val hairline11 = Stroke(1.1.dp.toPx())
+        val coldGlowStyle = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round)
+        val innerGlintStyle = Stroke(0.8.dp.toPx(), cap = StrokeCap.Round)
+        val amberGlowStyle = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round)
+        val rimRoundStyle = Stroke(rim, cap = StrokeCap.Round)
+        val apertureEdgeR = apertureR + 0.3.dp.toPx()
+
         onDrawBehind {
             if (innerLipR > 0f && apertureR > 1f) {
                 // Multi-layer bottom-right contact shadow grounding the housing on Z0/Z1.
-                drawCircle(Color(0x3D040507), radius = shadowRadius1, center = shadowCenter1, style = Stroke(shadowStroke1))
-                drawCircle(Color(0x66040507), radius = shadowRadius2, center = shadowCenter2, style = Stroke(shadowStroke2))
+                drawCircle(Color(0x3D040507), radius = shadowRadius1, center = shadowCenter1, style = shadowStyle1)
+                drawCircle(Color(0x66040507), radius = shadowRadius2, center = shadowCenter2, style = shadowStyle2)
 
                 // Recessed dark aperture shadow hugging the map cutout rim without touching map center/labels.
                 drawCircle(apertureShadowBrush, radius = apertureR, center = c)
 
                 // Outer chamfered gunmetal/titanium bezel body.
-                drawCircle(Color(0xFF0A0B0D), radius = outerRingR, style = Stroke(housingStrokeW))
+                drawCircle(Color(0xFF0A0B0D), radius = outerRingR, style = housingStyle)
                 if (agslBrush != null) {
-                    drawCircle(agslBrush, radius = outerRingR, style = Stroke(metalStrokeW))
+                    drawCircle(agslBrush, radius = outerRingR, style = metalStyle)
                 } else {
-                    drawCircle(fallbackLinear, radius = outerRingR, style = Stroke(metalStrokeW))
-                    drawCircle(fallbackSweep, radius = outerRingR, style = Stroke(metalStrokeW))
+                    drawCircle(fallbackLinear, radius = outerRingR, style = metalStyle)
+                    drawCircle(fallbackSweep, radius = outerRingR, style = metalStyle)
                 }
-                drawCircle(chamferRimBrush, radius = outerBevelEdgeR, style = Stroke(0.9.dp.toPx()))
-                drawCircle(chamferRimBrush, radius = innerBevelRidgeR, style = Stroke(0.8.dp.toPx()))
+                drawCircle(chamferRimBrush, radius = outerBevelEdgeR, style = hairline09)
+                drawCircle(chamferRimBrush, radius = innerBevelRidgeR, style = hairline08)
 
                 // Stepped mechanical grooves and inner aperture collar.
-                drawCircle(Color(0xFF0E1012), radius = recessGrooveR, style = Stroke(grooveStrokeW))
-                drawCircle(Color(0xFF5A6066), radius = innerTrackRidgeR, style = Stroke(0.8.dp.toPx()))
-                drawCircle(Color(0xFF101214), radius = innerCollarR, style = Stroke(collarStrokeW))
-                drawCircle(chamferRimBrush, radius = innerLipR, style = Stroke(1.1.dp.toPx()))
-                drawCircle(Color(0xFF060708), radius = apertureR + 0.3.dp.toPx(), style = Stroke(1.1.dp.toPx()))
+                drawCircle(Color(0xFF0E1012), radius = recessGrooveR, style = grooveStyle)
+                drawCircle(Color(0xFF5A6066), radius = innerTrackRidgeR, style = hairline08)
+                drawCircle(Color(0xFF101214), radius = innerCollarR, style = collarStyle)
+                drawCircle(chamferRimBrush, radius = innerLipR, style = hairline11)
+                drawCircle(Color(0xFF060708), radius = apertureEdgeR, style = hairline11)
 
                 // 12 milled chamfered index notches at every 30 deg.
                 for (notch in notches) {
@@ -239,7 +258,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                 // 4 diagonal recessed lug fasteners (45 / 135 / 225 / 315 deg).
                 for (lug in lugs) {
                     drawCircle(Color(0xFF090A0C), radius = lugSocketR, center = lug.center)
-                    drawCircle(Color(0xFF565B60), radius = lugChamferR, center = lug.center, style = Stroke(0.7.dp.toPx()))
+                    drawCircle(Color(0xFF565B60), radius = lugChamferR, center = lug.center, style = hairline07)
                     drawCircle(Color(0xFF282B2F), radius = lugHeadR, center = lug.center)
                     drawLine(Color(0xFF0D0E10), lug.slotStart, lug.slotEnd, strokeWidth = lugSlotW, cap = StrokeCap.Round)
                     drawCircle(Color(0x88E0E6EB), radius = lugGlintR, center = lug.glintCenter)
@@ -253,7 +272,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                     useCenter = false,
                     topLeft = outerHighlightTopLeft,
                     size = outerHighlightSize,
-                    style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round),
+                    style = coldGlowStyle,
                 )
                 drawArc(
                     color = Color(0xFFE4EAEE),
@@ -262,7 +281,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                     useCenter = false,
                     topLeft = outerHighlightTopLeft,
                     size = outerHighlightSize,
-                    style = Stroke(rim, cap = StrokeCap.Round),
+                    style = rimRoundStyle,
                 )
                 drawArc(
                     color = Color(0x99CBD4DA),
@@ -271,7 +290,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                     useCenter = false,
                     topLeft = innerHighlightTopLeft,
                     size = innerHighlightSize,
-                    style = Stroke(0.8.dp.toPx(), cap = StrokeCap.Round),
+                    style = innerGlintStyle,
                 )
 
                 // Static decorative amber material reflection (38..76 deg): never represents operating status.
@@ -282,7 +301,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                     useCenter = false,
                     topLeft = amberArcTopLeft,
                     size = amberArcSize,
-                    style = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round),
+                    style = amberGlowStyle,
                 )
                 drawArc(
                     color = Color(0xFFC99A43),
@@ -291,7 +310,7 @@ internal fun RingHousing(modifier: Modifier = Modifier) {
                     useCenter = false,
                     topLeft = amberArcTopLeft,
                     size = amberArcSize,
-                    style = Stroke(rim, cap = StrokeCap.Round),
+                    style = rimRoundStyle,
                 )
             }
         }
