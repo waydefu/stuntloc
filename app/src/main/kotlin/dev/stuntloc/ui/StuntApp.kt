@@ -174,7 +174,7 @@ fun StuntApp(
     val shownRoute = route?.takeIf { running?.source == MockSource.Route }
 
     // Two maps: Home's (no gestures, always there) and the picker's (created on first visit, then kept). Both
-    // draw our amber layers over the rewritten greyscale base style (which keeps roads, place labels,
+    // draw our amber layers over the rewritten amber-dark base style (which keeps roads, place labels,
     // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
     val readyStyle = (styleState as? StyleState.Ready)?.json
     // Home's map stays composed under the pages. Its dot is HomeScreen's overlay (it pulses), not a map layer, so a

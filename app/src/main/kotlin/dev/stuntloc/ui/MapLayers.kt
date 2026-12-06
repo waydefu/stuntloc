@@ -15,9 +15,9 @@ import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.rememberGeoJsonSource
 
 /**
- * Our own content on the map, in amber (DESIGN.md §6.11.2): the route as a line, and points (target or current
+ * Our own content on the map, in amber (DESIGN.md §6.12): the route as a line, and points (target or current
  * position) as dots with a dark rim. Drawn as GeoJSON layers over whatever base style is loaded, so a custom style
- * URL keeps them, and the greyscale rewrite in MapStyleLoader never has to know about them.
+ * URL keeps them, and the amber-dark rewrite in MapStyleLoader never has to know about them.
  *
  * Goes in rememberMapState's content block.
  */
