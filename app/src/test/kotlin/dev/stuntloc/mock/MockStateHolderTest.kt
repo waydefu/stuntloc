@@ -125,4 +125,78 @@ class MockStateHolderTest {
             pool.shutdownNow()
         }
     }
+
+    @Test
+    fun `issue 45 a superseded run cannot publish Running over an accepted restart`() {
+        assertTrue(MockStateHolder.tryStart())
+        val old = MockStateHolder.adoptRun()
+        assertTrue(MockStateHolder.publish(old, sampleRunning))
+
+        // The activity accepts a restart; the service has not reached onStartCommand yet.
+        assertTrue(MockStateHolder.tryStart())
+        assertFalse(MockStateHolder.publish(old, sampleRunning.copy(pushCount = 4L)))
+        assertEquals(MockState.Starting, MockStateHolder.state.value)
+
+        // The new session adopts the run tryStart opened, and its first Running is published.
+        val next = MockStateHolder.adoptRun()
+        val first = sampleRunning.copy(pushCount = 1L)
+        assertTrue(MockStateHolder.publish(next, first))
+        assertEquals(first, MockStateHolder.state.value)
+        assertFalse(MockStateHolder.publish(old, sampleRunning.copy(pushCount = 5L)))
+        assertEquals(first, MockStateHolder.state.value)
+    }
+
+    @Test
+    fun `issue 45 a superseded run cannot publish Running or its own failure over an accepted stop`() {
+        assertTrue(MockStateHolder.tryStart())
+        val old = MockStateHolder.adoptRun()
+        assertTrue(MockStateHolder.publish(old, sampleRunning))
+
+        assertTrue(MockStateHolder.tryStop())
+        assertFalse(MockStateHolder.publish(old, sampleRunning.copy(pushCount = 4L)))
+        assertFalse(MockStateHolder.publish(old, MockState.Failed("late failure")))
+        assertEquals(MockState.Stopping, MockStateHolder.state.value)
+    }
+
+    @Test
+    fun `issue 45 adoptRun keeps the run tryStart opened and opens one when the service starts unannounced`() {
+        assertTrue(MockStateHolder.tryStart())
+        val announced = MockStateHolder.adoptRun()
+        assertEquals(announced, MockStateHolder.adoptRun())
+        assertTrue(MockStateHolder.publish(announced, sampleRunning))
+
+        // No tryStart this time: the state is Running, so the service opens a run of its own.
+        val unannounced = MockStateHolder.adoptRun()
+        assertEquals(MockState.Starting, MockStateHolder.state.value)
+        assertFalse(MockStateHolder.publish(announced, sampleRunning.copy(pushCount = 4L)))
+        assertTrue(MockStateHolder.publish(unannounced, sampleRunning))
+    }
+
+    @Test
+    fun `issue 45 racing publishes from a superseded run never land after tryStop returns`() {
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            repeat(200) {
+                MockStateHolder.set(MockState.Idle)
+                assertTrue(MockStateHolder.tryStart())
+                val old = MockStateHolder.adoptRun()
+                assertTrue(MockStateHolder.publish(old, sampleRunning))
+                val go = CountDownLatch(1)
+                val publishers = (1..3).map {
+                    pool.submit {
+                        go.await(5, TimeUnit.SECONDS)
+                        repeat(50) { n -> MockStateHolder.publish(old, sampleRunning.copy(pushCount = n.toLong())) }
+                    }
+                }
+                go.countDown()
+                assertTrue(MockStateHolder.tryStop())
+                // Checked while the publishers may still be running: none of them may undo the accepted stop.
+                assertEquals(MockState.Stopping, MockStateHolder.state.value)
+                publishers.forEach { it.get(5, TimeUnit.SECONDS) }
+                assertEquals(MockState.Stopping, MockStateHolder.state.value)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }

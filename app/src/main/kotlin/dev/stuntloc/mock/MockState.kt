@@ -70,31 +70,66 @@ object MockStateHolder {
     private val _state = MutableStateFlow<MockState>(MockState.Idle)
     val state: StateFlow<MockState> = _state.asStateFlow()
 
+    /**
+     * Guards [run] together with the transitions that advance it. Accepting a start or a stop and invalidating the
+     * previous run's publishes must be one step: the service only learns of the request later (`onStartCommand` /
+     * `onDestroy`), and until then its old loop is still current as far as its own SessionGate knows.
+     */
+    private val lock = Any()
+    private var run = 0L
+
+    /** Unconditional write for states that belong to no run (gates and failures raised by the activity, tests). */
     internal fun set(value: MockState) {
         _state.value = value
     }
 
     /**
-     * Atomically transitions from a non-transitioning state into [MockState.Starting].
-     * Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress.
+     * Atomically transitions from a non-transitioning state into [MockState.Starting] and supersedes the run that
+     * was publishing until now. Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress.
      */
-    internal fun tryStart(): Boolean {
-        while (true) {
-            val current = _state.value
-            if (current is MockState.Starting || current is MockState.Stopping) return false
-            if (_state.compareAndSet(current, MockState.Starting)) return true
-        }
+    internal fun tryStart(): Boolean = synchronized(lock) {
+        val current = _state.value
+        if (current is MockState.Starting || current is MockState.Stopping) return false
+        run++
+        _state.value = MockState.Starting
+        true
     }
 
     /**
-     * Atomically transitions from [MockState.Starting] or [MockState.Running] into [MockState.Stopping].
-     * Returns `true` if this call initiated the transition.
+     * Atomically transitions from [MockState.Starting] or [MockState.Running] into [MockState.Stopping] and
+     * supersedes the run that was publishing until now. Returns `true` if this call initiated the transition.
      */
-    internal fun tryStop(): Boolean {
-        while (true) {
-            val current = _state.value
-            if (current !is MockState.Starting && current !is MockState.Running) return false
-            if (_state.compareAndSet(current, MockState.Stopping)) return true
+    internal fun tryStop(): Boolean = synchronized(lock) {
+        val current = _state.value
+        if (current !is MockState.Starting && current !is MockState.Running) return false
+        run++
+        _state.value = MockState.Stopping
+        true
+    }
+
+    /**
+     * Called by the service when it takes up a start: returns the token its session publishes with.
+     *
+     * Normally the activity already moved to [MockState.Starting] through [tryStart] and this adopts that run. A
+     * start that reaches the service any other way begins a run of its own here.
+     */
+    internal fun adoptRun(): Long = synchronized(lock) {
+        if (_state.value !is MockState.Starting) {
+            run++
+            _state.value = MockState.Starting
         }
+        run
+    }
+
+    /**
+     * Publishes [value] on behalf of the run identified by [token]; returns `false` and changes nothing once a later
+     * start or stop has been accepted. Every state a service session reports goes through here, so a superseded
+     * loop can neither flash [MockState.Running] over [MockState.Starting] / [MockState.Stopping] nor report its
+     * own failure over a request the user made afterwards.
+     */
+    internal fun publish(token: Long, value: MockState): Boolean = synchronized(lock) {
+        if (token != run) return false
+        _state.value = value
+        true
     }
 }

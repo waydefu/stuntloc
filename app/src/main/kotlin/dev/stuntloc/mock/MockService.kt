@@ -144,24 +144,24 @@ class MockService : LifecycleService() {
 
         val request = intent?.let(Request::from) ?: run {
             val session = gate.begin()
-            end(session, MockState.Failed("沒有收到推送參數"))
+            end(session, MockStateHolder.adoptRun(), MockState.Failed("沒有收到推送參數"))
             return START_NOT_STICKY
         }
         // From here the old loop (if any) is superseded: it may finish its current call but publishes nothing.
         val session = gate.begin()
-        if (MockStateHolder.state.value !is MockState.Starting) {
-            gate.ifCurrent(session) { MockStateHolder.set(MockState.Starting) }
-        }
+        // The token the activity's tryStart() opened. A later start or stop request invalidates it at once, before
+        // this service hears of it, so nothing published below can land on top of that request.
+        val token = MockStateHolder.adoptRun()
 
         // 1. Permission, before startForeground. Getting this order wrong is a crash, not a warning.
         if (!hasLocationPermission()) {
-            end(session, MockState.NeedLocationPermission)
+            end(session, token, MockState.NeedLocationPermission)
             return START_NOT_STICKY
         }
 
         // 2. Location services on system-wide, or the providers go nowhere.
         if (!engine.isLocationEnabled()) {
-            end(session, MockState.NeedLocationEnabled)
+            end(session, token, MockState.NeedLocationEnabled)
             return START_NOT_STICKY
         }
 
@@ -176,7 +176,7 @@ class MockService : LifecycleService() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
-            end(session, MockState.Failed("前景服務啟動失敗：${e.javaClass.simpleName}"))
+            end(session, token, MockState.Failed("前景服務啟動失敗：${e.javaClass.simpleName}"))
             return START_NOT_STICKY
         }
 
@@ -204,7 +204,7 @@ class MockService : LifecycleService() {
             } else {
                 MockState.Failed("註冊模擬提供者失敗：${it.javaClass.simpleName}")
             }
-            end(session, failureState)
+            end(session, token, failureState)
             return START_NOT_STICKY
         }
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
@@ -220,7 +220,7 @@ class MockService : LifecycleService() {
                 // Never two loops pushing at once: the old one must be out of its binder call before this one starts.
                 previous?.join()
                 val walker = RouteWalker(request.points)
-                run(request, walker, session)
+                run(request, walker, session, token)
                 // Returning is the normal exit once the session ended (stop, restart or end()); anything else is a bug.
                 gate.ifCurrent(session) { Log.w(TAG, "push loop returned without stopping the service") }
             } catch (e: CancellationException) {
@@ -228,21 +228,21 @@ class MockService : LifecycleService() {
                 throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "push loop failed", t)
-                end(session, MockState.Failed("推送迴圈中斷：${t.javaClass.simpleName}"))
+                end(session, token, MockState.Failed("推送迴圈中斷：${t.javaClass.simpleName}"))
             }
         }
         return START_NOT_STICKY
     }
 
     /** Ends [session] with [state] — only if it is still the current one, so a superseded loop cannot stop a newer run. */
-    private fun end(session: Long, state: MockState) {
+    private fun end(session: Long, token: Long, state: MockState) {
         gate.ifCurrent(session) {
-            MockStateHolder.set(state)
-            stopSelf()
+            // A run the user has already replaced or stopped reports nothing and leaves the service to that request.
+            if (MockStateHolder.publish(token, state)) stopSelf()
         }
     }
 
-    private suspend fun run(request: Request, walker: RouteWalker, session: Long) {
+    private suspend fun run(request: Request, walker: RouteWalker, session: Long, token: Long) {
         val startedAt = SystemClock.elapsedRealtime()
         var pushes = 0L
         var verified = false
@@ -283,7 +283,7 @@ class MockService : LifecycleService() {
                         } else {
                             "未讀回任何位置，請確認開發人員選項與定位服務"
                         }
-                        end(session, MockState.Failed(reason))
+                        end(session, token, MockState.Failed(reason))
                         return
                     }
                     MockProbe.Result.StaleReadback -> {
@@ -292,17 +292,17 @@ class MockService : LifecycleService() {
                         } else {
                             "讀回過期位置，本次推送未生效，請確認開發人員選項與定位服務"
                         }
-                        end(session, MockState.Failed(reason))
+                        end(session, token, MockState.Failed(reason))
                         return
                     }
                     MockProbe.Result.PositionMismatch -> {
-                        end(session, MockState.Failed("讀回座標與推送值不符，無法確認模擬定位生效"))
+                        end(session, token, MockState.Failed("讀回座標與推送值不符，無法確認模擬定位生效"))
                         return
                     }
                     // Never reported as verified: a location without the mock flag is the one thing this tool must
                     // not produce, so the run stops and says so instead of carrying on.
                     MockProbe.Result.UnflaggedReadback -> {
-                        end(session, MockState.Failed("讀回的位置沒有模擬標記（isMock = false），已停止"))
+                        end(session, token, MockState.Failed("讀回的位置沒有模擬標記（isMock = false），已停止"))
                         return
                     }
                     is MockProbe.Result.Error -> {
@@ -314,7 +314,7 @@ class MockService : LifecycleService() {
                             else ->
                                 MockState.Failed("推送或讀回失敗：${result.cause.javaClass.simpleName}")
                         }
-                        end(session, nextState)
+                        end(session, token, nextState)
                         return
                     }
                 }
@@ -332,7 +332,7 @@ class MockService : LifecycleService() {
                         else ->
                             MockState.Failed("推送被拒：${it.javaClass.simpleName}")
                     }
-                    end(session, nextState)
+                    end(session, token, nextState)
                     return
                 }
             }
@@ -342,8 +342,10 @@ class MockService : LifecycleService() {
             val notification = buildNotification(target, verified, completed)
             trace(pushes, "notification built")
             val pushElapsedMs = SystemClock.elapsedRealtime()
+            var accepted = false
             val published = gate.ifCurrent(session) {
-                MockStateHolder.set(
+                accepted = MockStateHolder.publish(
+                    token,
                     MockState.Running(
                         current = target,
                         source = request.source,
@@ -357,9 +359,9 @@ class MockService : LifecycleService() {
                         routeCompleted = completed,
                     ),
                 )
-                notify(notification)
+                if (accepted) notify(notification)
             }
-            if (!published) return
+            if (!published || !accepted) return
             trace(pushes, "published")
 
             delay(PUSH_INTERVAL_MS)
