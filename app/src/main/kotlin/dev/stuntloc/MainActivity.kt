@@ -312,12 +312,20 @@ class MainActivity : ComponentActivity() {
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
+        // A gate that blocks this request blocks the run it was meant to replace as well. Stop that run before
+        // showing the gate: left alone, its next push would put Running back, and Running clears `pending`, so
+        // coming back from Settings would no longer start what was asked for. `pending` is kept on purpose.
+        fun stopReplacedRun() {
+            if (current is MockState.Running) MockService.stop(this)
+        }
         if (!hasPermission) {
+            stopReplacedRun()
             MockStateHolder.set(MockState.NeedLocationPermission)
             autoOpen(MockState.NeedLocationPermission, ::requestPermissions)
             return
         }
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
+            stopReplacedRun()
             MockStateHolder.set(MockState.NeedLocationEnabled)
             autoOpen(MockState.NeedLocationEnabled, ::openLocationSettings)
             return
