@@ -128,7 +128,10 @@ fun inkFieldColors() = LocalInk.current.let { ink ->
     )
 }
 
-/** Switch colours for the current [LocalInk]: lemon track when on (a block, not text), ink when off. */
+/**
+ * Switch colours for the current [LocalInk]: lemon track when on (a block, not text); off is the panel's own fill
+ * with a neutral grey thumb and outline, so it reads as unlit rather than as a dimmer "on" (issue #64).
+ */
 @Composable
 fun inkSwitchColors() = LocalInk.current.let { ink ->
     SwitchDefaults.colors(
@@ -136,8 +139,8 @@ fun inkSwitchColors() = LocalInk.current.let { ink ->
         checkedThumbColor = StuntColors.OnBrand,
         checkedBorderColor = if (ink.light) ink.text else StuntColors.Brand,
         uncheckedTrackColor = ink.fill,
-        uncheckedThumbColor = ink.text2,
-        uncheckedBorderColor = ink.text2,
+        uncheckedThumbColor = StuntColors.SwitchOff,
+        uncheckedBorderColor = StuntColors.SwitchOff,
     )
 }
 

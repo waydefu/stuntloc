@@ -218,6 +218,8 @@
     <string name="route_now_playing_title">播放中</string>
     <string name="route_now_playing_rate">%1$s km/h · %2$s</string>
     <string name="route_loop_on">走完重來</string>
+    <string name="switch_on">開</string>
+    <string name="switch_off">關</string>
     <string name="route_loop_off">走完停在終點</string>
     <string name="route_playback_next_title">下次播放設定</string>
     <string name="route_next_applies">變更只套用到下次播放，不影響正在播放的路線。</string>
