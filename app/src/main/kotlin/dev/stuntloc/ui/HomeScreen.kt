@@ -526,12 +526,16 @@ private fun Alerts(
     }
     // Only the idle screen gets a quip: under a gate's instruction a joke reads as part of it (device, 2026-12-15).
     val quip = if (state == MockState.Idle && cleanupConfirmed == null) CopyCatalog.quip(QuipContext.IDLE).text else null
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (cleanupConfirmed != null) {
-            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                AlertCard(stringResource(R.string.cleanup_confirmed), StuntColors.Running)
-            }
-        }
+    // The live region is the column, which is always there: a card inserted under a new live-region node may not be
+    // announced (PR #51 review).
+    Column(
+        modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (cleanupConfirmed != null) AlertCard(stringResource(R.string.cleanup_confirmed), StuntColors.Running)
         if (message != null) {
             // A failure is never clipped: an unconfirmed cleanup carries both the reason the run ended and how to
             // restore location, and the last line is the instruction (issue #46 review).
@@ -841,18 +845,25 @@ internal fun cleanupConfirmation(state: MockState, confirmedAtMs: Long, nowMs: L
     }
 }
 
+/**
+ * The clock is read in composition, not kept from an effect: the frame that first sees Idle must already be Locked,
+ * or the key is 開始 for a frame (PR #51 review). The effect only wakes the screen at each boundary.
+ */
 @Composable
 private fun rememberCleanupConfirmation(state: MockState, confirmedAtMs: Long): CleanupConfirmation? {
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(state, confirmedAtMs) {
-        now = SystemClock.elapsedRealtime()
-        while (cleanupConfirmation(state, confirmedAtMs, now) != null) {
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            cleanupConfirmation(state, confirmedAtMs, now) ?: break
             val age = now - confirmedAtMs
             delay(if (age < CLEANUP_CONFIRMED_LOCK_MS) CLEANUP_CONFIRMED_LOCK_MS - age else CLEANUP_CONFIRMED_SHOW_MS - age)
-            now = SystemClock.elapsedRealtime()
+            tick++
         }
     }
-    return cleanupConfirmation(state, confirmedAtMs, now)
+    @Suppress("UNUSED_EXPRESSION")
+    tick // read so each boundary recomposes
+    return cleanupConfirmation(state, confirmedAtMs, SystemClock.elapsedRealtime())
 }
 
 private fun MockState.toStatus(): StuntStatus = when (this) {
