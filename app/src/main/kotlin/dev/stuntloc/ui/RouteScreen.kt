@@ -257,7 +257,7 @@ fun RouteScreen(
                 state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
             onClick = {
                 val track = tracks[selected].track
-                onStart(track.positions, settings.speedKmh / 3.6, settings.loopRoute, routeLabel(loadedFileName, track.name))
+                onStart(track.positions, settings.speedKmh / 3.6, settings.loopRoute, routeLabel(loadedFileName, selected + 1, track.name))
             },
             modifier = Modifier.testTag("route_start_button"),
         )
@@ -272,11 +272,13 @@ fun RouteScreen(
     }
 }
 
-/** File and track, as the route page names them, for the run that plays them; null when there is neither. */
-internal fun routeLabel(fileName: String?, trackName: String?): String? =
-    listOfNotNull(fileName?.takeIf { it.isNotBlank() }, trackName?.takeIf { it.isNotBlank() })
+/**
+ * File, track number and track name, as the route page lists them, for the run that plays them. The number is the
+ * row's ("02"): unnamed or same-named tracks in one file are told apart by it alone (PR #55 review).
+ */
+internal fun routeLabel(fileName: String?, trackNumber: Int, trackName: String?): String =
+    listOfNotNull(fileName?.takeIf { it.isNotBlank() }, "%02d".format(trackNumber), trackName?.takeIf { it.isNotBlank() })
         .joinToString(" · ")
-        .ifEmpty { null }
 
 /** The route the current run plays, with its own speed and loop, its progress, and stop. */
 @Composable

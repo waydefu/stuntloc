@@ -96,7 +96,7 @@ class RoutePlayingVsDraftTest {
 
         compose.runOnIdle {
             assertEquals(1, stops)
-            assertEquals(Triple(100.0 / 3.6, true, "b.gpx · B track"), started)
+            assertEquals(Triple(100.0 / 3.6, true, "b.gpx · 01 · B track"), started)
         }
         compose.onNodeWithText(context.getString(R.string.route_replace_start), useUnmergedTree = true).assertExists()
     }
