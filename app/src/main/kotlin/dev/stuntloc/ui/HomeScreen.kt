@@ -154,6 +154,8 @@ fun HomeScreen(
     animationsActive: Boolean = true,
     onMapInsets: (PaddingValues) -> Unit = {},
     cleanupConfirmedAtMs: Long = 0L,
+    targetWriteFailed: Boolean = false,
+    onRetryWrite: () -> Unit = {},
 ) {
     val running = state as? MockState.Running
     val cleanupConfirmed = rememberCleanupConfirmation(state, cleanupConfirmedAtMs)
@@ -192,7 +194,11 @@ fun HomeScreen(
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
         val compact = maxHeight < 600.dp || maxWidth < 352.dp || density.fontScale > 1.3f
         val alerts = @Composable { m: Modifier ->
-            Alerts(state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m)
+            Alerts(
+                state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m,
+                targetWriteFailed = if (targetWriteFailed) target else null,
+                onRetryWrite = onRetryWrite,
+            )
         }
         val mainKey = @Composable { m: Modifier ->
             MainKey(state, cleanupConfirmed, onStart, onStop, onRequestPermission, onOpenLocationSettings, onOpenDevOptions, m)
@@ -511,6 +517,8 @@ private fun Alerts(
     notificationMissing: Boolean,
     onAllowNotifications: () -> Unit,
     modifier: Modifier,
+    targetWriteFailed: LatLng? = null,
+    onRetryWrite: () -> Unit = {},
 ) {
     val message = when (state) {
         MockState.NeedLocationPermission -> stringResource(R.string.need_permission) to StuntColors.Pending
@@ -536,6 +544,13 @@ private fun Alerts(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (cleanupConfirmed != null) AlertCard(stringResource(R.string.cleanup_confirmed), StuntColors.Running)
+        if (targetWriteFailed != null) {
+            AlertCard(
+                stringResource(R.string.target_write_failed, targetWriteFailed.format()),
+                StuntColors.Pending,
+                action = stringResource(R.string.settings_write_retry) to onRetryWrite,
+            )
+        }
         if (message != null) {
             // A failure is never clipped: an unconfirmed cleanup carries both the reason the run ended and how to
             // restore location, and the last line is the instruction (issue #46 review).

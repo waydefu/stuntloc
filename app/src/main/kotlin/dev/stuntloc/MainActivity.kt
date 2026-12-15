@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,9 +49,15 @@ import androidx.lifecycle.lifecycleScope
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
+import dev.stuntloc.data.Requested
+import dev.stuntloc.data.RequestedSettings
 import dev.stuntloc.data.SettingsField
 import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
+import dev.stuntloc.data.failed
+import dev.stuntloc.data.requestedFromSaved
+import dev.stuntloc.data.toSaved
+import dev.stuntloc.data.withRequested
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockEngine
 import dev.stuntloc.mock.MockSource
@@ -151,8 +158,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val settings by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
+            val stored by settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
             val settingsWriteStatus by settingsSession.status.collectAsStateWithLifecycle()
+            // What the user asked for counts before the store re-emits it: screens and pushes read the same value.
+            var requested by rememberSaveable(
+                stateSaver = listSaver(save = { it.toSaved() }, restore = ::requestedFromSaved),
+            ) { mutableStateOf(RequestedSettings()) }
+            fun requestTarget(target: LatLng): String =
+                save(SettingsField.Target) { setTarget(target) }.also { requested = requested.copy(target = Requested(target, it)) }
+            fun requestSpeed(kmh: Double) {
+                val token = save(SettingsField.Speed) { setSpeedKmh(kmh) }
+                requested = requested.copy(speedKmh = Requested(kmh, token))
+            }
+            fun requestLoop(loop: Boolean) {
+                val token = save(SettingsField.Loop) { setLoopRoute(loop) }
+                requested = requested.copy(loopRoute = Requested(loop, token))
+            }
+            val settings = stored?.withRequested(requested, settingsWriteStatus)
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 val cleanupConfirmedAtMs by MockStateHolder.cleanupConfirmedAtMs.collectAsStateWithLifecycle()
@@ -214,12 +236,20 @@ class MainActivity : ComponentActivity() {
                                         openDevOptions = ::openDevOptions,
                                         allowBackground = ::requestBackgroundExemption,
                                         allowNotifications = ::allowNotifications,
-                                        setTarget = { save(SettingsField.Target) { setTarget(it) } },
+                                        setTarget = ::requestTarget,
                                         setRadius = { save(SettingsField.Radius) { setRadius(it) } },
                                         setMapStyleUrl = { url -> save(SettingsField.MapStyle) { setMapStyleUrl(url) } },
                                         setGlowLevel = { save(SettingsField.Glow) { setGlowLevel(it) } },
-                                        setSpeedKmh = { save(SettingsField.Speed) { setSpeedKmh(it) } },
-                                        setLoopRoute = { save(SettingsField.Loop) { setLoopRoute(it) } },
+                                        setSpeedKmh = ::requestSpeed,
+                                        setLoopRoute = ::requestLoop,
+                                        // Resubmits exactly the values whose write failed, wherever the notice is.
+                                        retryFailedWrites = {
+                                            val r = requested
+                                            val status = settingsWriteStatus
+                                            r.target?.takeIf { r.target.failed(status[SettingsField.Target]) }?.let { requestTarget(it.value) }
+                                            r.speedKmh?.takeIf { r.speedKmh.failed(status[SettingsField.Speed]) }?.let { requestSpeed(it.value) }
+                                            r.loopRoute?.takeIf { r.loopRoute.failed(status[SettingsField.Loop]) }?.let { requestLoop(it.value) }
+                                        },
                                         saveAboutCopyBag = { serialized ->
                                             AboutSessionStore.persist(settingsStore, serialized)
                                         },

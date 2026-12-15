@@ -79,6 +79,7 @@ data class StuntActions(
     val setGlowLevel: (GlowLevel) -> Unit,
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
+    val retryFailedWrites: () -> Unit = {},
     val saveAboutCopyBag: (serialized: String) -> Unit,
 )
 
@@ -244,6 +245,9 @@ fun StuntApp(
                 HomeScreen(
                     state = state,
                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
+                    // 開始 is pressed here, so a target that did not save is reported here too (issue #41).
+                    targetWriteFailed = SettingsField.Target in settingsWriteStatus.failures,
+                    onRetryWrite = actions.retryFailedWrites,
                     target = settings.target,
                     mapState = homeMap,
                     onOpenPicker = { go(Dest.Picker) },
@@ -277,6 +281,7 @@ fun StuntApp(
                             placeSearch = placeSearch,
                             onSetTarget = actions.setTarget,
                             targetWrite = settingsWriteStatus[SettingsField.Target],
+                            onRetryWrite = actions.retryFailedWrites,
                             styleState = styleState,
                             onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
@@ -298,6 +303,7 @@ fun StuntApp(
                             lastImportedRouteFile = lastImportedRouteFile,
                             playbackWriteError = SettingsField.Speed in settingsWriteStatus.failures || SettingsField.Loop in settingsWriteStatus.failures,
                             playbackWritePending = settingsWriteStatus[SettingsField.Speed]?.phase == WritePhase.Pending || settingsWriteStatus[SettingsField.Loop]?.phase == WritePhase.Pending,
+                            onRetryWrite = actions.retryFailedWrites,
                         )
                         Dest.Scenario -> ScenarioScreen(
                             state = state,

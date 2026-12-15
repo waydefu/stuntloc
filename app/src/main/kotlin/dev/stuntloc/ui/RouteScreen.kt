@@ -89,6 +89,7 @@ fun RouteScreen(
     lastImportedRouteFile: String? = null,
     playbackWriteError: Boolean = false,
     playbackWritePending: Boolean = false,
+    onRetryWrite: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val draft by RouteDraftStore.state.collectAsStateWithLifecycle()
@@ -181,7 +182,11 @@ fun RouteScreen(
         EfPanel(index = "02", code = "PLAYBACK // RATE", title = stringResource(R.string.route_playback_title), order = 1) {
             val ink = LocalInk.current
             if (playbackWriteError) {
-                Text(stringResource(R.string.settings_issue_write_failed), style = UnitStyle, color = StuntColors.Failed)
+                // The failed value no longer counts (issue #41): the readout below is what a route will use.
+                Text(stringResource(R.string.playback_write_failed), style = UnitStyle, color = StuntColors.Failed)
+                Spacer(Modifier.height(6.dp))
+                EfButton(stringResource(R.string.settings_write_retry), onClick = onRetryWrite)
+                Spacer(Modifier.height(6.dp))
             }
             if (playbackWritePending) {
                 Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
