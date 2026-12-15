@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
@@ -120,7 +125,8 @@ fun ScenarioScreen(
     val radius = parsedRadius?.takeIf(::isValidScenarioRadius)
     val fallbackRadius = settings.radiusM.takeIf(::isValidScenarioRadius)
         ?: (EDGE_MARGIN_METRES + 49.0)
-    // Uses the last valid radius while the field is mid-edit.
+    // The centre and teleport points do not depend on the radius; the edge points computed from the fallback are
+    // never pushed or shown while the field is invalid (isScenarioCardEnabled).
     val points = remember(settings.target, radius ?: fallbackRadius) {
         scenarios(settings.target, radius ?: fallbackRadius)
     }
@@ -132,6 +138,17 @@ fun ScenarioScreen(
             val ink = LocalInk.current
             Text(stringResource(R.string.scenario_intro), style = MaterialTheme.typography.bodySmall, color = ink.text2)
             Spacer(Modifier.height(10.dp))
+            val radiusError = if (radius == null) {
+                stringResource(
+                    if (parsedRadius != null && parsedRadius > MAX_RADIUS_METRES) {
+                        R.string.scenario_radius_too_large
+                    } else {
+                        R.string.scenario_radius_bad
+                    },
+                )
+            } else {
+                null
+            }
             OutlinedTextField(
                 value = radiusText,
                 onValueChange = { text ->
@@ -151,15 +168,19 @@ fun ScenarioScreen(
                 textStyle = ReadoutStyle,
                 colors = inkFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("scenario_radius_field")
+                    // TalkBack reads the field as invalid with the reason, not just a red outline.
+                    .semantics { if (radiusError != null) error(radiusError) },
             )
-            if (radius == null) {
-                val errorRes = if (parsedRadius != null && parsedRadius > MAX_RADIUS_METRES) {
-                    R.string.scenario_radius_too_large
-                } else {
-                    R.string.scenario_radius_bad
-                }
-                Text(stringResource(errorRes), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Failed))
+            if (radiusError != null) {
+                Text(
+                    radiusError,
+                    style = UnitStyle,
+                    color = LocalInk.current.statusText(StuntColors.Failed),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             if (radiusWrite?.phase == WritePhase.Pending) {
                 Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = LocalInk.current.statusText(StuntColors.Pending))
@@ -180,6 +201,8 @@ fun ScenarioScreen(
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEachIndexed { col, scenario ->
                     val n = row * 2 + col + 1
+                    val needsRadius = radius == null &&
+                        (scenario.kind == ScenarioKind.InsideEdge || scenario.kind == ScenarioKind.OutsideEdge)
                     ScenarioCard(
                         n = n,
                         scenario = scenario,
@@ -188,7 +211,8 @@ fun ScenarioScreen(
                         order = n,
                         onClick = { onPush(scenario.position) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        enabled = state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
+                        enabled = isScenarioCardEnabled(scenario.kind, radius != null, state),
+                        needsRadius = needsRadius,
                     )
                 }
             }
@@ -211,6 +235,7 @@ private fun ScenarioCard(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean = true,
+    needsRadius: Boolean = false,
 ) {
     val (name, expect) = when (scenario.kind) {
         ScenarioKind.Centre -> R.string.scenario_centre to R.string.scenario_centre_expect
@@ -220,23 +245,26 @@ private fun ScenarioCard(
     }
     val ink = LocalPanelInk.current
     val pushingState = pushCount?.let { stringResource(R.string.scenario_pushing_state, it) }
+    val needsRadiusText = stringResource(R.string.scenario_needs_radius)
+    val cardState = if (needsRadius) needsRadiusText else pushingState
 
     Row(
         modifier
+            .testTag("scenario_card_${scenario.kind.name}")
             .reveal(order)
             .clip(PanelShape)
             .background(ink.fill)
             .border(1.dp, ink.line, PanelShape)
             .then(
-                if (pushingState != null) {
-                    Modifier.semantics { stateDescription = pushingState }
+                if (cardState != null) {
+                    Modifier.semantics { stateDescription = cardState }
                 } else {
                     Modifier
                 },
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        Column(Modifier.weight(1f).padding(12.dp)) {
+        Column(Modifier.weight(1f).padding(12.dp).then(if (needsRadius) Modifier.alpha(0.45f) else Modifier)) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(
                     "%02d".format(n),
@@ -256,9 +284,14 @@ private fun ScenarioCard(
                 modifier = Modifier.background(ink.line, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
             )
             Spacer(Modifier.weight(1f).height(8.dp))
-            Text(scenario.position.formatLat(), style = UnitStyle, color = ink.text2)
-            Text(scenario.position.formatLon(), style = UnitStyle, color = ink.text2)
-            Text(distanceLabel(distanceMetres(centre, scenario.position)), style = UnitStyle, color = ink.text2)
+            if (needsRadius) {
+                // A boundary from the last saved radius would look valid; show why the card is off instead.
+                Text(needsRadiusText, style = UnitStyle, color = ink.text2)
+            } else {
+                Text(scenario.position.formatLat(), style = UnitStyle, color = ink.text2)
+                Text(scenario.position.formatLon(), style = UnitStyle, color = ink.text2)
+                Text(distanceLabel(distanceMetres(centre, scenario.position)), style = UnitStyle, color = ink.text2)
+            }
         }
         if (pushCount != null) Spacer(Modifier.width(6.dp).fillMaxHeight().background(StuntColors.Content))
     }
@@ -288,10 +321,23 @@ private fun PushArc(pushCount: Long, lit: Color, dim: Color) {
     )
 }
 
-/** Measured with the same haversine the target system would use — the number shown is what it will see. */
-private fun distanceLabel(metres: Double): String =
-    if (metres >= 1000) String.format(Locale.ROOT, "%.2f km", metres / 1000)
+/**
+ * Measured with the same haversine the target system would use — the number shown is what it will see. Always in
+ * metres, to 0.1 m from 1 km up: the edge points sit 1 m either side of the boundary, and a km label rounded to
+ * 10 m showed both as the same "2.00 km" (issue #43).
+ */
+internal fun distanceLabel(metres: Double): String =
+    if (metres >= 1000) String.format(Locale.ROOT, "%,.1f m", metres)
     else String.format(Locale.ROOT, "%.2f m", metres)
+
+/**
+ * Whether a scenario card can be pushed. The two edge cards are derived from the radius, so they are disabled while
+ * the typed radius is invalid instead of silently pushing the last saved boundary (issue #43). Nothing can be
+ * pushed while an earlier run's provider cleanup is unconfirmed (issue #46).
+ */
+internal fun isScenarioCardEnabled(kind: ScenarioKind, radiusValid: Boolean, state: MockState): Boolean =
+    state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup &&
+        (radiusValid || kind == ScenarioKind.Centre || kind == ScenarioKind.Teleport)
 
 /** 50.0 → "50", 12.5 → "12.5": what a person would type. */
 private fun trim(value: Double): String =
