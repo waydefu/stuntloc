@@ -1,9 +1,11 @@
 package dev.stuntloc.mock
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import dev.stuntloc.geo.LatLng
@@ -13,7 +15,10 @@ sealed interface CleanupResult {
     /** Every target provider was removed or was confirmed not registered (`IllegalArgumentException`). */
     data object Cleaned : CleanupResult
 
-    /** Removal could not be confirmed for one or more providers (e.g. `SecurityException` or unexpected error). */
+    /**
+     * Removal could not be confirmed for one or more providers: a thrown error, or a clean return while the
+     * mock-location AppOp was denied (reported as [SecurityException]).
+     */
     data class Failed(val failures: Map<String, Throwable>) : CleanupResult
 }
 
@@ -28,6 +33,9 @@ internal data class Readback(
 /** Minimal platform boundary around [LocationManager] test-provider APIs so [MockEngine] can be unit-tested. */
 internal interface TestProviderHost {
     fun isLocationEnabled(): Boolean
+
+    /** Whether the `android:mock_location` AppOp is currently allowed for this app. */
+    fun isMockLocationAllowed(): Boolean
     fun addAndEnable(provider: String)
     fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?)
     fun lastReadback(): Readback?
@@ -49,9 +57,7 @@ internal interface TestProviderHost {
  */
 class MockEngine internal constructor(private val host: TestProviderHost) {
 
-    constructor(context: Context) : this(
-        LocationManagerHost(context.getSystemService(LocationManager::class.java)),
-    )
+    constructor(context: Context) : this(LocationManagerHost(context))
 
     /**
      * Both platform providers apps actually ask for by name. The fused provider that Google Maps reads is Play
@@ -64,6 +70,13 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
     )
 
     fun isLocationEnabled(): Boolean = host.isLocationEnabled()
+
+    /**
+     * Whether the mock-location AppOp is allowed right now. Checked before registering providers, because a denied
+     * op can make the test-provider calls return silently, and a "start" that registered nothing must not leave a
+     * cleanup obligation behind (see the cleanup marker in [MockService]).
+     */
+    internal fun isMockLocationAllowed(): Boolean = host.isMockLocationAllowed()
 
     /**
      * Registers the test providers. Replaces any provider of the same name, so calling this twice is harmless.
@@ -122,11 +135,16 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
      *
      * An [IllegalArgumentException] means the provider was not registered and counts as clean. Any other error
      * (including [SecurityException] when the mock-location grant is absent or revoked) is returned in
-     * [CleanupResult.Failed] instead of assuming nothing was left behind.
+     * [CleanupResult.Failed] instead of assuming nothing was left behind. A call that returns normally while the
+     * AppOp is denied is reported the same way (issue #46): AOSP turns it into a silent no-op.
      */
     fun removeLeftovers(): CleanupResult {
         val failures = linkedMapOf<String, Throwable>()
         for (provider in providers) {
+            // AOSP's removeTestProvider returns without doing anything when OP_MOCK_LOCATION is denied, so a clean
+            // return only counts as removal if the op was allowed both before and after the call. Removal is still
+            // attempted either way: if the grant comes back it is simply retried.
+            val allowedBefore = runCatching { host.isMockLocationAllowed() }.getOrDefault(false)
             runCatching { host.disable(provider) }
                 .onFailure { error ->
                     if (error !is IllegalArgumentException) {
@@ -140,15 +158,36 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
                         failures[provider] = error
                     }
                 }
+            val allowedAfter = runCatching { host.isMockLocationAllowed() }.getOrDefault(false)
+            if (provider !in failures && !(allowedBefore && allowedAfter)) {
+                val unconfirmed = SecurityException("mock location AppOp not allowed; removal of $provider unconfirmed")
+                Log.w(TAG, "removeTestProvider($provider) unconfirmed", unconfirmed)
+                failures[provider] = unconfirmed
+            }
         }
         return if (failures.isEmpty()) CleanupResult.Cleaned else CleanupResult.Failed(failures)
     }
 
-    private class LocationManagerHost(
-        private val locationManager: LocationManager,
-    ) : TestProviderHost {
+    private class LocationManagerHost(context: Context) : TestProviderHost {
+        private val locationManager = context.getSystemService(LocationManager::class.java)
+        private val appOps = context.getSystemService(AppOpsManager::class.java)
+        private val uid = context.applicationInfo.uid
+        private val packageName = context.packageName
 
         override fun isLocationEnabled(): Boolean = locationManager.isLocationEnabled
+
+        override fun isMockLocationAllowed(): Boolean {
+            val op = AppOpsManager.OPSTR_MOCK_LOCATION
+            // API 36 deprecates unsafeCheckOpNoThrow in favour of checkOpNoThrow (developer.android.com
+            // AppOpsManager reference, checked 2026-12-15); below 36 unsafeCheckOpNoThrow is the non-deprecated one.
+            val mode = if (Build.VERSION.SDK_INT >= 36) {
+                appOps.checkOpNoThrow(op, uid, packageName)
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.unsafeCheckOpNoThrow(op, uid, packageName)
+            }
+            return mode == AppOpsManager.MODE_ALLOWED
+        }
 
         override fun addAndEnable(provider: String) {
             // The API 31 overload. The older ten-boolean one still exists but this is the one to build on.

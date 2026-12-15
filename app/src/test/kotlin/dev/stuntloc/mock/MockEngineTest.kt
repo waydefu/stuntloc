@@ -14,6 +14,9 @@ class MockEngineTest {
 
     private class FakeTestProviderHost : TestProviderHost {
         var locationEnabled: Boolean = true
+
+        /** AOSP returns from disable/remove without doing anything when OP_MOCK_LOCATION is denied. */
+        var mockAllowed: Boolean = true
         val registered = linkedSetOf<String>()
         val enabled = linkedSetOf<String>()
         val pushed = mutableListOf<Triple<String, LatLng, Pair<Float, Double?>>>()
@@ -27,6 +30,8 @@ class MockEngineTest {
         var readbackProvider: () -> Readback? = { null }
 
         override fun isLocationEnabled(): Boolean = locationEnabled
+
+        override fun isMockLocationAllowed(): Boolean = mockAllowed
 
         override fun addAndEnable(provider: String) {
             addErrorByProvider(provider)?.let { throw it }
@@ -44,6 +49,7 @@ class MockEngineTest {
         override fun disable(provider: String) {
             disabledCalls.add(provider)
             disableErrorByProvider(provider)?.let { throw it }
+            if (!mockAllowed) return
             if (provider !in registered) {
                 throw IllegalArgumentException("Provider \"$provider\" unknown")
             }
@@ -53,6 +59,7 @@ class MockEngineTest {
         override fun remove(provider: String) {
             removedCalls.add(provider)
             removeErrorByProvider(provider)?.let { throw it }
+            if (!mockAllowed) return
             if (!registered.remove(provider)) {
                 throw IllegalArgumentException("Provider \"$provider\" unknown")
             }
@@ -207,5 +214,38 @@ class MockEngineTest {
         val unexpectedResult = engine.lastReadback()
         assertTrue(unexpectedResult.isFailure)
         assertSame(unexpected, unexpectedResult.exceptionOrNull())
+    }
+
+    @Test
+    fun `issue 46 revoking the mock-location AppOp mid-run leaves cleanup unconfirmed, not Cleaned`() {
+        val host = FakeTestProviderHost()
+        val engine = MockEngine(host)
+        assertTrue(engine.start().isSuccess)
+
+        // Revoked while running: disable/remove now return normally but change nothing.
+        host.mockAllowed = false
+        val failed = assertInstanceOf(CleanupResult.Failed::class.java, engine.stop())
+
+        assertEquals(setOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER), failed.failures.keys)
+        assertTrue(failed.failures.values.all { it is SecurityException })
+        // Removal is still attempted for every provider.
+        assertEquals(listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER), host.removedCalls)
+        assertEquals(setOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER), host.registered)
+
+        // Once the grant is restored a retry removes both providers.
+        host.mockAllowed = true
+        assertEquals(CleanupResult.Cleaned, engine.stop())
+        assertTrue(host.registered.isEmpty())
+    }
+
+    @Test
+    fun `issue 46 an explicit removal error is kept over the AppOp finding`() {
+        val host = FakeTestProviderHost()
+        val gpsError = IllegalStateException("binder died")
+        host.removeErrorByProvider = { if (it == LocationManager.GPS_PROVIDER) gpsError else null }
+        host.mockAllowed = false
+        val failed = assertInstanceOf(CleanupResult.Failed::class.java, MockEngine(host).stop())
+        assertSame(gpsError, failed.failures[LocationManager.GPS_PROVIDER])
+        assertInstanceOf(SecurityException::class.java, failed.failures[LocationManager.NETWORK_PROVIDER])
     }
 }

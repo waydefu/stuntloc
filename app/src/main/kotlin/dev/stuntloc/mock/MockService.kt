@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -186,14 +187,16 @@ class MockService : LifecycleService() {
         previous?.cancel()
 
         val startResult = gate.runIfCurrent(session) {
-            engine.start().also { result ->
-                if (result.isSuccess || result.exceptionOrNull() !is SecurityException) {
-                    providersStarted = true
-                }
-                if (result.isSuccess) {
-                    @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
-                    wakeLock.acquire()
-                }
+            runCatching {
+                // A denied op can turn the provider calls into silent no-ops. Report the gate and register nothing,
+                // so a first run that was never granted leaves no cleanup obligation behind (issue #46).
+                if (!engine.isMockLocationAllowed()) throw SecurityException("mock location AppOp not allowed")
+                // Record the obligation before touching either provider; it survives process death.
+                check(markCleanupPending(this)) { "could not persist the provider cleanup marker" }
+                providersStarted = true
+                engine.start().getOrThrow()
+                @Suppress("WakelockTimeout") // released in onDestroy; see the field's comment
+                wakeLock.acquire()
             }
         } ?: return START_NOT_STICKY
 
@@ -387,6 +390,7 @@ class MockService : LifecycleService() {
 
         when (cleanup) {
             CleanupResult.Cleaned -> {
+                clearCleanupPending(this)
                 providersStarted = false
                 val current = MockStateHolder.state.value
                 if (current is MockState.Running || current is MockState.Starting || current is MockState.Stopping) {
@@ -394,22 +398,12 @@ class MockService : LifecycleService() {
                 }
             }
             is CleanupResult.Failed -> {
-                val current = MockStateHolder.state.value
-                val onlySecurityBeforeStart = !providersStarted &&
-                    (current is MockState.NeedLocationPermission ||
-                        current is MockState.NeedLocationEnabled ||
-                        current is MockState.NeedDevOptionsSelection) &&
-                    cleanup.failures.values.all { it is SecurityException }
-                if (onlySecurityBeforeStart) {
-                    Log.w(TAG, "cleanup unconfirmed before providers started: ${cleanup.failures.keys}")
+                // Only a run that may have registered providers, in this process or one that died, has anything to
+                // clean up. Otherwise an unconfirmed removal is expected noise (e.g. a first run never granted).
+                if (providersStarted || isCleanupPending(this)) {
+                    MockStateHolder.set(cleanupUnconfirmed(this, MockStateHolder.state.value, cleanup))
                 } else {
-                    val details = cleanup.failures.entries.joinToString { (provider, error) ->
-                        "$provider: ${error.javaClass.simpleName}"
-                    }
-                    Log.e(TAG, "cleanup failed: $details")
-                    MockStateHolder.set(
-                        MockState.Failed("停止時清理模擬提供者失敗（$details），真實定位可能尚未恢復"),
-                    )
+                    Log.w(TAG, "cleanup unconfirmed before providers started: ${describe(cleanup)}")
                 }
             }
         }
@@ -520,6 +514,8 @@ class MockService : LifecycleService() {
         private const val PUSH_INTERVAL_MS = 1_000L
         private const val ACTION_DEBUG_STALL = "dev.stuntloc.DEBUG_STALL"
         private const val DEBUG_STALL_MS = 5_000L
+        private const val CLEANUP_PREFS = "mock_provider_cleanup"
+        private const val CLEANUP_PENDING = "pending"
 
         /** Probe on the first push and every tenth after it. */
         private const val PROBE_EVERY = 10L
@@ -583,14 +579,109 @@ class MockService : LifecycleService() {
             context.startService(Intent(context, MockService::class.java).setAction(ACTION_DEBUG_STALL))
         }
 
-        /** stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why). */
+        /**
+         * stopService, never a service intent: onDestroy does the whole teardown (see StopReceiver for why).
+         *
+         * With no service running and an earlier cleanup unconfirmed ([MockState.needsCleanup]) this is the retry:
+         * it removes the providers again here and only then lets the state go back to Idle.
+         */
+        @MainThread
         fun stop(context: Context) {
             RoutePayloadStore.clear()
             val transitioned = MockStateHolder.tryStop()
             val stopped = context.stopService(Intent(context, MockService::class.java))
-            if (!stopped && transitioned && MockStateHolder.state.value is MockState.Stopping) {
+            if (stopped) return
+            val current = MockStateHolder.state.value
+            if (current.needsCleanup) {
+                MockStateHolder.set(
+                    when (val cleanup = MockEngine(context).stop()) {
+                        CleanupResult.Cleaned -> {
+                            clearCleanupPending(context)
+                            MockState.Idle
+                        }
+                        is CleanupResult.Failed -> cleanupUnconfirmed(context, current, cleanup)
+                    },
+                )
+            } else if (transitioned && current is MockState.Stopping) {
                 MockStateHolder.set(MockState.Idle)
             }
+        }
+
+        /**
+         * Removes test providers left by an earlier process (`onDestroy` never runs after a force stop, crash or
+         * reinstall, and the system does not reliably clear them: seen on 2026-12-03). Called from
+         * `Application.onCreate`, before any push can run in this process.
+         *
+         * A failure is shown only when the persistent marker says an earlier run registered providers; without it
+         * there is nothing to restore, and a first run that was never granted must not raise an alarm (issue #46).
+         */
+        internal fun recoverLeftovers(context: Context) {
+            when (val cleanup = MockEngine(context).removeLeftovers()) {
+                CleanupResult.Cleaned -> clearCleanupPending(context)
+                is CleanupResult.Failed -> if (isCleanupPending(context)) {
+                    MockStateHolder.set(cleanupUnconfirmed(context, MockStateHolder.state.value, cleanup))
+                } else {
+                    Log.w(TAG, "startup cleanup unconfirmed, no earlier run recorded: ${describe(cleanup)}")
+                }
+            }
+        }
+
+        /**
+         * The state to show when the push has stopped but provider removal was not confirmed. Pure apart from the
+         * [text] lookup, so the wording rules are unit-tested: a failure that ended the run stays visible ahead of
+         * the cleanup notice, and a retry that fails again says so instead of repeating itself unchanged.
+         */
+        internal fun cleanupUnconfirmed(
+            previous: MockState,
+            cleanup: CleanupResult.Failed,
+            text: (providers: String, retried: Boolean) -> String,
+        ): MockState.Failed {
+            val cause = when {
+                previous is MockState.Failed && previous.needsCleanup -> previous.cause
+                previous is MockState.Failed -> previous.reason
+                else -> null
+            }
+            val notice = text(cleanup.failures.keys.joinToString("、"), previous.needsCleanup)
+            return MockState.Failed(
+                reason = listOfNotNull(cause, notice).joinToString("\n"),
+                needsCleanup = true,
+                cause = cause,
+            )
+        }
+
+        private fun cleanupUnconfirmed(
+            context: Context,
+            previous: MockState,
+            cleanup: CleanupResult.Failed,
+        ): MockState.Failed {
+            Log.e(TAG, "provider cleanup unconfirmed: ${describe(cleanup)}")
+            return cleanupUnconfirmed(previous, cleanup) { providers, retried ->
+                context.getString(
+                    if (retried) R.string.cleanup_still_unconfirmed else R.string.cleanup_unconfirmed,
+                    providers,
+                )
+            }
+        }
+
+        private fun describe(cleanup: CleanupResult.Failed): String =
+            cleanup.failures.entries.joinToString { (provider, error) -> "$provider: ${error.javaClass.simpleName}" }
+
+        /**
+         * Persistent "test providers may be registered" flag. Set before the first provider is added and cleared only
+         * by a confirmed cleanup, so it outlives process death and tells residue apart from a run that never
+         * registered anything.
+         */
+        private fun cleanupPrefs(context: Context) =
+            context.getSharedPreferences(CLEANUP_PREFS, Context.MODE_PRIVATE)
+
+        private fun markCleanupPending(context: Context): Boolean =
+            cleanupPrefs(context).edit().putBoolean(CLEANUP_PENDING, true).commit()
+
+        private fun isCleanupPending(context: Context): Boolean =
+            cleanupPrefs(context).getBoolean(CLEANUP_PENDING, false)
+
+        private fun clearCleanupPending(context: Context) {
+            cleanupPrefs(context).edit().remove(CLEANUP_PENDING).apply()
         }
     }
 }

@@ -52,6 +52,7 @@ import dev.stuntloc.data.SettingsField
 import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.mock.MockEngine
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockService
 import dev.stuntloc.mock.MockState
@@ -273,7 +274,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshCapabilities()
-        when (MockStateHolder.state.value) {
+        when (val state = MockStateHolder.state.value) {
             MockState.NeedLocationPermission, MockState.NeedLocationEnabled -> {
                 val req = pending
                 if (req != null) {
@@ -281,6 +282,10 @@ class MainActivity : ComponentActivity() {
                 } else {
                     MockStateHolder.set(MockState.Failed(getString(R.string.failed_pending_cancelled)))
                 }
+            }
+            is MockState.Failed -> if (state.needsCleanup && awaitingDevOptions) {
+                awaitingDevOptions = false
+                MockService.stop(this)
             }
             MockState.NeedDevOptionsSelection -> if (awaitingDevOptions) {
                 awaitingDevOptions = false
@@ -307,7 +312,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun push(request: PushRequest) {
         val current = MockStateHolder.state.value
-        if (current is MockState.Starting || current is MockState.Stopping) return
+        if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return
         pending = request
         val hasPermission = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION,
@@ -400,6 +405,13 @@ class MainActivity : ComponentActivity() {
     private fun cancelPendingAndStop() {
         pending = null
         awaitingDevOptions = false
+        // The stop key doubles as "retry cleanup" after an unconfirmed provider removal (issue #46). Without the
+        // mock-location grant a retry cannot succeed, so open the setting first; onResume retries on the way back.
+        if (MockStateHolder.state.value.needsCleanup && !MockEngine(this).isMockLocationAllowed()) {
+            openDevOptions()
+            // Settings could not be opened: retry anyway, so the key still reports a fresh result.
+            if (awaitingDevOptions) return
+        }
         MockService.stop(this)
     }
 
