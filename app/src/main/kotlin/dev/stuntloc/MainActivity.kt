@@ -66,6 +66,7 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.MockStateHolder
 import dev.stuntloc.ui.StuntActions
 import dev.stuntloc.ui.StuntApp
+import dev.stuntloc.ui.permissionHelp
 import dev.stuntloc.ui.components.SegmentedLoader
 import dev.stuntloc.ui.components.ActiveRunStopBanner
 import dev.stuntloc.ui.onboarding.AboutSessionStore
@@ -120,6 +121,11 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
+        // Only a result that asked for FINE says anything about it (the notification request shares this launcher).
+        // Refused with no rationale after a request means the system will not show the dialog again (issue #44).
+        granted[Manifest.permission.ACCESS_FINE_LOCATION]?.let { fine ->
+            fineRefused = !fine && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
         refreshCapabilities()
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
             val req = pending
@@ -138,6 +144,8 @@ class MainActivity : ComponentActivity() {
         refreshCapabilities()
         if (savedInstanceState != null) {
             awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
+            fineRefused = savedInstanceState.getBoolean(STATE_FINE_REFUSED, false)
+            refreshCapabilities()
             val sourceName = savedInstanceState.getString(STATE_PENDING_SOURCE)
             if (sourceName != null &&
                 savedInstanceState.containsKey(STATE_PENDING_LAT) &&
@@ -227,13 +235,15 @@ class MainActivity : ComponentActivity() {
                                     settingsWriteStatus = settingsWriteStatus,
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
+                                    permissionHelp = permissionHelp(coarseGranted, fineRefused),
                                     actions = StuntActions(
                                         startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
                                         stop = ::cancelPendingAndStop,
-                                        requestPermission = ::requestPermissions,
+                                        requestPermission = ::fixPermission,
+                                        cancelGate = ::cancelGate,
                                         openLocationSettings = ::openLocationSettings,
                                         openDevOptions = ::openDevOptions,
                                         allowBackground = ::requestBackgroundExemption,
@@ -275,6 +285,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_AWAITING_DEV_OPTIONS, awaitingDevOptions)
+        outState.putBoolean(STATE_FINE_REFUSED, fineRefused)
         pending?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
@@ -360,7 +371,7 @@ class MainActivity : ComponentActivity() {
         if (!hasPermission) {
             stopReplacedRun()
             MockStateHolder.set(MockState.NeedLocationPermission)
-            autoOpen(MockState.NeedLocationPermission, ::requestPermissions)
+            autoOpen(MockState.NeedLocationPermission, ::fixPermission)
             return
         }
         if (!getSystemService(LocationManager::class.java).isLocationEnabled) {
@@ -450,6 +461,28 @@ class MainActivity : ComponentActivity() {
         MockService.stop(this)
     }
 
+    /**
+     * The location-permission gate's fix: the system dialog while it can still appear, else the app's settings page,
+     * where onResume picks the waiting push back up (issue #44). Pressing a key that launches a dialog the system
+     * no longer shows did nothing at all.
+     */
+    private fun fixPermission() {
+        if (fineRefused) {
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else {
+            requestPermissions()
+        }
+    }
+
+    /** The user gave up on the push waiting at a gate: nothing is pending, so fixing the gate later starts nothing. */
+    private fun cancelGate() {
+        if (!MockStateHolder.state.value.isGateState()) return
+        pending = null
+        awaitingDevOptions = false
+        autoOpened = null
+        MockStateHolder.set(MockState.Idle)
+    }
+
     private fun requestPermissions() {
         val wanted = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -490,8 +523,19 @@ class MainActivity : ComponentActivity() {
      */
     private var notificationMissing by mutableStateOf(false)
 
+    /** Approximate location is allowed (precise may not be). */
+    private var coarseGranted by mutableStateOf(false)
+
+    /** The last FINE request was refused for good: the dialog will not show again (see [fixPermission]). */
+    private var fineRefused by mutableStateOf(false)
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
     private fun refreshCapabilities() {
         backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        coarseGranted = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) fineRefused = false
         notificationMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     }
@@ -528,6 +572,7 @@ class MainActivity : ComponentActivity() {
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
+        private const val STATE_FINE_REFUSED = "fine_refused"
         private const val STATE_PENDING_LAT = "pending_lat"
         private const val STATE_PENDING_LON = "pending_lon"
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
+import dev.stuntloc.ui.gateLabelRes
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.PushFreshness
 import dev.stuntloc.ui.theme.DisplayStyle
@@ -63,7 +64,7 @@ fun TopStrip(
         MockState.NeedLocationPermission,
         MockState.NeedLocationEnabled,
         MockState.NeedDevOptionsSelection,
-        -> Triple(StuntColors.Pending, true, stringResource(R.string.strip_pending))
+        -> Triple(StuntColors.Pending, true, stringResource(state.gateLabelRes()!!))
         is MockState.Running -> when (badge?.freshness) {
             PushFreshness.Stalled -> Triple(
                 StuntColors.Pending,

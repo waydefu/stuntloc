@@ -767,7 +767,7 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
   | 狀態 | 燈號 | 文字 | 數字 |
   |---|---|---|---|
   | Idle | 灰色空心 `#8C8C8C` | 未推送 | 隱藏 |
-  | Pending（`NeedLocationPermission`／`NeedLocationEnabled`／`NeedDevOptionsSelection`） | 橘色空心＋橘點 | 需要授權 | 隱藏 |
+  | Pending（`NeedLocationPermission`／`NeedLocationEnabled`／`NeedDevOptionsSelection`） | 橘色空心＋橘點 | 依閘門：需要精確定位／定位服務未開／未選模擬 App | 隱藏 |
   | Running, `verified=true` | 綠色實心 | 推送中 · 標記正常 | `1,247` |
   | Running, `verified=false` | 綠色空心 | 推送中 · 尚未驗證 | `1,247` |
   | Failed | 紅色實心 | 失敗 · 點此查看 | 隱藏 |
@@ -907,7 +907,7 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
 
 ```
 ┌────────────────────────────────────────┐
-│ // 首頁 / 情境        ◌ 需要授權       │ TopStrip（此例為 Pending）
+│ // 首頁 / 情境        ◌ 需要精確定位   │ TopStrip（此例為 Pending）
 │ ┌▇ 測試情境 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇┐  │
 │ │ 用目標當 geofence 中心，產生四個…   │  │
 │ │ geofence 半徑 [  50 ] m             │  │

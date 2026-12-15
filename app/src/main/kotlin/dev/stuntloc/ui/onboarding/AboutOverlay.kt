@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
+import dev.stuntloc.ui.gateLabelRes
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.SevenLineDraw
 import dev.stuntloc.mock.MockState
@@ -360,6 +361,6 @@ private fun realMockStateSummary(state: MockState): String = when (state) {
     MockState.NeedLocationPermission,
     MockState.NeedLocationEnabled,
     MockState.NeedDevOptionsSelection,
-    -> stringResource(R.string.strip_pending)
+    -> stringResource(state.gateLabelRes()!!)
     is MockState.Failed -> if (state.needsCleanup) state.reason else stringResource(R.string.failed_prefix, state.reason)
 }

@@ -68,6 +68,7 @@ data class StuntActions(
     val startTarget: () -> Unit,
     val startPoints: (points: List<LatLng>, source: MockSource, speedMps: Double, loop: Boolean, label: String?) -> Unit,
     val stop: () -> Unit,
+    /** Fixes the location-permission gate: the system dialog, or the app's settings once it will not show. */
     val requestPermission: () -> Unit,
     val openLocationSettings: () -> Unit,
     val openDevOptions: () -> Unit,
@@ -80,6 +81,8 @@ data class StuntActions(
     val setSpeedKmh: (Double) -> Unit,
     val setLoopRoute: (Boolean) -> Unit,
     val retryFailedWrites: () -> Unit = {},
+    /** Drops the push waiting on a gate, so fixing the gate later does not start it (issue #44). */
+    val cancelGate: () -> Unit = {},
     val saveAboutCopyBag: (serialized: String) -> Unit,
 )
 
@@ -123,6 +126,7 @@ fun StuntApp(
     settings: Settings,
     backgroundRestricted: Boolean,
     notificationMissing: Boolean,
+    permissionHelp: PermissionHelp = PermissionHelp.Ask,
     actions: StuntActions,
     modifier: Modifier = Modifier,
     settingsWriteStatus: SettingsWriteStatus = SettingsWriteStatus(),
@@ -260,6 +264,8 @@ fun StuntApp(
                     backgroundRestricted = backgroundRestricted,
                     onAllowBackground = actions.allowBackground,
                     notificationMissing = notificationMissing,
+                    permissionHelp = permissionHelp,
+                    onCancelGate = actions.cancelGate,
                     onAllowNotifications = actions.allowNotifications,
                     styleError = (styleState as? StyleState.Failed)?.message,
                     onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
