@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -57,14 +59,15 @@ class TopStripPushCountTest {
     fun countIsLabelledAndRead() {
         show(1f)
         val label = context.getString(R.string.strip_push_count, "4")
-        compose.onNodeWithTag("strip_push_count", useUnmergedTree = true).assertTextEquals(label)
+        compose.onNodeWithTag("strip_push_count", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(label)
         compose.onNode(hasContentDescription(label, substring = true)).assertExists()
     }
 
     @Test
     fun countGivesWayAt2xFontButIsStillRead() {
         show(2f)
-        compose.onNodeWithTag("strip_push_count", useUnmergedTree = true).assertDoesNotExist()
+        // Measured but not placed: still in the semantics tree, just not displayed (PR #67 review).
+        compose.onNodeWithTag("strip_push_count", useUnmergedTree = true).assertIsNotDisplayed()
         compose.onNode(hasContentDescription(context.getString(R.string.strip_push_count, "4"), substring = true)).assertExists()
     }
 }

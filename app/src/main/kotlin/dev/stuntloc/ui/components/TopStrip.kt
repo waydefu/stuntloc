@@ -192,15 +192,15 @@ private fun StripLayout(
             constraints.minHeight,
         )
         layout(width, height) {
-            titlePlaceable.place(0, (height - titlePlaceable.height) / 2)
+            titlePlaceable.placeRelative(0, (height - titlePlaceable.height) / 2)
             var x = width
             if (showCount) {
                 x -= countPlaceable.width
-                countPlaceable.place(x, (height - countPlaceable.height) / 2)
+                countPlaceable.placeRelative(x, (height - countPlaceable.height) / 2)
                 x -= gap
             }
             x -= statusPlaceable.width
-            statusPlaceable.place(x, (height - statusPlaceable.height) / 2)
+            statusPlaceable.placeRelative(x, (height - statusPlaceable.height) / 2)
         }
     }
 }
