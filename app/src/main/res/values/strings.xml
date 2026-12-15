@@ -26,8 +26,12 @@
     <string name="source_scenario">情境</string>
 
     <!-- Gate states. Each says what is wrong and offers the one action that fixes it. -->
-    <string name="need_permission">需要定位權限。前景服務的 location 類型在取得權限前無法啟動。</string>
+    <string name="need_permission">推送模擬位置需要「精確位置」權限。按「授予權限」，在系統視窗選「精確」。</string>
+    <string name="need_permission_approximate">目前只允許「大概位置」，推送模擬位置需要「精確位置」。按「授予權限」，再選「改用精確位置」。</string>
+    <string name="need_permission_blocked">系統不會再跳出定位權限視窗。按「開啟 App 設定」，在「權限」→「位置」允許，並打開「使用精確位置」，回來後會接著推送。</string>
     <string name="need_permission_action">授予權限</string>
+    <string name="need_permission_settings_action">開啟 App 設定</string>
+    <string name="gate_cancel_action">取消這次推送</string>
     <string name="need_location_enabled">系統定位服務沒開，推送出去也沒有人收得到。</string>
     <string name="need_location_enabled_action">開啟定位</string>
     <string name="need_dev_options">還沒把「替身」設為模擬位置應用程式，推送會被系統丟掉。按「開發選項」，選「替身」。</string>
@@ -51,7 +55,9 @@
     <string name="tab_home">首頁</string>
     <string name="strip_running_ok">推送中 · 標記正常</string>
     <string name="strip_running_unverified">推送中 · 尚未驗證</string>
-    <string name="strip_pending">需要授權</string>
+    <string name="strip_need_permission">需要精確定位</string>
+    <string name="strip_need_location">定位服務未開</string>
+    <string name="strip_need_dev_options">未選模擬 App</string>
     <string name="strip_starting">啟動中…</string>
     <string name="strip_stopping">停止中…</string>
     <string name="strip_failed">失敗 · 點此查看</string>

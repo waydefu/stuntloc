@@ -156,6 +156,8 @@ fun HomeScreen(
     cleanupConfirmedAtMs: Long = 0L,
     targetWriteFailed: Boolean = false,
     onRetryWrite: () -> Unit = {},
+    permissionHelp: PermissionHelp = PermissionHelp.Ask,
+    onCancelGate: () -> Unit = {},
 ) {
     val running = state as? MockState.Running
     val cleanupConfirmed = rememberCleanupConfirmation(state, cleanupConfirmedAtMs)
@@ -198,10 +200,12 @@ fun HomeScreen(
                 state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m,
                 targetWriteFailed = if (targetWriteFailed) target else null,
                 onRetryWrite = onRetryWrite,
+                permissionHelp = permissionHelp,
+                onCancelGate = onCancelGate,
             )
         }
         val mainKey = @Composable { m: Modifier ->
-            MainKey(state, cleanupConfirmed, onStart, onStop, onRequestPermission, onOpenLocationSettings, onOpenDevOptions, m)
+            MainKey(state, cleanupConfirmed, onStart, onStop, onRequestPermission, onOpenLocationSettings, onOpenDevOptions, m, permissionHelp)
         }
         val mapFailed = mapState == null && styleError != null
 
@@ -286,7 +290,7 @@ private fun Hud(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?
         MockState.NeedLocationPermission,
         MockState.NeedLocationEnabled,
         MockState.NeedDevOptionsSelection,
-        -> stringResource(R.string.strip_pending)
+        -> stringResource(state.gateLabelRes()!!)
     }
     val token = stringResource(
         when {
@@ -526,9 +530,11 @@ private fun Alerts(
     modifier: Modifier,
     targetWriteFailed: LatLng? = null,
     onRetryWrite: () -> Unit = {},
+    permissionHelp: PermissionHelp = PermissionHelp.Ask,
+    onCancelGate: () -> Unit = {},
 ) {
     val message = when (state) {
-        MockState.NeedLocationPermission -> stringResource(R.string.need_permission) to StuntColors.Pending
+        MockState.NeedLocationPermission -> stringResource(permissionHelp.messageRes()) to StuntColors.Pending
         MockState.NeedLocationEnabled -> stringResource(R.string.need_location_enabled) to StuntColors.Pending
         MockState.NeedDevOptionsSelection -> stringResource(R.string.need_dev_options) to StuntColors.Pending
         // An unconfirmed cleanup is a warning with a fix the user can do, not a failure: no 失敗 prefix, not red.
@@ -561,11 +567,14 @@ private fun Alerts(
         if (message != null) {
             // A failure is never clipped: an unconfirmed cleanup carries both the reason the run ended and how to
             // restore location, and the last line is the instruction (issue #46 review).
+            // A gate's card is an instruction: never clipped, and it can drop the push that is waiting on it (issue #44).
+            val gate = state.gateLabelRes() != null
             AlertCard(
                 message.first,
                 message.second,
                 detail = quip,
-                maxLines = if (state is MockState.Failed) Int.MAX_VALUE else 3,
+                action = if (gate) stringResource(R.string.gate_cancel_action) to onCancelGate else null,
+                maxLines = if (state is MockState.Failed || gate) Int.MAX_VALUE else 3,
             )
         } else if (quip != null) {
             Text(
@@ -697,9 +706,10 @@ private fun MainKey(
     onOpenLocationSettings: () -> Unit,
     onOpenDevOptions: () -> Unit,
     modifier: Modifier,
+    permissionHelp: PermissionHelp = PermissionHelp.Ask,
 ) {
     val gate: Pair<Int, () -> Unit>? = when (state) {
-        MockState.NeedLocationPermission -> R.string.need_permission_action to onRequestPermission
+        MockState.NeedLocationPermission -> permissionHelp.actionRes() to onRequestPermission
         MockState.NeedLocationEnabled -> R.string.need_location_enabled_action to onOpenLocationSettings
         MockState.NeedDevOptionsSelection -> R.string.need_dev_options_action to onOpenDevOptions
         // The push has stopped but provider removal is unconfirmed (issue #46): the key retries the cleanup.
