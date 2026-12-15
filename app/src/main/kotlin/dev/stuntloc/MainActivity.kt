@@ -315,7 +315,9 @@ class MainActivity : ComponentActivity() {
         outState.putString(STATE_FINE_REFUSAL, fineRefusal.name)
         outState.putBoolean(STATE_FINE_RATIONALE_BEFORE, fineRationaleBefore)
         outState.putLong(STATE_FINE_ASKED_AT_MS, fineAskedAtMs)
-        pending?.takeIf { it.points.size == 1 }?.let { req ->
+        // A target push is saved as the target the screen shows now: a recreated Activity resumes it before the
+        // console has composed, when there is nothing yet to resolve it against (PR #71 review).
+        pending?.resolvedAgainst(currentSettings)?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
             outState.putBoolean(STATE_PENDING_FOLLOWS_TARGET, req.followsTarget)
