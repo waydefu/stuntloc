@@ -166,7 +166,17 @@ internal fun placeFrom(
     return Place(name = name, detail = if (line == name) "" else line, position = position)
 }
 
-/** "70號", "70", "No. 70", "12巷3弄5號", "5之1號", "70號3樓": a number on a street, not the name of a place. */
-internal fun looksLikeHouseNumber(text: String): Boolean = HOUSE_NUMBER.matches(text.replace(" ", ""))
+/**
+ * "70號", "70", "No. 70", "#70", "12巷3弄5號", "5之1號", "70號之1", "70號3樓", "70號B1", "3F", "７０號": a number on a
+ * street, not the name of a place. Full-width digits count as digits and any whitespace is ignored (PR #68 review).
+ * Short all-digit names ("101", "7-11") also match; such a result is titled by the query instead, address below.
+ */
+internal fun looksLikeHouseNumber(text: String): Boolean {
+    val compact = text.filterNot { it.isWhitespace() }.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")
+    return HOUSE_NUMBER.matches(compact) || FLOOR_ONLY.matches(compact)
+}
 
-private val HOUSE_NUMBER = Regex("""(?i)(no\.?)?(\d+(巷|弄|之|-))*\d+(號|号)?(\d+(樓|楼|f))?""")
+private val HOUSE_NUMBER =
+    Regex("""(?i)(no\.?|#)?(\d+(巷|弄|之|-))*\d+[a-z]?(號|号|番地)?(之\d+)?(b\d+|\d+(樓|楼|f)(之\d+)?)?""")
+
+private val FLOOR_ONLY = Regex("""(?i)(b?\d+(樓|楼|f))""")

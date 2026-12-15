@@ -54,7 +54,10 @@ class PlaceNameTest {
 
     @Test
     fun `house numbers are recognised, names are not`() {
-        for (n in listOf("70號", "70", "No. 70", "no.70", "12巷3弄5號", "5之1號", "5-1號", "70號3樓", "70号")) {
+        for (n in listOf(
+            "70號", "70", "No. 70", "no.70", "#70", "12巷3弄5號", "5之1號", "5-1號", "70號3樓", "70号",
+            "70號之1", "70號3樓之1", "70號B1", "70A號", "70番地", "3F", "5樓", "B1F", "７０號", "70　號", "70\t號",
+        )) {
             assertTrue(looksLikeHouseNumber(n), n)
         }
         for (n in listOf("台北101", "實踐大學", "7-ELEVEN", "101大樓", "淡水老街", "")) {
