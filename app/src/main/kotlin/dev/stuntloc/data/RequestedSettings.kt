@@ -29,6 +29,17 @@ internal fun <T> Requested<T>?.failed(write: SettingsWrite?): Boolean =
     this != null && write?.token == token && write.phase == WritePhase.Failed
 
 /**
+ * The fields a retry can resubmit: those whose latest write is one the user asked for here and failed. A failure
+ * this Activity has no request for (recreated without saved state while the process lived on, issue #53) is not
+ * retryable; the notice offers another way to fix it instead of a retry that would do nothing.
+ */
+fun RequestedSettings.retryable(status: SettingsWriteStatus): Set<SettingsField> = buildSet {
+    if (target.failed(status[SettingsField.Target])) add(SettingsField.Target)
+    if (speedKmh.failed(status[SettingsField.Speed])) add(SettingsField.Speed)
+    if (loopRoute.failed(status[SettingsField.Loop])) add(SettingsField.Loop)
+}
+
+/**
  * Flat form for `rememberSaveable`: a recreated Activity in the same process sees the same write status, so the
  * request must survive with it. After process death the tokens' session no longer matches, and the stored values
  * count, as they should.

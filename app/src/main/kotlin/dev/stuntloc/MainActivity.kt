@@ -52,13 +52,15 @@ import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.Requested
 import dev.stuntloc.data.RequestedSettings
+import dev.stuntloc.data.Settings as ConsoleSettings
+import androidx.compose.runtime.SideEffect
+import dev.stuntloc.data.retryable
 import dev.stuntloc.data.SettingsField
 import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
 import dev.stuntloc.data.failed
 import dev.stuntloc.data.requestedFromSaved
 import dev.stuntloc.data.toSaved
-import dev.stuntloc.data.withRequested
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockEngine
 import dev.stuntloc.mock.MockSource
@@ -85,16 +87,6 @@ import dev.stuntloc.ui.theme.StuntLocTheme
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 
-/** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
-private data class PushRequest(
-    val points: List<LatLng>,
-    val source: MockSource,
-    val speedMps: Double = 0.0,
-    val loop: Boolean = false,
-    /** File and track a route was started from, shown while it plays. */
-    val label: String? = null,
-)
-
 class MainActivity : ComponentActivity() {
 
     private val settingsSession by lazy { SettingsSession.get(applicationContext) }
@@ -105,6 +97,9 @@ class MainActivity : ComponentActivity() {
      * trip to Settings: falling back to "push the target" after the user fixed a gate would push the wrong thing.
      */
     private var pending: PushRequest? = null
+
+    /** The settings the console last showed (see [consoleSettings]); null until the store has loaded. */
+    private var currentSettings: ConsoleSettings? = null
     private var awaitingDevOptions = false
 
     /**
@@ -193,7 +188,15 @@ class MainActivity : ComponentActivity() {
                 val token = save(SettingsField.Loop) { setLoopRoute(loop) }
                 requested = requested.copy(loopRoute = Requested(loop, token))
             }
-            val settings = stored?.withRequested(requested, settingsWriteStatus)
+            val settings = consoleSettings(stored, requested, settingsWriteStatus)
+            SideEffect { currentSettings = settings }
+            // A push waiting at a gate follows the notice when its target fails to save (issue #53).
+            val targetWrite = settingsWriteStatus[SettingsField.Target]
+            LaunchedEffect(targetWrite) {
+                val failed = requested.target?.takeIf { it.failed(targetWrite) } ?: return@LaunchedEffect
+                val storedTarget = stored?.target ?: return@LaunchedEffect
+                pending = pending?.afterTargetWriteFailed(failed.value, storedTarget)
+            }
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 val cleanupConfirmedAtMs by MockStateHolder.cleanupConfirmedAtMs.collectAsStateWithLifecycle()
@@ -242,11 +245,12 @@ class MainActivity : ComponentActivity() {
                                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
                                     settings = s,
                                     settingsWriteStatus = settingsWriteStatus,
+                                    retryableWrites = requested.retryable(settingsWriteStatus),
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
                                     permissionHelp = permissionHelp(coarseGranted, fineRefusal),
                                     actions = StuntActions(
-                                        startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
+                                        startTarget = { userPush(startTargetRequest(s)) },
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
@@ -311,7 +315,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         when (intent.getStringExtra("debug")) {
-            "start" -> lifecycleScope.launch { push(PushRequest(listOf(settingsStore.settings.first().target), MockSource.Fixed)) }
+            // The target the console shows, not the stored one, which a pending or failed write may differ from.
+            "start" -> lifecycleScope.launch { push(startTargetRequest(currentSettings ?: settingsStore.settings.first())) }
             "stop" -> cancelPendingAndStop()
             "stall" -> MockService.debugStall(this)
         }

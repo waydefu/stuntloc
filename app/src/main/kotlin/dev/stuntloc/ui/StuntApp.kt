@@ -130,6 +130,8 @@ fun StuntApp(
     actions: StuntActions,
     modifier: Modifier = Modifier,
     settingsWriteStatus: SettingsWriteStatus = SettingsWriteStatus(),
+    /** Fields whose failed write a retry can resubmit (see RequestedSettings.retryable). */
+    retryableWrites: Set<SettingsField> = emptySet(),
     aboutController: AboutSessionController = AboutSessionStore.controller,
     cleanupConfirmedAtMs: Long = 0L,
 ) {
@@ -252,7 +254,7 @@ fun StuntApp(
                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
                     // 開始 is pressed here, so a target that did not save is reported here too (issue #41).
                     targetWriteFailed = SettingsField.Target in settingsWriteStatus.failures,
-                    onRetryWrite = actions.retryFailedWrites,
+                    onRetryWrite = actions.retryFailedWrites.takeIf { SettingsField.Target in retryableWrites },
                     target = settings.target,
                     mapState = homeMap,
                     onOpenPicker = { go(Dest.Picker) },
@@ -288,7 +290,7 @@ fun StuntApp(
                             placeSearch = placeSearch,
                             onSetTarget = actions.setTarget,
                             targetWrite = settingsWriteStatus[SettingsField.Target],
-                            onRetryWrite = actions.retryFailedWrites,
+                            onRetryWrite = actions.retryFailedWrites.takeIf { SettingsField.Target in retryableWrites },
                             styleState = styleState,
                             onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
@@ -308,7 +310,9 @@ fun StuntApp(
                             lastImportedRouteFile = lastImportedRouteFile,
                             playbackWriteError = SettingsField.Speed in settingsWriteStatus.failures || SettingsField.Loop in settingsWriteStatus.failures,
                             playbackWritePending = settingsWriteStatus[SettingsField.Speed]?.phase == WritePhase.Pending || settingsWriteStatus[SettingsField.Loop]?.phase == WritePhase.Pending,
-                            onRetryWrite = actions.retryFailedWrites,
+                            onRetryWrite = actions.retryFailedWrites.takeIf {
+                                SettingsField.Speed in retryableWrites || SettingsField.Loop in retryableWrites
+                            },
                         )
                         Dest.Scenario -> ScenarioScreen(
                             state = state,
