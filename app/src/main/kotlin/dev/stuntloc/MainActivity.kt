@@ -52,13 +52,15 @@ import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.Requested
 import dev.stuntloc.data.RequestedSettings
+import dev.stuntloc.data.failed
+import dev.stuntloc.data.Settings as ConsoleSettings
+import androidx.compose.runtime.SideEffect
+import dev.stuntloc.data.retryable
 import dev.stuntloc.data.SettingsField
 import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
-import dev.stuntloc.data.failed
 import dev.stuntloc.data.requestedFromSaved
 import dev.stuntloc.data.toSaved
-import dev.stuntloc.data.withRequested
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockEngine
 import dev.stuntloc.mock.MockSource
@@ -86,16 +88,6 @@ import dev.stuntloc.ui.theme.StuntLocTheme
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.launch
 
-/** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
-private data class PushRequest(
-    val points: List<LatLng>,
-    val source: MockSource,
-    val speedMps: Double = 0.0,
-    val loop: Boolean = false,
-    /** File and track a route was started from, shown while it plays. */
-    val label: String? = null,
-)
-
 class MainActivity : ComponentActivity() {
 
     private val settingsSession by lazy { SettingsSession.get(applicationContext) }
@@ -106,6 +98,18 @@ class MainActivity : ComponentActivity() {
      * trip to Settings: falling back to "push the target" after the user fixed a gate would push the wrong thing.
      */
     private var pending: PushRequest? = null
+
+    /** What the console was last composed from; with the live write status, [currentSettings] rebuilds it. */
+    private var latestStored: ConsoleSettings? = null
+    private var latestRequested = RequestedSettings()
+
+    /**
+     * The settings the console shows, with the write status read now rather than at the last composition: a write
+     * can fail while the Activity is stopped (a gate's settings page in front), and onResume pushes before the
+     * console recomposes (PR #71 review).
+     */
+    private val currentSettings: ConsoleSettings?
+        get() = consoleSettings(latestStored, latestRequested, settingsSession.status.value)
     private var awaitingDevOptions = false
 
     /**
@@ -173,7 +177,11 @@ class MainActivity : ComponentActivity() {
                     )
                 }.getOrNull()
                 if (source != null && point != null) {
-                    pending = PushRequest(listOf(point), source)
+                    pending = PushRequest(
+                        listOf(point),
+                        source,
+                        followsTarget = savedInstanceState.getBoolean(STATE_PENDING_FOLLOWS_TARGET, false),
+                    )
                 }
             }
             if (MockStateHolder.state.value.isGateState() && pending == null) {
@@ -198,7 +206,11 @@ class MainActivity : ComponentActivity() {
                 val token = save(SettingsField.Loop) { setLoopRoute(loop) }
                 requested = requested.copy(loopRoute = Requested(loop, token))
             }
-            val settings = stored?.withRequested(requested, settingsWriteStatus)
+            val settings = consoleSettings(stored, requested, settingsWriteStatus)
+            SideEffect {
+                latestStored = stored
+                latestRequested = requested
+            }
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
                 val cleanupConfirmedAtMs by MockStateHolder.cleanupConfirmedAtMs.collectAsStateWithLifecycle()
@@ -247,11 +259,12 @@ class MainActivity : ComponentActivity() {
                                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
                                     settings = s,
                                     settingsWriteStatus = settingsWriteStatus,
+                                    retryableWrites = requested.retryable(settingsWriteStatus),
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
                                     permissionHelp = permissionHelp(coarseGranted, fineRefusal),
                                     actions = StuntActions(
-                                        startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
+                                        startTarget = { userPush(startTargetRequest(s)) },
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
@@ -305,6 +318,7 @@ class MainActivity : ComponentActivity() {
         pending?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
+            outState.putBoolean(STATE_PENDING_FOLLOWS_TARGET, req.followsTarget)
             outState.putDouble(STATE_PENDING_LAT, point.lat)
             outState.putDouble(STATE_PENDING_LON, point.lon)
         }
@@ -318,7 +332,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         when (intent.getStringExtra("debug")) {
-            "start" -> lifecycleScope.launch { push(PushRequest(listOf(settingsStore.settings.first().target), MockSource.Fixed)) }
+            // The target the console shows, not the stored one, which a pending or failed write may differ from.
+            "start" -> lifecycleScope.launch { push(startTargetRequest(currentSettings ?: settingsStore.settings.first())) }
             "stop" -> cancelPendingAndStop()
             "stall" -> MockService.debugStall(this)
         }
@@ -371,7 +386,8 @@ class MainActivity : ComponentActivity() {
      * the permission. So a service that discovers a missing permission has no safe way out; the activity has to
      * catch it first.
      */
-    private fun push(request: PushRequest) {
+    private fun push(asked: PushRequest) {
+        val request = asked.resolvedAgainst(currentSettings)
         val current = MockStateHolder.state.value
         if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return
         pending = request
@@ -592,6 +608,7 @@ class MainActivity : ComponentActivity() {
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
+        private const val STATE_PENDING_FOLLOWS_TARGET = "pending_follows_target"
         private const val STATE_FINE_REFUSAL = "fine_refusal"
         private const val STATE_FINE_RATIONALE_BEFORE = "fine_rationale_before"
         private const val STATE_FINE_ASKED_AT_MS = "fine_asked_at_ms"

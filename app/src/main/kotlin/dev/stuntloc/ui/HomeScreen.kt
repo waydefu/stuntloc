@@ -156,7 +156,8 @@ fun HomeScreen(
     onMapInsets: (PaddingValues) -> Unit = {},
     cleanupConfirmedAtMs: Long = 0L,
     targetWriteFailed: Boolean = false,
-    onRetryWrite: () -> Unit = {},
+    /** Null when there is nothing to resubmit: the notice then offers to pick the target again (issue #53). */
+    onRetryWrite: (() -> Unit)? = {},
     permissionHelp: PermissionHelp = PermissionHelp.Ask,
     onCancelGate: () -> Unit = {},
 ) {
@@ -201,6 +202,7 @@ fun HomeScreen(
                 state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m,
                 targetWriteFailed = if (targetWriteFailed) target else null,
                 onRetryWrite = onRetryWrite,
+                onRepick = onOpenPicker,
                 permissionHelp = permissionHelp,
                 onCancelGate = onCancelGate,
             )
@@ -539,7 +541,8 @@ private fun Alerts(
     onAllowNotifications: () -> Unit,
     modifier: Modifier,
     targetWriteFailed: LatLng? = null,
-    onRetryWrite: () -> Unit = {},
+    onRetryWrite: (() -> Unit)? = {},
+    onRepick: () -> Unit = {},
     permissionHelp: PermissionHelp = PermissionHelp.Ask,
     onCancelGate: () -> Unit = {},
 ) {
@@ -571,7 +574,8 @@ private fun Alerts(
             AlertCard(
                 stringResource(R.string.target_write_failed, targetWriteFailed.format()),
                 StuntColors.Pending,
-                action = stringResource(R.string.settings_write_retry) to onRetryWrite,
+                action = onRetryWrite?.let { stringResource(R.string.settings_write_retry) to it }
+                    ?: (stringResource(R.string.target_write_repick) to onRepick),
             )
         }
         if (message != null) {

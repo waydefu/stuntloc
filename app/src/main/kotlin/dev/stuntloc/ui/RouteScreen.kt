@@ -92,7 +92,8 @@ fun RouteScreen(
     lastImportedRouteFile: String? = null,
     playbackWriteError: Boolean = false,
     playbackWritePending: Boolean = false,
-    onRetryWrite: () -> Unit = {},
+    /** Null when this Activity has no failed request to resubmit (issue #53). */
+    onRetryWrite: (() -> Unit)? = {},
     activeRoute: ActiveRoute? = null,
 ) {
     val context = LocalContext.current
@@ -204,8 +205,10 @@ fun RouteScreen(
             if (playbackWriteError) {
                 // The failed value no longer counts (issue #41): the readout below is what a route will use.
                 Text(stringResource(R.string.playback_write_failed), style = UnitStyle, color = StuntColors.Failed)
-                Spacer(Modifier.height(6.dp))
-                EfButton(stringResource(R.string.settings_write_retry), onClick = onRetryWrite)
+                if (onRetryWrite != null) {
+                    Spacer(Modifier.height(6.dp))
+                    EfButton(stringResource(R.string.settings_write_retry), onClick = onRetryWrite)
+                }
                 Spacer(Modifier.height(6.dp))
             }
             if (playbackWritePending) {
@@ -266,7 +269,8 @@ fun RouteScreen(
                 state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
             onClick = {
                 val track = tracks[selected].track
-                onStart(track.positions, settings.speedKmh / 3.6, settings.loopRoute, routeLabel(loadedFileName, selected + 1, track.name))
+                val (speedMps, loop) = routePlayback(settings)
+                onStart(track.positions, speedMps, loop, routeLabel(loadedFileName, selected + 1, track.name))
             },
             modifier = Modifier.testTag("route_start_button"),
         )
@@ -400,3 +404,6 @@ private fun duration(metres: Double, speedKmh: Double): String {
 
 private val PROGRESS_CELL = 8.dp
 private val PROGRESS_GAP = 3.dp
+
+/** Speed (m/s) and loop a route starts with: the console's settings, requested values included (issue #53). */
+internal fun routePlayback(settings: Settings): Pair<Double, Boolean> = settings.speedKmh / 3.6 to settings.loopRoute

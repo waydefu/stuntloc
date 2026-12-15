@@ -94,7 +94,8 @@ fun PickerScreen(
     onRetryStyle: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     targetWrite: SettingsWrite? = null,
-    onRetryWrite: () -> Unit = {},
+    /** Null when this screen has no failed request to resubmit (issue #53). */
+    onRetryWrite: (() -> Unit)? = {},
     animationsActive: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
@@ -395,7 +396,19 @@ fun PickerScreen(
                         color = StuntColors.Failed,
                     )
                     Spacer(Modifier.height(6.dp))
-                    EfButton(stringResource(R.string.settings_write_retry), onClick = onRetryWrite)
+                    if (onRetryWrite != null) {
+                        val lat = selectedLat
+                        val lon = selectedLon
+                        EfButton(stringResource(R.string.settings_write_retry), onClick = {
+                            // The failed write is this screen's own pick: resubmit it here, so the new token is the
+                            // one 已設為目標 waits for (issue #53); otherwise the shared retry.
+                            if (matchingWrite?.phase == WritePhase.Failed && lat != null && lon != null) {
+                                selectedToken = onSetTarget(LatLng(lat, lon))
+                            } else {
+                                onRetryWrite()
+                            }
+                        })
+                    }
                     Spacer(Modifier.height(6.dp))
                 } else if (targetWrite?.phase == WritePhase.Pending ||
                     (matchingWrite?.phase == WritePhase.Saved && savedName == null)) {
