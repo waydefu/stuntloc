@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.stuntloc.ui.theme.Ink
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.PanelShape
@@ -138,11 +139,16 @@ fun inkSwitchColors() = LocalInk.current.let { ink ->
         checkedTrackColor = StuntColors.Brand,
         checkedThumbColor = StuntColors.OnBrand,
         checkedBorderColor = if (ink.light) ink.text else StuntColors.Brand,
-        uncheckedTrackColor = ink.fill,
-        uncheckedThumbColor = StuntColors.SwitchOff,
-        uncheckedBorderColor = StuntColors.SwitchOff,
+        uncheckedTrackColor = switchOffColours(ink).track,
+        uncheckedThumbColor = switchOffColours(ink).thumb,
+        uncheckedBorderColor = switchOffColours(ink).border,
     )
 }
+
+/** An off switch's parts on [ink], apart from [inkSwitchColors] so the contrast test checks what is drawn (PR #65 review). */
+internal data class SwitchOffColours(val thumb: Color, val border: Color, val track: Color)
+
+internal fun switchOffColours(ink: Ink) = SwitchOffColours(StuntColors.SwitchOff, StuntColors.SwitchOff, ink.fill)
 
 /** Chamfered fill + 1dp border, cached per size. Frames the picker map. */
 fun Modifier.panelChrome(fill: Color = StuntColors.Surface, border: Color = StuntColors.GridLine): Modifier =
