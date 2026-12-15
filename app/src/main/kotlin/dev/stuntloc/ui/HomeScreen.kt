@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -239,7 +239,7 @@ fun HomeScreen(
                     }
                 } else {
                     FocusDot(pulse, Modifier.fillMaxSize())
-                    CoordTag(shown, latest = running != null, Modifier.align(Alignment.Center).offset(y = 28.dp))
+                    CoordTag(shown, latest = running != null, Modifier.belowMapCentre())
                 }
                 if (!compact) alerts(Modifier.align(Alignment.TopCenter))
             }
@@ -940,6 +940,20 @@ private val ARC_TOP = 6.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp
+
+/** From the map's centre to the top of the coordinate tag: the dot's rim (8dp) and a gap, as the 1x tag always sat. */
+private val COORD_TAG_GAP = 17.dp
+
+/**
+ * Fills the map and puts the content's TOP a fixed gap below the centre, horizontally centred. Centring the tag and
+ * offsetting it (as before) let a tag wrapped to two rows at large font grow upward over the dot (PR #59 review).
+ */
+internal fun Modifier.belowMapCentre(): Modifier = fillMaxSize().layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((constraints.maxWidth - placeable.width) / 2, constraints.maxHeight / 2 + COORD_TAG_GAP.roundToPx())
+    }
+}
 private val PULSE_RADIUS = 44.dp
 private const val PULSE_MS = 900
 private const val METER_CELLS = 8
