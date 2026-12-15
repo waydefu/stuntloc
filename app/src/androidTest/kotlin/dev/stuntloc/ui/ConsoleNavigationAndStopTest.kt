@@ -47,7 +47,7 @@ class ConsoleNavigationAndStopTest {
 
     private fun testActions(onStop: () -> Unit = {}) = StuntActions(
         startTarget = {},
-        startPoints = { _, _, _, _ -> },
+        startPoints = { _, _, _, _, _ -> },
         stop = onStop,
         requestPermission = {},
         openLocationSettings = {},

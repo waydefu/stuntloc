@@ -208,7 +208,14 @@
     <string name="source_route_completed">路線 · 已抵達</string>
     <string name="route_importing">匯入中…</string>
     <string name="route_import_cancel">取消匯入</string>
-    <string name="route_loaded_file">目前路線：%1$s</string>
+    <string name="route_loaded_file">已匯入：%1$s</string>
+    <string name="route_now_playing_title">播放中</string>
+    <string name="route_now_playing_rate">%1$s km/h · %2$s</string>
+    <string name="route_loop_on">走完重來</string>
+    <string name="route_loop_off">走完停在終點</string>
+    <string name="route_playback_next_title">下次播放設定</string>
+    <string name="route_next_applies">變更只套用到下次播放，不影響正在播放的路線。</string>
+    <string name="route_replace_start">改播選取的路線（從頭開始）</string>
     <string name="route_parse_failed_file">無法匯入「%1$s」：%2$s</string>
     <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
     <string name="route_completed">已抵達終點</string>

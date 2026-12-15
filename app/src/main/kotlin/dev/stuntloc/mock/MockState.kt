@@ -8,6 +8,23 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Where the coordinate being pushed comes from. */
 enum class MockSource { Fixed, Route, Joystick, Scenario }
 
+/**
+ * The route the current run plays, as the service received it: its own points and settings, not the route page's
+ * draft, which the user may change or replace while this one plays (issue #42). In memory only: a route can hold
+ * 200k points, far past what a saved-instance Bundle may carry, and the run itself does not outlive the process.
+ */
+data class ActiveRoute(
+    val points: List<LatLng>,
+    /** File and track as the route page named them when it started the run; null if it had neither. */
+    val label: String?,
+    val speedMps: Double,
+    val loop: Boolean,
+) {
+    // Identity, not the points: StateFlow compares on every set, and two runs of the same file are still two runs.
+    override fun equals(other: Any?): Boolean = this === other
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
 sealed interface MockState {
 
     /**
@@ -99,6 +116,22 @@ object MockStateHolder {
         _cleanupConfirmedAtMs.value = elapsedMs
     }
 
+    private val _activeRoute = MutableStateFlow<ActiveRoute?>(null)
+
+    /**
+     * The route the current run plays, or null. It belongs to the run: set by the service under the run's token, and
+     * cleared whenever a start or stop supersedes that run or a state other than [MockState.Running] is published,
+     * so it never outlives the run or shows beside another one.
+     */
+    val activeRoute: StateFlow<ActiveRoute?> = _activeRoute.asStateFlow()
+
+    /** Records [route] for the run identified by [token]; `false` and nothing changed once that run is superseded. */
+    internal fun publishRoute(token: Long, route: ActiveRoute?): Boolean = synchronized(lock) {
+        if (token != run) return false
+        _activeRoute.value = route
+        true
+    }
+
     /**
      * Guards [run] together with the transitions that advance it. Accepting a start or a stop and invalidating the
      * previous run's publishes must be one step: the service only learns of the request later (`onStartCommand` /
@@ -108,7 +141,8 @@ object MockStateHolder {
     private var run = 0L
 
     /** Unconditional write for states that belong to no run (gates and failures raised by the activity, tests). */
-    internal fun set(value: MockState) {
+    internal fun set(value: MockState) = synchronized(lock) {
+        if (value !is MockState.Running) _activeRoute.value = null
         _state.value = value
     }
 
@@ -121,6 +155,7 @@ object MockStateHolder {
         val current = _state.value
         if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return false
         run++
+        _activeRoute.value = null
         _state.value = MockState.Starting
         true
     }
@@ -133,6 +168,7 @@ object MockStateHolder {
         val current = _state.value
         if (current !is MockState.Starting && current !is MockState.Running) return false
         run++
+        _activeRoute.value = null
         _state.value = MockState.Stopping
         true
     }
@@ -152,6 +188,7 @@ object MockStateHolder {
     internal fun adoptRun(): Long = synchronized(lock) {
         if (_state.value !is MockState.Starting) {
             run++
+            _activeRoute.value = null
             _state.value = MockState.Starting
         }
         run
@@ -165,6 +202,7 @@ object MockStateHolder {
      */
     internal fun publish(token: Long, value: MockState): Boolean = synchronized(lock) {
         if (token != run) return false
+        if (value !is MockState.Running) _activeRoute.value = null
         _state.value = value
         true
     }
