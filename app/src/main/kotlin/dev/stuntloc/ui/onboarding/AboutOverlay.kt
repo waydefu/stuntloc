@@ -361,5 +361,5 @@ private fun realMockStateSummary(state: MockState): String = when (state) {
     MockState.NeedLocationEnabled,
     MockState.NeedDevOptionsSelection,
     -> stringResource(R.string.strip_pending)
-    is MockState.Failed -> stringResource(R.string.failed_prefix, state.reason)
+    is MockState.Failed -> if (state.needsCleanup) state.reason else stringResource(R.string.failed_prefix, state.reason)
 }

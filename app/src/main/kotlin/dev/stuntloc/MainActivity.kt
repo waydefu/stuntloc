@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
             val settingsWriteStatus by settingsSession.status.collectAsStateWithLifecycle()
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
+                val cleanupConfirmedAtMs by MockStateHolder.cleanupConfirmedAtMs.collectAsStateWithLifecycle()
                 LaunchedEffect(state) {
                     when (state) {
                         is MockState.Running -> {
@@ -197,6 +198,7 @@ class MainActivity : ComponentActivity() {
                             StartupPhase.ConsoleReady -> if (s != null) {
                                 StuntApp(
                                     state = state,
+                                    cleanupConfirmedAtMs = cleanupConfirmedAtMs,
                                     settings = s,
                                     settingsWriteStatus = settingsWriteStatus,
                                     backgroundRestricted = backgroundRestricted,

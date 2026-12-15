@@ -81,7 +81,11 @@ fun TopStrip(
                 Triple(StuntColors.Pending, true, stringResource(R.string.strip_running_unverified))
             }
         }
-        is MockState.Failed -> Triple(StuntColors.Failed, false, stringResource(R.string.strip_failed))
+        is MockState.Failed -> if (state.needsCleanup) {
+            Triple(StuntColors.Pending, false, stringResource(R.string.status_cleanup_unconfirmed))
+        } else {
+            Triple(StuntColors.Failed, false, stringResource(R.string.strip_failed))
+        }
     }
 
     val navDescription = stringResource(R.string.strip_nav_description, page, text)

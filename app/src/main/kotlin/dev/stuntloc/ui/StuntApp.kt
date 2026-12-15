@@ -126,6 +126,7 @@ fun StuntApp(
     modifier: Modifier = Modifier,
     settingsWriteStatus: SettingsWriteStatus = SettingsWriteStatus(),
     aboutController: AboutSessionController = AboutSessionStore.controller,
+    cleanupConfirmedAtMs: Long = 0L,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
     val go = { to: Dest -> dest = to }
@@ -242,6 +243,7 @@ fun StuntApp(
             if (d == Dest.Home) {
                 HomeScreen(
                     state = state,
+                    cleanupConfirmedAtMs = cleanupConfirmedAtMs,
                     target = settings.target,
                     mapState = homeMap,
                     onOpenPicker = { go(Dest.Picker) },

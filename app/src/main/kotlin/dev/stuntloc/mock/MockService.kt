@@ -594,6 +594,7 @@ class MockService : LifecycleService() {
                     CleanupOutcome.Confirmed -> {
                         clearCleanupPending(context)
                         MockStateHolder.set(MockState.Idle)
+                        MockStateHolder.noteCleanupConfirmed(SystemClock.elapsedRealtime())
                     }
                     is CleanupOutcome.Unconfirmed -> MockStateHolder.set(outcome.state)
                     CleanupOutcome.NothingToClean -> Unit

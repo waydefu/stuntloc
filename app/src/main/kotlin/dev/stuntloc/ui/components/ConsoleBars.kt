@@ -117,7 +117,7 @@ fun ActiveRunStopBanner(
             }
         }
         // Two lines cannot hold the full notice; the banner names the condition and the home alert shows the rest.
-        is MockState.Failed -> Triple(StuntColors.Failed, false, stringResource(R.string.strip_cleanup_unconfirmed))
+        is MockState.Failed -> Triple(StuntColors.Pending, false, stringResource(R.string.strip_cleanup_unconfirmed))
         else -> return
     }
 
