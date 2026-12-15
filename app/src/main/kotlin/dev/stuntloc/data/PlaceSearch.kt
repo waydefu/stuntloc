@@ -130,13 +130,53 @@ private suspend fun geocodePlatform(geocoder: Geocoder, query: String): List<Pla
             geocoder.getFromLocationName(query, PlaceSearch.MAX_RESULTS) ?: emptyList()
         }
     }
-    return addresses.mapNotNull { it.toPlace() }
+    return addresses.mapNotNull { it.toPlace(query) }
 }
 
-private fun Address.toPlace(): Place? {
+private fun Address.toPlace(query: String): Place? {
     if (!hasLatitude() || !hasLongitude()) return null
     val position = runCatching { LatLng(latitude, longitude) }.getOrNull() ?: return null
-    val line = getAddressLine(0).orEmpty()
-    val name = featureName?.takeIf { it.isNotBlank() && it != line } ?: line.ifBlank { position.format() }
+    return placeFrom(query, featureName, premises, subThoroughfare, getAddressLine(0), position)
+}
+
+/**
+ * Title and second line for one geocoder result.
+ *
+ * Searching a landmark (實踐大學) on a phone with Google Play services came back with featureName "70號" and the
+ * street address as the first address line (device screenshot, 2026-12-15, issue #60): the backend fills
+ * featureName with the house number when it has no better name, so a result titled "70號" did not match what was
+ * searched. A featureName or premises that is only a house number, or that repeats the address line, is not used as
+ * the title; the title is then what was searched, and the full address stays on the second line so results remain
+ * distinguishable. Only the fields above are read; which other fields the backend fills was not checked on a
+ * device.
+ */
+internal fun placeFrom(
+    query: String,
+    featureName: String?,
+    premises: String?,
+    subThoroughfare: String?,
+    addressLine: String?,
+    position: LatLng,
+): Place {
+    val line = addressLine?.trim().orEmpty()
+    fun usable(name: String?): String? = name?.trim()?.takeIf {
+        it.isNotEmpty() && it != line && it != subThoroughfare?.trim() && !looksLikeHouseNumber(it)
+    }
+    val name = usable(featureName) ?: usable(premises) ?: query.trim().ifEmpty { line.ifEmpty { position.format() } }
     return Place(name = name, detail = if (line == name) "" else line, position = position)
 }
+
+/**
+ * "70號", "70", "No. 70", "#70", "12巷3弄5號", "5之1號", "70號之1", "70號3樓", "70號B1", "3F", "７０號": a number on a
+ * street, not the name of a place. Full-width digits count as digits and any whitespace is ignored (PR #68 review).
+ * Short all-digit names ("101", "7-11") also match; such a result is titled by the query instead, address below.
+ */
+internal fun looksLikeHouseNumber(text: String): Boolean {
+    val compact = text.filterNot { it.isWhitespace() }.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")
+    return HOUSE_NUMBER.matches(compact) || FLOOR_ONLY.matches(compact)
+}
+
+private val HOUSE_NUMBER =
+    Regex("""(?i)(no\.?|#)?(\d+(巷|弄|之|-))*\d+[a-z]?(號|号|番地)?(之\d+)?(b\d+|\d+(樓|楼|f)(之\d+)?)?""")
+
+private val FLOOR_ONLY = Regex("""(?i)(b?\d+(樓|楼|f))""")
