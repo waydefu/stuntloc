@@ -22,6 +22,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +92,15 @@ fun TopStrip(
         }
     }
 
-    val navDescription = stringResource(R.string.strip_nav_description, page, text)
+    // The push count says what it is, on screen and to TalkBack (issue #63): it used to be a bare number.
+    val pushCount = running?.let {
+        stringResource(R.string.strip_push_count, NumberFormat.getIntegerInstance(Locale.ROOT).format(it.pushCount))
+    }
+    val navDescription = if (pushCount == null) {
+        stringResource(R.string.strip_nav_description, page, text)
+    } else {
+        stringResource(R.string.strip_nav_description_push, page, text, pushCount)
+    }
 
     Row(
         modifier
@@ -111,34 +122,96 @@ fun TopStrip(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("« ", style = TitleStyle, color = StuntColors.Brand)
-            Text(page, style = TitleStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Canvas(Modifier.size(8.dp)) {
-                val r = size.minDimension / 2
-                if (hollow) drawCircle(color, r - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-                else drawCircle(color, r)
+        StripLayout(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("« ", style = TitleStyle, color = StuntColors.Brand)
+                    Text(page, style = TitleStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            status = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(Modifier.size(8.dp)) {
+                        val r = size.minDimension / 2
+                        if (hollow) drawCircle(color, r - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                        else drawCircle(color, r)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(text, style = UnitStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            count = pushCount?.let { label ->
+                {
+                    Text(
+                        label,
+                        style = UnitStyle,
+                        color = StuntColors.TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("strip_push_count"),
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Title on the left; status, then the push count, on the right. The count is the first thing to go: it is shown only
+ * when the title still keeps [STRIP_TITLE_MIN] beside it, so at large font sizes on a narrow phone the page name and
+ * the status are never squeezed out by a number (issue #63).
+ */
+@Composable
+private fun StripLayout(
+    title: @Composable () -> Unit,
+    status: @Composable () -> Unit,
+    count: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        content = {
+            title()
+            status()
+            count?.invoke()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val gap = STRIP_GAP.roundToPx()
+        val width = constraints.maxWidth
+        val countPlaceable = measurables.getOrNull(2)?.measure(Constraints())
+        val statusPlaceable = measurables[1].measure(Constraints(maxWidth = width))
+        val showCount = countPlaceable != null &&
+            stripShowsCount(width, statusPlaceable.width, countPlaceable.width, gap, STRIP_TITLE_MIN.roundToPx())
+        val right = statusPlaceable.width + if (showCount) gap + countPlaceable.width else 0
+        val titlePlaceable = measurables[0].measure(Constraints(maxWidth = (width - right - gap).coerceAtLeast(0)))
+        val height = maxOf(
+            titlePlaceable.height,
+            statusPlaceable.height,
+            if (showCount) countPlaceable.height else 0,
+            constraints.minHeight,
+        )
+        layout(width, height) {
+            titlePlaceable.place(0, (height - titlePlaceable.height) / 2)
+            var x = width
+            if (showCount) {
+                x -= countPlaceable.width
+                countPlaceable.place(x, (height - countPlaceable.height) / 2)
+                x -= gap
             }
-            Spacer(Modifier.width(6.dp))
-            Text(text, style = UnitStyle, color = StuntColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (running != null) {
-                Text(
-                    "  " + NumberFormat.getIntegerInstance(Locale.ROOT).format(running.pushCount),
-                    style = UnitStyle,
-                    color = StuntColors.TextSecondary,
-                    maxLines = 1,
-                )
-            }
+            x -= statusPlaceable.width
+            statusPlaceable.place(x, (height - statusPlaceable.height) / 2)
         }
     }
 }
+
+/** Whether the push count fits: everything on the right, two gaps, and still [minTitle] left for the page title. */
+internal fun stripShowsCount(width: Int, statusWidth: Int, countWidth: Int, gap: Int, minTitle: Int): Boolean =
+    width - statusWidth - gap - countWidth - gap >= minTitle
+
+private val STRIP_GAP = 8.dp
+
+/** Room the page title keeps before the push count gives way: «  plus about four characters at 16sp. */
+private val STRIP_TITLE_MIN = 96.dp
 
 private val TitleStyle = DisplayStyle.copy(fontSize = 16.sp)
