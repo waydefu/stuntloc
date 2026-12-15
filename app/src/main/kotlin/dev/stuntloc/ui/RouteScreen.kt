@@ -48,6 +48,8 @@ import dev.stuntloc.data.Settings
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockService
 import dev.stuntloc.mock.MockState
+import dev.stuntloc.mock.ActiveRoute
+import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.RoutePayloadStore
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
@@ -83,15 +85,19 @@ fun RouteScreen(
     settings: Settings,
     onSpeedChange: (Double) -> Unit,
     onLoopChange: (Boolean) -> Unit,
-    onStart: (points: List<LatLng>, speedMps: Double, loop: Boolean) -> Unit,
+    onStart: (points: List<LatLng>, speedMps: Double, loop: Boolean, label: String?) -> Unit,
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
     lastImportedRouteFile: String? = null,
     playbackWriteError: Boolean = false,
     playbackWritePending: Boolean = false,
     onRetryWrite: () -> Unit = {},
+    activeRoute: ActiveRoute? = null,
 ) {
     val context = LocalContext.current
+    val running = state as? MockState.Running
+    // What plays is the run's own route, never the draft below it: the draft may be another file by now (issue #42).
+    val playing = activeRoute?.takeIf { running?.source == MockSource.Route }
     val draft by RouteDraftStore.state.collectAsStateWithLifecycle()
     val tracks = draft.tracks
     val selected = draft.selectedIndex
@@ -106,6 +112,10 @@ fun RouteScreen(
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (playing != null && running != null) {
+            NowPlaying(playing, running, onStop = { onStop?.invoke() ?: MockService.stop(context) })
+            Spacer(Modifier.height(14.dp))
+        }
         EfPanel(index = "01", code = "ROUTE // GPX IMPORT", title = stringResource(R.string.route_import_title), order = 0) {
             val ink = LocalInk.current
             if (clearedFile != null) {
@@ -179,8 +189,17 @@ fun RouteScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        EfPanel(index = "02", code = "PLAYBACK // RATE", title = stringResource(R.string.route_playback_title), order = 1) {
+        EfPanel(
+            index = "02",
+            code = "PLAYBACK // RATE",
+            title = stringResource(if (playing != null) R.string.route_playback_next_title else R.string.route_playback_title),
+            order = 1,
+        ) {
             val ink = LocalInk.current
+            if (playing != null) {
+                Text(stringResource(R.string.route_next_applies), style = UnitStyle, color = ink.text2)
+                Spacer(Modifier.height(6.dp))
+            }
             if (playbackWriteError) {
                 // The failed value no longer counts (issue #41): the readout below is what a route will use.
                 Text(stringResource(R.string.playback_write_failed), style = UnitStyle, color = StuntColors.Failed)
@@ -219,11 +238,6 @@ fun RouteScreen(
             }
         }
 
-        val running = state as? MockState.Running
-        running?.routeFraction?.let { fraction ->
-            Spacer(Modifier.height(14.dp))
-            RouteProgress(fraction, completed = running.routeCompleted)
-        }
         val selectedTrack = tracks.getOrNull(selected)?.track
         val tooManyPoints = selectedTrack != null && selectedTrack.points.size > RoutePayloadStore.MAX_ROUTE_POINTS
         if (tooManyPoints) {
@@ -236,13 +250,18 @@ fun RouteScreen(
         }
         Spacer(Modifier.height(14.dp))
         EfButton(
-            stringResource(R.string.route_start),
+            // While a route plays, starting the selection replaces it from the beginning: the label says so.
+            stringResource(if (playing != null) R.string.route_replace_start else R.string.route_start),
             style = EfButtonStyle.Primary,
             enabled = !importing && selected in tracks.indices && !tooManyPoints &&
                 state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
-            onClick = { onStart(tracks[selected].track.positions, settings.speedKmh / 3.6, settings.loopRoute) },
+            onClick = {
+                val track = tracks[selected].track
+                onStart(track.positions, settings.speedKmh / 3.6, settings.loopRoute, routeLabel(loadedFileName, selected + 1, track.name))
+            },
+            modifier = Modifier.testTag("route_start_button"),
         )
-        if (running != null) {
+        if (running != null && playing == null) {
             Spacer(Modifier.height(10.dp))
             EfButton(
                 stringResource(R.string.route_stop),
@@ -250,6 +269,49 @@ fun RouteScreen(
                 modifier = Modifier.testTag("route_stop_button"),
             )
         }
+    }
+}
+
+/**
+ * File, track number and track name, as the route page lists them, for the run that plays them. The number is the
+ * row's ("02"): unnamed or same-named tracks in one file are told apart by it alone (PR #55 review).
+ */
+internal fun routeLabel(fileName: String?, trackNumber: Int, trackName: String?): String =
+    listOfNotNull(fileName?.takeIf { it.isNotBlank() }, "%02d".format(trackNumber), trackName?.takeIf { it.isNotBlank() })
+        .joinToString(" · ")
+
+/** The route the current run plays, with its own speed and loop, its progress, and stop. */
+@Composable
+private fun NowPlaying(route: ActiveRoute, running: MockState.Running, onStop: () -> Unit) {
+    EfPanel(index = "00", code = "ROUTE // NOW PLAYING", title = stringResource(R.string.route_now_playing_title), order = 0) {
+        val ink = LocalInk.current
+        Text(
+            route.label ?: stringResource(R.string.route_unnamed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink.text,
+            modifier = Modifier.testTag("route_now_playing_label"),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(
+                R.string.route_now_playing_rate,
+                String.format(Locale.ROOT, "%.0f", route.speedMps * 3.6),
+                stringResource(if (route.loop) R.string.route_loop_on else R.string.route_loop_off),
+            ),
+            style = UnitStyle,
+            color = ink.text2,
+            modifier = Modifier.testTag("route_now_playing_rate"),
+        )
+        running.routeFraction?.let { fraction ->
+            Spacer(Modifier.height(10.dp))
+            RouteProgress(fraction, completed = running.routeCompleted)
+        }
+        Spacer(Modifier.height(12.dp))
+        EfButton(
+            stringResource(R.string.route_stop),
+            onClick = onStop,
+            modifier = Modifier.testTag("route_stop_button"),
+        )
     }
 }
 

@@ -44,7 +44,7 @@ import dev.stuntloc.data.WritePhase
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
-import dev.stuntloc.mock.RoutePayloadStore
+import dev.stuntloc.mock.MockStateHolder
 import dev.stuntloc.ui.components.MenuTile
 import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.components.TileIcon
@@ -66,7 +66,7 @@ import org.maplibre.compose.style.BaseStyle
 /** Everything a screen can ask for. The Activity supplies them, because it owns permissions and the service. */
 data class StuntActions(
     val startTarget: () -> Unit,
-    val startPoints: (points: List<LatLng>, source: MockSource, speedMps: Double, loop: Boolean) -> Unit,
+    val startPoints: (points: List<LatLng>, source: MockSource, speedMps: Double, loop: Boolean, label: String?) -> Unit,
     val stop: () -> Unit,
     val requestPermission: () -> Unit,
     val openLocationSettings: () -> Unit,
@@ -171,10 +171,11 @@ fun StuntApp(
             )
         }
     }
-    // The route last started from the route page, so the map can draw it while it plays.
-    var route by remember { mutableStateOf<List<LatLng>?>(null) }
+    // The route the current run plays, kept by the run itself: it survives Activity recreation and is not the
+    // route page's draft, which may already hold another file (issue #42).
+    val activeRoute by MockStateHolder.activeRoute.collectAsStateWithLifecycle()
     val running = state as? MockState.Running
-    val shownRoute = route?.takeIf { running?.source == MockSource.Route }
+    val shownRoute = activeRoute?.points?.takeIf { running?.source == MockSource.Route }
 
     // Two maps: Home's (no gestures, always there) and the picker's (created on first visit, then kept). Both
     // draw our amber layers over the rewritten amber-dark base style (which keeps roads, place labels,
@@ -292,13 +293,11 @@ fun StuntApp(
                             settings = settings,
                             onSpeedChange = actions.setSpeedKmh,
                             onLoopChange = actions.setLoopRoute,
-                            onStart = { points, speedMps, loop ->
-                                if (points.size in 1..RoutePayloadStore.MAX_ROUTE_POINTS) {
-                                    route = points
-                                }
-                                actions.startPoints(points, MockSource.Route, speedMps, loop)
+                            onStart = { points, speedMps, loop, label ->
+                                actions.startPoints(points, MockSource.Route, speedMps, loop, label)
                                 go(Dest.Home)
                             },
+                            activeRoute = activeRoute,
                             onStop = actions.stop,
                             lastImportedRouteFile = lastImportedRouteFile,
                             playbackWriteError = SettingsField.Speed in settingsWriteStatus.failures || SettingsField.Loop in settingsWriteStatus.failures,
@@ -309,7 +308,7 @@ fun StuntApp(
                             state = state,
                             settings = settings,
                             onRadiusChange = actions.setRadius,
-                            onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false) },
+                            onPush = { point -> actions.startPoints(listOf(point), MockSource.Scenario, 0.0, false, null) },
                             radiusWrite = settingsWriteStatus[SettingsField.Radius],
                             writeSessionId = settingsWriteStatus.sessionId,
                         )

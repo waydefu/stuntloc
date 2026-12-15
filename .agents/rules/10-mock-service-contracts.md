@@ -13,6 +13,7 @@ globs: "app/src/**/mock/**, core/src/**/session/**, core/src/**/ring/**, app/src
 
 ## Global Resource Bounds & Cross-Module Failures
 - Single-item caps do not bound global memory: `RoutePayloadStore` is a single-slot `AtomicReference<Entry?>` (latest overwrites unconsumed payload, hard cap `MAX_ROUTE_POINTS = 200_000`), cleared in `stop()` and `onDestroy()`.
+- The playing route is `MockStateHolder.activeRoute` (`ActiveRoute`: points, label, speed, loop), set by the service with `publishRoute(token, …)` once providers are up, and cleared by `tryStart`/`tryStop`/`adoptRun` and by any non-`Running` `publish`/`set`. UI that names or draws the playing route reads it, never the route page's draft (issue #42). In memory only; never put its points in a Bundle.
 - `MockService.start()` throws `IllegalArgumentException` on empty or `> 200_000` points. When `MainActivity.push()` fails while a prior push loop was `Running`, stop the prior service before setting `MockState.Failed` so the old loop cannot overwrite the error within 1 second.
 
 ## Activity Context & Error Visibility

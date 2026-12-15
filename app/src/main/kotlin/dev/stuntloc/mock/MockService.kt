@@ -210,6 +210,10 @@ class MockService : LifecycleService() {
             end(session, token, failureState)
             return START_NOT_STICKY
         }
+        // The route this run plays, for the route page and Home's line; the draft may change under it (issue #42).
+        if (request.source == MockSource.Route) {
+            MockStateHolder.publishRoute(token, ActiveRoute(request.points, request.label, request.speedMps, request.loopRoute))
+        }
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
         // service stayed foreground with its notification up — and logged nothing, because a coroutine ended by
         // cancellation is silent. A tool whose failure mode is "looks fine, does nothing" must not be quiet.
@@ -483,6 +487,7 @@ class MockService : LifecycleService() {
         val accuracyM: Float,
         val source: MockSource,
         val loopRoute: Boolean,
+        val label: String?,
     ) {
         companion object {
             fun from(intent: Intent): Request? {
@@ -499,6 +504,7 @@ class MockService : LifecycleService() {
                         MockSource.valueOf(intent.getStringExtra(EXTRA_SOURCE) ?: "")
                     }.getOrDefault(MockSource.Fixed),
                     loopRoute = intent.getBooleanExtra(EXTRA_LOOP, false),
+                    label = intent.getStringExtra(EXTRA_LABEL),
                 )
             }
         }
@@ -524,6 +530,7 @@ class MockService : LifecycleService() {
         private const val EXTRA_ACCURACY_M = "accuracy"
         private const val EXTRA_SOURCE = "source"
         private const val EXTRA_LOOP = "loop"
+        private const val EXTRA_LABEL = "label"
 
         /**
          * Returns `true` when a non-looping [MockSource.Route] run has reached or passed the end of the route.
@@ -548,6 +555,7 @@ class MockService : LifecycleService() {
             speedMps: Double = 0.0,
             accuracyM: Float = DEFAULT_ACCURACY_M,
             loopRoute: Boolean = false,
+            label: String? = null,
         ) {
             val token = RoutePayloadStore.put(points) ?: throw IllegalArgumentException(
                 if (points.isEmpty()) {
@@ -562,6 +570,7 @@ class MockService : LifecycleService() {
                 .putExtra(EXTRA_ACCURACY_M, accuracyM)
                 .putExtra(EXTRA_SOURCE, source.name)
                 .putExtra(EXTRA_LOOP, loopRoute)
+                .putExtra(EXTRA_LABEL, label)
             try {
                 context.startForegroundService(intent)
             } catch (t: Throwable) {

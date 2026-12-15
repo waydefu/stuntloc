@@ -87,6 +87,8 @@ private data class PushRequest(
     val source: MockSource,
     val speedMps: Double = 0.0,
     val loop: Boolean = false,
+    /** File and track a route was started from, shown while it plays. */
+    val label: String? = null,
 )
 
 class MainActivity : ComponentActivity() {
@@ -227,8 +229,8 @@ class MainActivity : ComponentActivity() {
                                     notificationMissing = notificationMissing,
                                     actions = StuntActions(
                                         startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
-                                        startPoints = { points, source, speedMps, loop ->
-                                            userPush(PushRequest(points, source, speedMps, loop))
+                                        startPoints = { points, source, speedMps, loop, label ->
+                                            userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
                                         stop = ::cancelPendingAndStop,
                                         requestPermission = ::requestPermissions,
@@ -386,6 +388,7 @@ class MainActivity : ComponentActivity() {
                 source = request.source,
                 speedMps = request.speedMps,
                 loopRoute = request.loop,
+                label = request.label,
             )
         } catch (e: IllegalArgumentException) {
             Log.e(TAG, "mock service start rejected", e)
