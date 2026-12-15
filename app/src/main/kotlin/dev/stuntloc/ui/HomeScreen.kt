@@ -521,7 +521,14 @@ private fun Alerts(
     }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (message != null) {
-            AlertCard(message.first, message.second, detail = quip)
+            // A failure is never clipped: an unconfirmed cleanup carries both the reason the run ended and how to
+            // restore location, and the last line is the instruction (issue #46 review).
+            AlertCard(
+                message.first,
+                message.second,
+                detail = quip,
+                maxLines = if (state is MockState.Failed) Int.MAX_VALUE else 3,
+            )
         } else if (quip != null) {
             Text(
                 quip,
@@ -553,7 +560,13 @@ private fun Alerts(
 
 /** A chamfered card with a hazard stripe down its left edge, in [colour]. Taps on it never reach the map. */
 @Composable
-private fun AlertCard(message: String, colour: Color, detail: String? = null, action: Pair<String, () -> Unit>? = null) {
+private fun AlertCard(
+    message: String,
+    colour: Color,
+    detail: String? = null,
+    action: Pair<String, () -> Unit>? = null,
+    maxLines: Int = 3,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -566,7 +579,13 @@ private fun AlertCard(message: String, colour: Color, detail: String? = null, ac
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-            Text(message, style = MaterialTheme.typography.bodySmall, color = colour, maxLines = 3)
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colour,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = StuntColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

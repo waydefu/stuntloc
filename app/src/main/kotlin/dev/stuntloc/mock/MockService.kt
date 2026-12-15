@@ -388,8 +388,10 @@ class MockService : LifecycleService() {
             engine.stop()
         }
 
-        when (cleanup) {
-            CleanupResult.Cleaned -> {
+        // Only a run that may have registered providers, in this process or one that died, has anything to clean up.
+        val obligation = providersStarted || isCleanupPending(this)
+        when (val outcome = cleanupOutcome(this, cleanup, obligation, MockStateHolder.state.value)) {
+            CleanupOutcome.Confirmed -> {
                 clearCleanupPending(this)
                 providersStarted = false
                 val current = MockStateHolder.state.value
@@ -397,15 +399,9 @@ class MockService : LifecycleService() {
                     MockStateHolder.set(MockState.Idle)
                 }
             }
-            is CleanupResult.Failed -> {
-                // Only a run that may have registered providers, in this process or one that died, has anything to
-                // clean up. Otherwise an unconfirmed removal is expected noise (e.g. a first run never granted).
-                if (providersStarted || isCleanupPending(this)) {
-                    MockStateHolder.set(cleanupUnconfirmed(this, MockStateHolder.state.value, cleanup))
-                } else {
-                    Log.w(TAG, "cleanup unconfirmed before providers started: ${describe(cleanup)}")
-                }
-            }
+            is CleanupOutcome.Unconfirmed -> MockStateHolder.set(outcome.state)
+            CleanupOutcome.NothingToClean ->
+                Log.w(TAG, "cleanup unconfirmed before providers started: ${describe(cleanup as CleanupResult.Failed)}")
         }
         super.onDestroy()
     }
@@ -593,15 +589,15 @@ class MockService : LifecycleService() {
             if (stopped) return
             val current = MockStateHolder.state.value
             if (current.needsCleanup) {
-                MockStateHolder.set(
-                    when (val cleanup = MockEngine(context).stop()) {
-                        CleanupResult.Cleaned -> {
-                            clearCleanupPending(context)
-                            MockState.Idle
-                        }
-                        is CleanupResult.Failed -> cleanupUnconfirmed(context, current, cleanup)
-                    },
-                )
+                // needsCleanup is itself the obligation: the state it came from already passed that test.
+                when (val outcome = cleanupOutcome(context, MockEngine(context).stop(), obligation = true, current)) {
+                    CleanupOutcome.Confirmed -> {
+                        clearCleanupPending(context)
+                        MockStateHolder.set(MockState.Idle)
+                    }
+                    is CleanupOutcome.Unconfirmed -> MockStateHolder.set(outcome.state)
+                    CleanupOutcome.NothingToClean -> Unit
+                }
             } else if (transitioned && current is MockState.Stopping) {
                 MockStateHolder.set(MockState.Idle)
             }
@@ -616,13 +612,48 @@ class MockService : LifecycleService() {
          * there is nothing to restore, and a first run that was never granted must not raise an alarm (issue #46).
          */
         internal fun recoverLeftovers(context: Context) {
-            when (val cleanup = MockEngine(context).removeLeftovers()) {
-                CleanupResult.Cleaned -> clearCleanupPending(context)
-                is CleanupResult.Failed -> if (isCleanupPending(context)) {
-                    MockStateHolder.set(cleanupUnconfirmed(context, MockStateHolder.state.value, cleanup))
-                } else {
-                    Log.w(TAG, "startup cleanup unconfirmed, no earlier run recorded: ${describe(cleanup)}")
-                }
+            val cleanup = MockEngine(context).removeLeftovers()
+            val obligation = isCleanupPending(context)
+            when (val outcome = cleanupOutcome(context, cleanup, obligation, MockStateHolder.state.value)) {
+                CleanupOutcome.Confirmed -> clearCleanupPending(context)
+                is CleanupOutcome.Unconfirmed -> MockStateHolder.set(outcome.state)
+                CleanupOutcome.NothingToClean -> Log.w(
+                    TAG,
+                    "startup cleanup unconfirmed, no earlier run recorded: ${describe(cleanup as CleanupResult.Failed)}",
+                )
+            }
+        }
+
+        /**
+         * What a cleanup attempt means, given whether providers may be registered ([obligation]: this run started
+         * them, or the persistent marker says an earlier one did). Pure apart from [text], so the three callers
+         * (onDestroy, the retry in [stop], [recoverLeftovers]) share one tested rule: an unconfirmed removal with no
+         * obligation is noise, never an alarm (a first run that was never granted, a launch with no earlier run).
+         */
+        internal fun cleanupOutcome(
+            cleanup: CleanupResult,
+            obligation: Boolean,
+            previous: MockState,
+            text: (providers: String, retried: Boolean) -> String,
+        ): CleanupOutcome = when {
+            cleanup is CleanupResult.Cleaned -> CleanupOutcome.Confirmed
+            !obligation -> CleanupOutcome.NothingToClean
+            else -> CleanupOutcome.Unconfirmed(cleanupUnconfirmed(previous, cleanup as CleanupResult.Failed, text))
+        }
+
+        private fun cleanupOutcome(
+            context: Context,
+            cleanup: CleanupResult,
+            obligation: Boolean,
+            previous: MockState,
+        ): CleanupOutcome = cleanupOutcome(cleanup, obligation, previous) { providers, retried ->
+            context.getString(
+                if (retried) R.string.cleanup_still_unconfirmed else R.string.cleanup_unconfirmed,
+                providers,
+            )
+        }.also { outcome ->
+            if (outcome is CleanupOutcome.Unconfirmed && cleanup is CleanupResult.Failed) {
+                Log.e(TAG, "provider cleanup unconfirmed: ${describe(cleanup)}")
             }
         }
 
@@ -647,20 +678,6 @@ class MockService : LifecycleService() {
                 needsCleanup = true,
                 cause = cause,
             )
-        }
-
-        private fun cleanupUnconfirmed(
-            context: Context,
-            previous: MockState,
-            cleanup: CleanupResult.Failed,
-        ): MockState.Failed {
-            Log.e(TAG, "provider cleanup unconfirmed: ${describe(cleanup)}")
-            return cleanupUnconfirmed(previous, cleanup) { providers, retried ->
-                context.getString(
-                    if (retried) R.string.cleanup_still_unconfirmed else R.string.cleanup_unconfirmed,
-                    providers,
-                )
-            }
         }
 
         private fun describe(cleanup: CleanupResult.Failed): String =
