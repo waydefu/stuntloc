@@ -38,9 +38,9 @@ class ConsoleWiringTest {
     fun `start pushes the requested target while its write is pending, the stored one once it failed`() {
         val requested = RequestedSettings(target = Requested(b, "s:1"))
         val pending = consoleSettings(stored, requested, status(SettingsField.Target to SettingsWrite("s:1", WritePhase.Pending)))!!
-        assertEquals(PushRequest(listOf(b), MockSource.Fixed), startTargetRequest(pending))
+        assertEquals(listOf(b), startTargetRequest(pending).points)
         val failed = consoleSettings(stored, requested, status(SettingsField.Target to SettingsWrite("s:1", WritePhase.Failed)))!!
-        assertEquals(PushRequest(listOf(a), MockSource.Fixed), startTargetRequest(failed))
+        assertEquals(PushRequest(listOf(a), MockSource.Fixed, followsTarget = true), startTargetRequest(failed))
         assertNull(consoleSettings(null, requested, status()))
     }
 
@@ -75,15 +75,29 @@ class ConsoleWiringTest {
     }
 
     @Test
-    fun `a push waiting at a gate follows the notice when its target fails to save`() {
-        val waiting = PushRequest(listOf(b), MockSource.Fixed)
-        assertEquals(PushRequest(listOf(a), MockSource.Fixed), waiting.afterTargetWriteFailed(failed = b, stored = a))
-        // Anything else waiting is not the target's push.
-        val route = PushRequest(listOf(b, a), MockSource.Route, 2.0, true, "x")
-        assertSame(route, route.afterTargetWriteFailed(failed = b, stored = a))
-        val scenario = PushRequest(listOf(b), MockSource.Scenario)
-        assertSame(scenario, scenario.afterTargetWriteFailed(failed = b, stored = a))
-        val other = PushRequest(listOf(a), MockSource.Fixed)
-        assertSame(other, other.afterTargetWriteFailed(failed = b, stored = a))
+    fun `a target push waiting at a gate takes the target the console shows when it resumes`() {
+        val requested = RequestedSettings(target = Requested(b, "s:1"))
+        val waiting = startTargetRequest(consoleSettings(stored, requested, status(SettingsField.Target to SettingsWrite("s:1", WritePhase.Pending)))!!)
+        assertEquals(listOf(b), waiting.points)
+        // B failed while it waited: the notice says A, and A is pushed.
+        val failed = consoleSettings(stored, requested, status(SettingsField.Target to SettingsWrite("s:1", WritePhase.Failed)))
+        assertEquals(listOf(a), waiting.resolvedAgainst(failed).points)
+        // Then 重試儲存 saved B (a new token): B is shown, and B is pushed (PR #71 review).
+        val retried = RequestedSettings(target = Requested(b, "s:4"))
+        val saved = consoleSettings(stored, retried, status(SettingsField.Target to SettingsWrite("s:4", WritePhase.Saved)))
+        assertEquals(listOf(b), waiting.resolvedAgainst(saved).points)
+        assertEquals(waiting, waiting.resolvedAgainst(null))
+    }
+
+    @Test
+    fun `other pushes resume as asked`() {
+        val failed = consoleSettings(stored, RequestedSettings(), status())
+        for (req in listOf(
+            PushRequest(listOf(b, a), MockSource.Route, 2.0, true, "x"),
+            PushRequest(listOf(b), MockSource.Scenario),
+            PushRequest(listOf(b), MockSource.Fixed),
+        )) {
+            assertSame(req, req.resolvedAgainst(failed))
+        }
     }
 }

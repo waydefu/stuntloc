@@ -15,6 +15,11 @@ internal data class PushRequest(
     val loop: Boolean = false,
     /** File and track a route was started from, shown while it plays. */
     val label: String? = null,
+    /**
+     * Home's 開始: push the console's target. A push that waits at a gate takes the target again when it resumes, so
+     * it is whatever the console shows then — a write that failed meanwhile, a retry that saved, a new pick (#53).
+     */
+    val followsTarget: Boolean = false,
 )
 
 /**
@@ -25,11 +30,12 @@ internal fun consoleSettings(stored: Settings?, requested: RequestedSettings, st
     stored?.withRequested(requested, status)
 
 /** Home's 開始 and the debug "start": push the target the console shows. */
-internal fun startTargetRequest(settings: Settings) = PushRequest(listOf(settings.target), MockSource.Fixed)
+internal fun startTargetRequest(settings: Settings) =
+    PushRequest(listOf(settings.target), MockSource.Fixed, followsTarget = true)
 
 /**
- * A target write failed while a push of that target waits at a gate: the notice then says the next push uses the
- * stored target, so the waiting push does too, instead of resuming the value that did not save (issue #53).
+ * The push to make now: a target push uses the console's target at this moment ([current]); anything else, or no
+ * settings yet, is pushed as asked.
  */
-internal fun PushRequest.afterTargetWriteFailed(failed: LatLng, stored: LatLng): PushRequest =
-    if (source == MockSource.Fixed && points == listOf(failed)) copy(points = listOf(stored)) else this
+internal fun PushRequest.resolvedAgainst(current: Settings?): PushRequest =
+    if (followsTarget && current != null) startTargetRequest(current) else this

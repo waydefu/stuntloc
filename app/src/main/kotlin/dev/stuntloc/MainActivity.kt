@@ -52,13 +52,13 @@ import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.SettingsIssue
 import dev.stuntloc.data.Requested
 import dev.stuntloc.data.RequestedSettings
+import dev.stuntloc.data.failed
 import dev.stuntloc.data.Settings as ConsoleSettings
 import androidx.compose.runtime.SideEffect
 import dev.stuntloc.data.retryable
 import dev.stuntloc.data.SettingsField
 import dev.stuntloc.data.SettingsSession
 import dev.stuntloc.data.SettingsStore
-import dev.stuntloc.data.failed
 import dev.stuntloc.data.requestedFromSaved
 import dev.stuntloc.data.toSaved
 import dev.stuntloc.geo.LatLng
@@ -98,8 +98,17 @@ class MainActivity : ComponentActivity() {
      */
     private var pending: PushRequest? = null
 
-    /** The settings the console last showed (see [consoleSettings]); null until the store has loaded. */
-    private var currentSettings: ConsoleSettings? = null
+    /** What the console was last composed from; with the live write status, [currentSettings] rebuilds it. */
+    private var latestStored: ConsoleSettings? = null
+    private var latestRequested = RequestedSettings()
+
+    /**
+     * The settings the console shows, with the write status read now rather than at the last composition: a write
+     * can fail while the Activity is stopped (a gate's settings page in front), and onResume pushes before the
+     * console recomposes (PR #71 review).
+     */
+    private val currentSettings: ConsoleSettings?
+        get() = consoleSettings(latestStored, latestRequested, settingsSession.status.value)
     private var awaitingDevOptions = false
 
     /**
@@ -163,7 +172,11 @@ class MainActivity : ComponentActivity() {
                     )
                 }.getOrNull()
                 if (source != null && point != null) {
-                    pending = PushRequest(listOf(point), source)
+                    pending = PushRequest(
+                        listOf(point),
+                        source,
+                        followsTarget = savedInstanceState.getBoolean(STATE_PENDING_FOLLOWS_TARGET, false),
+                    )
                 }
             }
             if (MockStateHolder.state.value.isGateState() && pending == null) {
@@ -189,13 +202,9 @@ class MainActivity : ComponentActivity() {
                 requested = requested.copy(loopRoute = Requested(loop, token))
             }
             val settings = consoleSettings(stored, requested, settingsWriteStatus)
-            SideEffect { currentSettings = settings }
-            // A push waiting at a gate follows the notice when its target fails to save (issue #53).
-            val targetWrite = settingsWriteStatus[SettingsField.Target]
-            LaunchedEffect(targetWrite) {
-                val failed = requested.target?.takeIf { it.failed(targetWrite) } ?: return@LaunchedEffect
-                val storedTarget = stored?.target ?: return@LaunchedEffect
-                pending = pending?.afterTargetWriteFailed(failed.value, storedTarget)
+            SideEffect {
+                latestStored = stored
+                latestRequested = requested
             }
             StuntLocTheme(settings?.glowLevel ?: GlowLevel.Standard) {
                 val state by MockStateHolder.state.collectAsStateWithLifecycle()
@@ -302,6 +311,7 @@ class MainActivity : ComponentActivity() {
         pending?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
+            outState.putBoolean(STATE_PENDING_FOLLOWS_TARGET, req.followsTarget)
             outState.putDouble(STATE_PENDING_LAT, point.lat)
             outState.putDouble(STATE_PENDING_LON, point.lon)
         }
@@ -369,7 +379,8 @@ class MainActivity : ComponentActivity() {
      * the permission. So a service that discovers a missing permission has no safe way out; the activity has to
      * catch it first.
      */
-    private fun push(request: PushRequest) {
+    private fun push(asked: PushRequest) {
+        val request = asked.resolvedAgainst(currentSettings)
         val current = MockStateHolder.state.value
         if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return
         pending = request
@@ -590,6 +601,7 @@ class MainActivity : ComponentActivity() {
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
+        private const val STATE_PENDING_FOLLOWS_TARGET = "pending_follows_target"
         private const val STATE_FINE_REFUSAL = "fine_refusal"
         private const val STATE_PENDING_LAT = "pending_lat"
         private const val STATE_PENDING_LON = "pending_lon"
