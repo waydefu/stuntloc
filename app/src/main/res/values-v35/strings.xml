@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 15+ calls approximate location 大概位置 in zh-TW; 12–14 say 概略位置 (AOSP PermissionController
+         values-zh-rTW, android12/14/15-release; issue #58). Keep the wording of the dialog the user will see. -->
+    <string name="need_permission_approximate">目前只允許「大概位置」，推送模擬位置需要「精確位置」。按「授予權限」，再選「改用精確位置」。</string>
+</resources>
