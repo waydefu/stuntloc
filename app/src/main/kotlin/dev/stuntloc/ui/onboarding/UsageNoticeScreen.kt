@@ -84,7 +84,7 @@ fun UsageNoticeScreen(
     BoxWithConstraints(modifier.fillMaxSize().background(StuntColors.Background).blockOverlayTouch()) {
         val compact = maxHeight < 520.dp
         val scrollWhole = maxHeight < 480.dp || fontScale > 1.3f ||
-            (compact && (readIoError || writeError || state.isStoppable() || state is MockState.Stopping))
+            (compact && (readIoError || writeError || state.isStoppable() || state is MockState.Stopping || state.needsCleanup))
         val outerModifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
