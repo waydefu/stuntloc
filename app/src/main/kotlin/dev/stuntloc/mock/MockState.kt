@@ -86,6 +86,19 @@ object MockStateHolder {
     private val _state = MutableStateFlow<MockState>(MockState.Idle)
     val state: StateFlow<MockState> = _state.asStateFlow()
 
+    private val _cleanupConfirmedAtMs = MutableStateFlow(0L)
+
+    /**
+     * `elapsedRealtime` of the last cleanup retry that confirmed every provider removed, 0 if none. The home screen
+     * shows a short confirmation from it: without one, the key that said 重試清理 silently became 開始 and a second
+     * tap started a new push (seen on the device, 2026-12-15).
+     */
+    val cleanupConfirmedAtMs: StateFlow<Long> = _cleanupConfirmedAtMs.asStateFlow()
+
+    internal fun noteCleanupConfirmed(elapsedMs: Long) {
+        _cleanupConfirmedAtMs.value = elapsedMs
+    }
+
     /**
      * Guards [run] together with the transitions that advance it. Accepting a start or a stop and invalidating the
      * previous run's publishes must be one step: the service only learns of the request later (`onStartCommand` /

@@ -1,5 +1,6 @@
 package dev.stuntloc.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +65,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -149,8 +153,10 @@ fun HomeScreen(
     onRetryStyle: (() -> Unit)? = null,
     animationsActive: Boolean = true,
     onMapInsets: (PaddingValues) -> Unit = {},
+    cleanupConfirmedAtMs: Long = 0L,
 ) {
     val running = state as? MockState.Running
+    val cleanupConfirmed = rememberCleanupConfirmation(state, cleanupConfirmedAtMs)
     val live = running != null && rememberIsResumed() && animationsActive
     val motion = rememberRunningMotion(running != null && animationsActive)
     val elapsedNowMs = rememberMonotonicElapsedMs(running != null && animationsActive)
@@ -186,10 +192,10 @@ fun HomeScreen(
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
         val compact = maxHeight < 600.dp || maxWidth < 352.dp || density.fontScale > 1.3f
         val alerts = @Composable { m: Modifier ->
-            Alerts(state, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m)
+            Alerts(state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m)
         }
         val mainKey = @Composable { m: Modifier ->
-            MainKey(state, onStart, onStop, onRequestPermission, onOpenLocationSettings, onOpenDevOptions, m)
+            MainKey(state, cleanupConfirmed, onStart, onStop, onRequestPermission, onOpenLocationSettings, onOpenDevOptions, m)
         }
         val mapFailed = mapState == null && styleError != null
 
@@ -263,7 +269,8 @@ private fun Hud(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?
             PushFreshness.Stale -> stringResource(R.string.push_stale_age, badge?.staleAgeSeconds ?: 0L)
             else -> stringResource(if (state.verified) R.string.strip_running_ok else R.string.strip_running_unverified)
         }
-        is MockState.Failed -> stringResource(R.string.strip_failed)
+        // The alert card below already shows the reason, and this plate is not a button: no "點此查看" here.
+        is MockState.Failed -> stringResource(if (state.needsCleanup) R.string.status_cleanup_unconfirmed else R.string.hud_failed)
         MockState.NeedLocationPermission,
         MockState.NeedLocationEnabled,
         MockState.NeedDevOptionsSelection,
@@ -498,6 +505,7 @@ private fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
 @Composable
 private fun Alerts(
     state: MockState,
+    cleanupConfirmed: CleanupConfirmation?,
     backgroundRestricted: Boolean,
     onAllowBackground: () -> Unit,
     notificationMissing: Boolean,
@@ -508,18 +516,22 @@ private fun Alerts(
         MockState.NeedLocationPermission -> stringResource(R.string.need_permission) to StuntColors.Pending
         MockState.NeedLocationEnabled -> stringResource(R.string.need_location_enabled) to StuntColors.Pending
         MockState.NeedDevOptionsSelection -> stringResource(R.string.need_dev_options) to StuntColors.Pending
-        is MockState.Failed -> stringResource(R.string.failed_prefix, state.reason) to StuntColors.Failed
+        // An unconfirmed cleanup is a warning with a fix the user can do, not a failure: no 失敗 prefix, not red.
+        is MockState.Failed -> if (state.needsCleanup) {
+            state.reason to StuntColors.Pending
+        } else {
+            stringResource(R.string.failed_prefix, state.reason) to StuntColors.Failed
+        }
         MockState.Idle, MockState.Starting, MockState.Stopping, is MockState.Running -> null
     }
-    val quip = when (state) {
-        MockState.Idle -> CopyCatalog.quip(QuipContext.IDLE).text
-        MockState.NeedLocationPermission,
-        MockState.NeedLocationEnabled,
-        MockState.NeedDevOptionsSelection,
-        -> CopyCatalog.quip(QuipContext.PERMISSION_DENIED).text
-        MockState.Starting, MockState.Stopping, is MockState.Running, is MockState.Failed -> null
-    }
+    // Only the idle screen gets a quip: under a gate's instruction a joke reads as part of it (device, 2026-12-15).
+    val quip = if (state == MockState.Idle && cleanupConfirmed == null) CopyCatalog.quip(QuipContext.IDLE).text else null
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (cleanupConfirmed != null) {
+            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                AlertCard(stringResource(R.string.cleanup_confirmed), StuntColors.Running)
+            }
+        }
         if (message != null) {
             // A failure is never clipped: an unconfirmed cleanup carries both the reason the run ended and how to
             // restore location, and the last line is the instruction (issue #46 review).
@@ -652,6 +664,7 @@ private fun StyleError(message: String, onRetry: (() -> Unit)?, modifier: Modifi
 @Composable
 private fun MainKey(
     state: MockState,
+    cleanupConfirmed: CleanupConfirmation?,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRequestPermission: () -> Unit,
@@ -668,8 +681,12 @@ private fun MainKey(
         MockState.Idle, MockState.Starting, MockState.Stopping, is MockState.Running -> null
     }
     val stoppable = state.isStoppable()
-    val disabled = state is MockState.Stopping
-    val label = if (gate != null) {
+    // Right after a confirmed retry the key that said 重試清理 would be 開始 under the same thumb: it waits a moment.
+    val locked = gate == null && !stoppable && cleanupConfirmed == CleanupConfirmation.Locked
+    val disabled = state is MockState.Stopping || locked
+    val label = if (locked) {
+        stringResource(R.string.cleanup_confirmed_key)
+    } else if (gate != null) {
         "▶ " + stringResource(gate.first)
     } else {
         stringResource(
@@ -710,9 +727,10 @@ private fun MainKey(
             style = MainKeyStyle,
             color = ink,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            // One line: two lines broke the label mid-word (開啟開發人／員選項, device 2026-12-15). Labels are kept
+            // short; at large fonts they shrink rather than wrap.
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            // Gate fixes are long ("▶ 開啟開發人員選項"): shrink at large fonts rather than cut.
             autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MainKeyStyle.fontSize),
         )
     }
@@ -805,6 +823,38 @@ private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) ->
     }
 }
 
+/** How long after a confirmed cleanup retry the home screen says so, and the first part of it the main key waits. */
+internal const val CLEANUP_CONFIRMED_SHOW_MS = 6_000L
+internal const val CLEANUP_CONFIRMED_LOCK_MS = 1_500L
+
+internal enum class CleanupConfirmation { Locked, Shown }
+
+/** Where the confirmation of a retry at [confirmedAtMs] is at [nowMs] (both `elapsedRealtime`); null once over. */
+internal fun cleanupConfirmation(state: MockState, confirmedAtMs: Long, nowMs: Long): CleanupConfirmation? {
+    if (confirmedAtMs <= 0L || state != MockState.Idle) return null
+    val age = nowMs - confirmedAtMs
+    return when {
+        age < 0L -> null
+        age < CLEANUP_CONFIRMED_LOCK_MS -> CleanupConfirmation.Locked
+        age < CLEANUP_CONFIRMED_SHOW_MS -> CleanupConfirmation.Shown
+        else -> null
+    }
+}
+
+@Composable
+private fun rememberCleanupConfirmation(state: MockState, confirmedAtMs: Long): CleanupConfirmation? {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(state, confirmedAtMs) {
+        now = SystemClock.elapsedRealtime()
+        while (cleanupConfirmation(state, confirmedAtMs, now) != null) {
+            val age = now - confirmedAtMs
+            delay(if (age < CLEANUP_CONFIRMED_LOCK_MS) CLEANUP_CONFIRMED_LOCK_MS - age else CLEANUP_CONFIRMED_SHOW_MS - age)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    return cleanupConfirmation(state, confirmedAtMs, now)
+}
+
 private fun MockState.toStatus(): StuntStatus = when (this) {
     MockState.Idle -> StuntStatus.Idle
     MockState.Starting,
@@ -814,7 +864,7 @@ private fun MockState.toStatus(): StuntStatus = when (this) {
     MockState.NeedDevOptionsSelection,
     -> StuntStatus.Pending
     is MockState.Running -> if (verified) StuntStatus.Running else StuntStatus.Pending
-    is MockState.Failed -> StuntStatus.Failed
+    is MockState.Failed -> if (needsCleanup) StuntStatus.Pending else StuntStatus.Failed
 }
 
 private fun MockSource.labelRes(): Int = when (this) {

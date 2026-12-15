@@ -27,11 +27,11 @@
 
     <!-- Gate states. Each says what is wrong and offers the one action that fixes it. -->
     <string name="need_permission">需要定位權限。前景服務的 location 類型在取得權限前無法啟動。</string>
-    <string name="need_permission_action">授予定位權限</string>
+    <string name="need_permission_action">授予權限</string>
     <string name="need_location_enabled">系統定位服務沒開，推送出去也沒有人收得到。</string>
-    <string name="need_location_enabled_action">開啟定位服務</string>
-    <string name="need_dev_options">還沒被選為模擬位置應用程式。推送會被系統靜默丟掉——這是實際推一筆讀回來驗證出來的，不是靠例外判斷。</string>
-    <string name="need_dev_options_action">開啟開發人員選項</string>
+    <string name="need_location_enabled_action">開啟定位</string>
+    <string name="need_dev_options">系統還沒把「替身」設為模擬位置應用程式，推送的位置會被丟掉。按「開發選項」，在開發人員選項的「模擬位置應用程式」選「替身」。</string>
+    <string name="need_dev_options_action">開發選項</string>
     <string name="failed_prefix">失敗：%1$s</string>
     <string name="failed_fgs_not_allowed">系統目前不允許啟動定位前景服務，請切回 App 畫面後再試。</string>
     <string name="failed_security">缺少啟動定位前景服務所需的系統權限。</string>
@@ -41,6 +41,10 @@
     <string name="cleanup_still_unconfirmed">重試後仍無法確認系統定位已恢復（%1$s）。請確認開發人員選項的模擬位置應用程式是「替身」，再按「重試清理」。</string>
     <string name="strip_cleanup_unconfirmed">推送已停止 · 定位恢復未確認</string>
     <string name="cleanup_retry">重試清理</string>
+    <string name="cleanup_confirmed">定位已恢復：模擬來源都已移除。</string>
+    <string name="cleanup_confirmed_key">✓ 已恢復</string>
+    <string name="status_cleanup_unconfirmed">定位恢復未確認</string>
+    <string name="hud_failed">推送失敗</string>
     <string name="failed_pending_cancelled">待執行的定位請求已取消，請重新確認並開始推送。</string>
 
     <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
