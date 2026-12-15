@@ -4,6 +4,7 @@ import dev.stuntloc.R
 import dev.stuntloc.mock.MockState
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** Issue #44: the permission gate says what is missing and offers the fix that still works. */
@@ -46,9 +47,29 @@ class PermissionHelpTest {
     }
 
     @Test
-    fun `the same ambiguous refusal again, or one too fast for a person, is blocked`() {
-        assertEquals(FineRefusal.Blocked, after(previous = FineRefusal.Suspect))
+    fun `one too fast for a person is blocked`() {
         assertEquals(FineRefusal.Blocked, after(answeredInMs = 80))
+        assertEquals(FineRefusal.Blocked, after(answeredInMs = 80, previous = FineRefusal.Likely))
+    }
+
+    @Test
+    fun `the same ambiguous refusal again is only likely - Back twice looks the same (issue 58)`() {
+        val second = after(previous = FineRefusal.Suspect)
+        assertEquals(FineRefusal.Likely, second)
+        assertEquals(FineRefusal.Likely, after(previous = second))
+        for (coarse in listOf(false, true)) {
+            val help = permissionHelp(coarseGranted = coarse, fineRefusal = second)
+            assertEquals(PermissionHelp.ProbablyBlocked, help)
+            assertEquals(R.string.need_permission_probably_blocked, help.messageRes())
+            assertEquals(R.string.need_permission_settings_action, help.actionRes())
+        }
+        assertTrue(second.opensSettings)
+    }
+
+    @Test
+    fun `blocked stays blocked through further ambiguous refusals, and only it and likely open settings`() {
+        assertEquals(FineRefusal.Blocked, after(previous = FineRefusal.Blocked))
+        assertEquals(listOf(false, false, true, true), FineRefusal.entries.map { it.opensSettings })
     }
 
     @Test

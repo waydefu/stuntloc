@@ -69,6 +69,7 @@ import dev.stuntloc.ui.StuntActions
 import dev.stuntloc.ui.StuntApp
 import dev.stuntloc.ui.FineRefusal
 import dev.stuntloc.ui.fineRefusalAfter
+import dev.stuntloc.ui.opensSettings
 import dev.stuntloc.ui.permissionHelp
 import dev.stuntloc.ui.components.SegmentedLoader
 import dev.stuntloc.ui.components.ActiveRunStopBanner
@@ -154,6 +155,10 @@ class MainActivity : ComponentActivity() {
             awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
             fineRefusal = savedInstanceState.getString(STATE_FINE_REFUSAL)
                 ?.let { name -> FineRefusal.entries.firstOrNull { it.name == name } } ?: FineRefusal.None
+            // A request still open when the process was killed answers after the restore: its baseline must survive
+            // too, or a second refusal reads as a first (issue #58). elapsedRealtime counts from boot, not process.
+            fineRationaleBefore = savedInstanceState.getBoolean(STATE_FINE_RATIONALE_BEFORE, false)
+            fineAskedAtMs = savedInstanceState.getLong(STATE_FINE_ASKED_AT_MS, 0L)
             refreshCapabilities()
             val sourceName = savedInstanceState.getString(STATE_PENDING_SOURCE)
             if (sourceName != null &&
@@ -295,6 +300,8 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_AWAITING_DEV_OPTIONS, awaitingDevOptions)
         outState.putString(STATE_FINE_REFUSAL, fineRefusal.name)
+        outState.putBoolean(STATE_FINE_RATIONALE_BEFORE, fineRationaleBefore)
+        outState.putLong(STATE_FINE_ASKED_AT_MS, fineAskedAtMs)
         pending?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
@@ -476,7 +483,7 @@ class MainActivity : ComponentActivity() {
      * no longer shows did nothing at all.
      */
     private fun fixPermission() {
-        if (fineRefusal == FineRefusal.Blocked) {
+        if (fineRefusal.opensSettings) {
             open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         } else {
             requestPermissions()
@@ -586,6 +593,8 @@ class MainActivity : ComponentActivity() {
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
         private const val STATE_FINE_REFUSAL = "fine_refusal"
+        private const val STATE_FINE_RATIONALE_BEFORE = "fine_rationale_before"
+        private const val STATE_FINE_ASKED_AT_MS = "fine_asked_at_ms"
         private const val STATE_PENDING_LAT = "pending_lat"
         private const val STATE_PENDING_LON = "pending_lon"
     }
