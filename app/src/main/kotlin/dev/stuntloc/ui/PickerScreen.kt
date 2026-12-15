@@ -95,6 +95,7 @@ fun PickerScreen(
     onRetryStyle: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     targetWrite: SettingsWrite? = null,
+    onRetryWrite: () -> Unit = {},
     animationsActive: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
@@ -385,12 +386,16 @@ fun PickerScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 if (targetWrite?.phase == WritePhase.Failed) {
-                    // The failed value no longer counts (issue #41): say which target does, and how to try again.
+                    // The failed value no longer counts (issue #41): say which target does, and resubmit the one that
+                    // failed rather than the map centre, which may have moved or have no map at all.
                     Text(
                         stringResource(R.string.target_write_failed, settings.target.format()),
                         style = UnitStyle,
                         color = StuntColors.Failed,
                     )
+                    Spacer(Modifier.height(6.dp))
+                    EfButton(stringResource(R.string.settings_write_retry), onClick = onRetryWrite)
+                    Spacer(Modifier.height(6.dp))
                 } else if (targetWrite?.phase == WritePhase.Pending ||
                     (matchingWrite?.phase == WritePhase.Saved && savedName == null)) {
                     Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)

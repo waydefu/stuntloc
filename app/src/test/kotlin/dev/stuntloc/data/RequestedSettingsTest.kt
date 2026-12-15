@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** Issue #41: what a push reads is what the user last asked for, not what the store has re-emitted so far. */
@@ -73,6 +75,24 @@ class RequestedSettingsTest {
     @Test
     fun `nothing requested leaves every field as stored`() {
         assertEquals(stored, stored.withRequested(RequestedSettings(), status()))
+    }
+
+    @Test
+    fun `only a request whose own write failed is retried`() {
+        val r = Requested(b, "s:1")
+        assertTrue(r.failed(SettingsWrite("s:1", WritePhase.Failed)))
+        assertFalse(r.failed(SettingsWrite("s:1", WritePhase.Pending)))
+        assertFalse(r.failed(SettingsWrite("s:2", WritePhase.Failed)))
+        assertFalse((null as Requested<LatLng>?).failed(SettingsWrite("s:1", WritePhase.Failed)))
+    }
+
+    @Test
+    fun `a request survives Activity recreation and a malformed bundle is ignored`() {
+        val full = RequestedSettings(Requested(b, "s:1"), Requested(50.0, "s:2"), Requested(true, "s:3"))
+        assertEquals(full, requestedFromSaved(full.toSaved()))
+        assertEquals(RequestedSettings(), requestedFromSaved(RequestedSettings().toSaved()))
+        assertEquals(RequestedSettings(), requestedFromSaved(listOf(1, 2)))
+        assertEquals(RequestedSettings(), requestedFromSaved(listOf(999.0, 0.0, "s:1", null, null, null, null)))
     }
 
     @Test

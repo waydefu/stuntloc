@@ -112,8 +112,9 @@
     <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值。</string>
     <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
     <string name="settings_write_pending">正在儲存設定…</string>
-    <string name="target_write_failed">目標沒有存到，仍使用 %1$s。再按一次「設為目標」重試。</string>
-    <string name="playback_write_failed">播放設定沒有存到，下方顯示的是仍在使用的值。再選一次重試。</string>
+    <string name="target_write_failed">目標沒有存到，下次推送會用 %1$s。</string>
+    <string name="playback_write_failed">播放設定沒有存到，下次播放會用下方顯示的值。</string>
+    <string name="settings_write_retry">重試儲存</string>
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_saved_status">地圖樣式網址已更新。</string>
