@@ -6,6 +6,7 @@ import android.location.Geocoder
 import android.os.Build
 import dev.stuntloc.geo.LatLng
 import java.io.IOException
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -167,16 +168,19 @@ internal fun placeFrom(
 }
 
 /**
- * "70號", "70", "No. 70", "#70", "12巷3弄5號", "5之1號", "70號之1", "70號3樓", "70號B1", "3F", "７０號": a number on a
- * street, not the name of a place. Full-width digits count as digits and any whitespace is ignored (PR #68 review).
- * Short all-digit names ("101", "7-11") also match; such a result is titled by the query instead, address below.
+ * "70號", "70", "No. 70", "#70", "12巷3弄5號", "5之1號", "70號之1", "70號3樓", "70號B1", "70A號", "3F", "B1", "７０號": a
+ * number on a street, not the name of a place. Text is NFKC-normalised first, so full-width digits, letters and
+ * symbols ("３Ｆ", "５－１號", "Ｎｏ．７０") read as their ASCII forms, and any whitespace is ignored. A letter after the
+ * number counts only before 號/番地, so names like "3M", "24H" or "5G" stay names (PR #68 review). Short all-digit
+ * names ("101", "7-11") still match; such a result is titled by the query instead, address below.
  */
 internal fun looksLikeHouseNumber(text: String): Boolean {
-    val compact = text.filterNot { it.isWhitespace() }.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")
+    val compact = Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot { it.isWhitespace() }
     return HOUSE_NUMBER.matches(compact) || FLOOR_ONLY.matches(compact)
 }
 
-private val HOUSE_NUMBER =
-    Regex("""(?i)(no\.?|#)?(\d+(巷|弄|之|-))*\d+[a-z]?(號|号|番地)?(之\d+)?(b\d+|\d+(樓|楼|f)(之\d+)?)?""")
+private val HOUSE_NUMBER = Regex(
+    """(?i)(no\.?|#)?(\d+(巷|弄|之|-))*\d+([a-z]?(號|号|番地))?(之\d+)?(b\d+f?|\d+(樓|楼|f)(之\d+)?)?""",
+)
 
-private val FLOOR_ONLY = Regex("""(?i)(b?\d+(樓|楼|f))""")
+private val FLOOR_ONLY = Regex("""(?i)b\d+f?|b?\d+(樓|楼|f)""")
