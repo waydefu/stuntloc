@@ -36,6 +36,15 @@ class SwitchContrastTest {
     }
 
     @Test
+    fun `off is far darker than on, not only a different hue`() {
+        // A light grey would pass the grey and 3:1 checks yet sit next to the lemon "on" at about 1.1:1 (PR #66 review).
+        for (ink in inks) {
+            val c = contrast(StuntColors.Brand, switchOffColours(ink).thumb)
+            assertTrue(c >= 2.0, "on vs off thumb is ${"%.2f".format(c)}:1")
+        }
+    }
+
+    @Test
     fun `on track is at least 3 to 1 on every panel fill`() {
         for (ink in inks) assertTrue(contrast(StuntColors.Brand, ink.fill) >= 3.0)
     }

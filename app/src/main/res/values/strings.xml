@@ -243,4 +243,6 @@
     <string name="console_stopping">停止中…</string>
     <string name="console_back_home">返回首頁</string>
     <string name="strip_nav_description">返回首頁：%1$s，%2$s</string>
+    <string name="strip_push_count">已推 %1$s 筆</string>
+    <string name="strip_nav_description_push">返回首頁：%1$s，%2$s，%3$s</string>
 </resources>
