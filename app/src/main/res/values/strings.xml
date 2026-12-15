@@ -39,6 +39,7 @@
     <string name="failed_start_runtime">啟動定位服務失敗：%1$s</string>
     <string name="cleanup_unconfirmed">推送已停止，但無法確認系統定位已恢復（%1$s 的模擬來源可能還在）。請到開發人員選項重新選擇「替身」為模擬位置應用程式，再按「重試清理」。</string>
     <string name="cleanup_still_unconfirmed">重試後仍無法確認系統定位已恢復（%1$s）。請確認開發人員選項的模擬位置應用程式是「替身」，再按「重試清理」。</string>
+    <string name="strip_cleanup_unconfirmed">推送已停止 · 定位恢復未確認</string>
     <string name="cleanup_retry">重試清理</string>
     <string name="failed_pending_cancelled">待執行的定位請求已取消，請重新確認並開始推送。</string>
 

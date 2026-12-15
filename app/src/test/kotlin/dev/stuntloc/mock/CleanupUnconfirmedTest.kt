@@ -4,6 +4,7 @@ import android.location.LocationManager
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -64,5 +65,52 @@ class CleanupUnconfirmedTest {
         assertFalse(MockState.Idle.needsCleanup)
         assertFalse(MockState.NeedDevOptionsSelection.needsCleanup)
         assertFalse(MockState.Failed("x").needsCleanup)
+    }
+
+    @Test
+    fun `a confirmed cleanup is Confirmed whatever the obligation`() {
+        for (obligation in listOf(true, false)) {
+            assertEquals(
+                CleanupOutcome.Confirmed,
+                MockService.cleanupOutcome(CleanupResult.Cleaned, obligation, MockState.Stopping, ::text),
+            )
+        }
+    }
+
+    @Test
+    fun `no obligation means no alarm - first run never granted, or startup without the marker`() {
+        // onDestroy after a start refused at the AppOp check: providersStarted false, no marker.
+        assertEquals(
+            CleanupOutcome.NothingToClean,
+            MockService.cleanupOutcome(failed, obligation = false, MockState.NeedDevOptionsSelection, ::text),
+        )
+        // Application.onCreate with no marker from an earlier run.
+        assertEquals(
+            CleanupOutcome.NothingToClean,
+            MockService.cleanupOutcome(failed, obligation = false, MockState.Idle, ::text),
+        )
+    }
+
+    @Test
+    fun `an obligation turns an unconfirmed removal into the needsCleanup state`() {
+        val outcome = MockService.cleanupOutcome(failed, obligation = true, MockState.NeedDevOptionsSelection, ::text)
+        val state = assertInstanceOf(CleanupOutcome.Unconfirmed::class.java, outcome).state
+        assertTrue(state.needsCleanup)
+        assertEquals("FIRST gps、network", state.reason)
+    }
+
+    @Test
+    fun `a retry that fails again reports a retried notice`() {
+        val first = MockService.cleanupUnconfirmed(MockState.Stopping, failed, ::text)
+        val outcome = MockService.cleanupOutcome(failed, obligation = true, first, ::text)
+        assertEquals("RETRY gps、network", assertInstanceOf(CleanupOutcome.Unconfirmed::class.java, outcome).state.reason)
+    }
+
+    @Test
+    fun `a start the service adopts replaces needsCleanup - the marker, not this state, keeps the obligation`() {
+        MockStateHolder.set(MockState.Failed("x", needsCleanup = true))
+        assertFalse(MockStateHolder.tryStart())
+        MockStateHolder.adoptRun()
+        assertEquals(MockState.Starting, MockStateHolder.state.value)
     }
 }

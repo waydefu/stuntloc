@@ -22,6 +22,18 @@ sealed interface CleanupResult {
     data class Failed(val failures: Map<String, Throwable>) : CleanupResult
 }
 
+/** What a cleanup attempt means for the UI; decided by `MockService.cleanupOutcome`. */
+internal sealed interface CleanupOutcome {
+    /** Every provider is confirmed gone: clear the persistent marker. */
+    data object Confirmed : CleanupOutcome
+
+    /** Providers may still be registered: show [state] and keep the marker. */
+    data class Unconfirmed(val state: MockState.Failed) : CleanupOutcome
+
+    /** Removal unconfirmed, but nothing of ours could be registered: log only. */
+    data object NothingToClean : CleanupOutcome
+}
+
 /** Snapshot of the last known GPS location used by [MockProbe] to verify a push. */
 internal data class Readback(
     val lat: Double,

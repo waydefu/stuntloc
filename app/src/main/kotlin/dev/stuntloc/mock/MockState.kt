@@ -129,6 +129,12 @@ object MockStateHolder {
      *
      * Normally the activity already moved to [MockState.Starting] through [tryStart] and this adopts that run. A
      * start that reaches the service any other way begins a run of its own here.
+     *
+     * That includes replacing [MockState.needsCleanup], which [tryStart] refuses: a start accepted while the old
+     * service was still being destroyed can land after its unconfirmed cleanup was published. This is safe because
+     * the obligation lives in the service's persistent cleanup marker, not in this state: if the new run is refused
+     * at the AppOp check, its own teardown publishes the unconfirmed cleanup again; if it is granted, it registers the
+     * same two providers and its stop removes them.
      */
     internal fun adoptRun(): Long = synchronized(lock) {
         if (_state.value !is MockState.Starting) {
