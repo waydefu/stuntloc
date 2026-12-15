@@ -317,19 +317,20 @@ private fun PushArc(pushCount: Long, lit: Color, dim: Color) {
  * metres, never km: the edge points sit 1 m either side of the boundary, and a km label rounded to 10 m showed both
  * as the same "2.00 km" (issue #43). One format at every size, two decimals with thousands separators: switching
  * from 0.01 m to 0.1 m at 1 km put "99.00 m" beside "50,000.0 m" on one screen and showed 999.995 as "1000.00 m"
- * (issue #62); two decimals also keep an inside edge of a radius just over 1 m apart from the centre's 0.
+ * (issue #62). Two decimals keep an inside edge apart from the centre's 0.00 m for radii from about 1.005 m; a
+ * radius closer than that to the 1 m margin shows both as 0.00 m (the other cards still differ).
  */
 internal fun distanceLabel(metres: Double): String = String.format(Locale.ROOT, "%,.2f m", metres)
 
 /**
  * Why the typed radius cannot be used, or null if it can. Parsed exactly as the screen parses it. An empty field
- * asks for a value instead of saying it is too small (issue #62); text that is not a finite number, "Infinity" and
- * "NaN" included, is "not a number".
+ * asks for a value instead of saying it is too small (issue #62); text that is not a number, NaN included, is "not a
+ * number". A number too big for a Double ("1e400") parses to Infinity and is "too large", as it is (PR #66 review).
  */
 @StringRes
 internal fun radiusErrorRes(text: String): Int? {
     if (text.isBlank()) return R.string.scenario_radius_empty
-    val value = text.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return R.string.scenario_radius_not_number
+    val value = text.toDoubleOrNull()?.takeIf { !it.isNaN() } ?: return R.string.scenario_radius_not_number
     return when {
         isValidScenarioRadius(value) -> null
         value > MAX_RADIUS_METRES -> R.string.scenario_radius_too_large
