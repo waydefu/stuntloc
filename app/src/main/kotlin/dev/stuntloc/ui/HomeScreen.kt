@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -238,7 +239,7 @@ fun HomeScreen(
                     }
                 } else {
                     FocusDot(pulse, Modifier.fillMaxSize())
-                    CoordTag(shown, latest = running != null, Modifier.align(Alignment.Center).offset(y = 28.dp))
+                    CoordTag(shown, latest = running != null, Modifier.belowMapCentre())
                 }
                 if (!compact) alerts(Modifier.align(Alignment.TopCenter))
             }
@@ -496,25 +497,34 @@ private fun FocusDot(pulse: Animatable<Float, AnimationVector1D>, modifier: Modi
     )
 }
 
-/** Under the dot: the latest pushed coordinates while running, the target otherwise. */
+/**
+ * Under the dot: the latest pushed coordinates while running, the target otherwise.
+ *
+ * Label, latitude and longitude wrap as three pieces: at large font sizes the one line does not fit a phone and
+ * the longitude's last digits were cut off (issue #39). Each number stays whole, sign and six decimals; the
+ * coordinate is read out as one value.
+ */
 @Composable
-private fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
-    Row(
+internal fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
+    val lat = shown.formatLat()
+    val lon = shown.formatLon()
+    FlowRow(
         modifier
             .testTag("home_coord_tag")
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) { contentDescription = "$lat, $lon" }
             .clip(PillShape)
             .background(HudFill)
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(if (latest) R.string.band_latest else R.string.band_target),
             style = CellHeadStyle,
             color = StuntColors.TextSecondary,
         )
-        Spacer(Modifier.width(6.dp))
-        DigitRoll("${shown.formatLat()}, ${shown.formatLon()}", CoordStyle, StuntColors.TextPrimary, Modifier.graphicsLayer())
+        DigitRoll("$lat,", CoordStyle, StuntColors.TextPrimary, Modifier.testTag("home_coord_lat").graphicsLayer(), describe = false)
+        DigitRoll(lon, CoordStyle, StuntColors.TextPrimary, Modifier.testTag("home_coord_lon").graphicsLayer(), describe = false)
     }
 }
 
@@ -930,6 +940,20 @@ private val ARC_TOP = 6.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp
+
+/** From the map's centre to the top of the coordinate tag: the dot's rim (8dp) and a gap, as the 1x tag always sat. */
+private val COORD_TAG_GAP = 17.dp
+
+/**
+ * Fills the map and puts the content's TOP a fixed gap below the centre, horizontally centred. Centring the tag and
+ * offsetting it (as before) let a tag wrapped to two rows at large font grow upward over the dot (PR #59 review).
+ */
+internal fun Modifier.belowMapCentre(): Modifier = fillMaxSize().layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((constraints.maxWidth - placeable.width) / 2, constraints.maxHeight / 2 + COORD_TAG_GAP.roundToPx())
+    }
+}
 private val PULSE_RADIUS = 44.dp
 private const val PULSE_MS = 900
 private const val METER_CELLS = 8
