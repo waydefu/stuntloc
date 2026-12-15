@@ -48,10 +48,12 @@ fun DigitRoll(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    /** False when a parent reads the value out as a whole (a coordinate split over two rolls, issue #39). */
+    describe: Boolean = true,
 ) {
     val tabularStyle = style.copy(fontFeatureSettings = "tnum")
     val reducedMotion = rememberReducedMotion()
-    val semanticsModifier = modifier.clearAndSetSemantics { contentDescription = text }
+    val semanticsModifier = modifier.clearAndSetSemantics { if (describe) contentDescription = text }
 
     if (reducedMotion) {
         Text(

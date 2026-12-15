@@ -20,6 +20,7 @@ import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.statusColor
+import dev.stuntloc.ui.theme.statusTextColor
 import dev.stuntloc.ui.theme.StuntStatus
 
 /**
@@ -79,7 +80,7 @@ fun FlagIndicator(
         // engineers, and nobody has to flip a switch.
         Column {
             Text(label, style = ReadoutStyle, color = StuntColors.TextPrimary)
-            Text(token, style = UnitStyle, color = accent)
+            Text(token, style = UnitStyle, color = statusTextColor(status))
         }
     }
 }

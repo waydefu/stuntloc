@@ -55,6 +55,14 @@ object StuntColors {
     val Idle = Color(0xFF5C5C5C)
 }
 
+/**
+ * The colour of a status's words, as opposed to its lamp: the lamp may be dim grey when everything is stopped, but
+ * text must stay readable, so Idle's words use [StuntColors.TextSecondary] (#5C5C5C was 2.9:1, issue #39). Every
+ * value is at least 4.5:1 on [StuntColors.Surface].
+ */
+fun statusTextColor(status: StuntStatus): Color =
+    if (status == StuntStatus.Idle) StuntColors.TextSecondary else statusColor(status)
+
 /** The one accent that may be lit, given the current state. */
 enum class StuntStatus { Idle, Pending, Running, Failed }
 

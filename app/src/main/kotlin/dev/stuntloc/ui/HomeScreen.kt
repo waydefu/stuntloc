@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -496,25 +497,34 @@ private fun FocusDot(pulse: Animatable<Float, AnimationVector1D>, modifier: Modi
     )
 }
 
-/** Under the dot: the latest pushed coordinates while running, the target otherwise. */
+/**
+ * Under the dot: the latest pushed coordinates while running, the target otherwise.
+ *
+ * Label, latitude and longitude wrap as three pieces: at large font sizes the one line does not fit a phone and
+ * the longitude's last digits were cut off (issue #39). Each number stays whole, sign and six decimals; the
+ * coordinate is read out as one value.
+ */
 @Composable
-private fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
-    Row(
+internal fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
+    val lat = shown.formatLat()
+    val lon = shown.formatLon()
+    FlowRow(
         modifier
             .testTag("home_coord_tag")
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) { contentDescription = "$lat, $lon" }
             .clip(PillShape)
             .background(HudFill)
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(if (latest) R.string.band_latest else R.string.band_target),
             style = CellHeadStyle,
             color = StuntColors.TextSecondary,
         )
-        Spacer(Modifier.width(6.dp))
-        DigitRoll("${shown.formatLat()}, ${shown.formatLon()}", CoordStyle, StuntColors.TextPrimary, Modifier.graphicsLayer())
+        DigitRoll("$lat,", CoordStyle, StuntColors.TextPrimary, Modifier.testTag("home_coord_lat").graphicsLayer(), describe = false)
+        DigitRoll(lon, CoordStyle, StuntColors.TextPrimary, Modifier.testTag("home_coord_lon").graphicsLayer(), describe = false)
     }
 }
 
