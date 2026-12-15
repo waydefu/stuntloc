@@ -181,7 +181,8 @@ fun RouteScreen(
         EfPanel(index = "02", code = "PLAYBACK // RATE", title = stringResource(R.string.route_playback_title), order = 1) {
             val ink = LocalInk.current
             if (playbackWriteError) {
-                Text(stringResource(R.string.settings_issue_write_failed), style = UnitStyle, color = StuntColors.Failed)
+                // The failed value no longer counts (issue #41): the readout below is what a route will use.
+                Text(stringResource(R.string.playback_write_failed), style = UnitStyle, color = StuntColors.Failed)
             }
             if (playbackWritePending) {
                 Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)

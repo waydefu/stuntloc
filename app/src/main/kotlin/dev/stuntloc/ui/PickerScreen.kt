@@ -385,7 +385,12 @@ fun PickerScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 if (targetWrite?.phase == WritePhase.Failed) {
-                    Text(stringResource(R.string.settings_issue_write_failed), style = UnitStyle, color = StuntColors.Failed)
+                    // The failed value no longer counts (issue #41): say which target does, and how to try again.
+                    Text(
+                        stringResource(R.string.target_write_failed, settings.target.format()),
+                        style = UnitStyle,
+                        color = StuntColors.Failed,
+                    )
                 } else if (targetWrite?.phase == WritePhase.Pending ||
                     (matchingWrite?.phase == WritePhase.Saved && savedName == null)) {
                     Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
