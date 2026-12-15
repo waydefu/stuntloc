@@ -68,7 +68,6 @@ import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraPosition
@@ -101,11 +100,11 @@ fun PickerScreen(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    val searchResults = remember { SearchResults() }
+    val results = searchResults.places
     var status by remember { mutableStateOf<String?>(null) }
     var searchQuip by remember { mutableStateOf<QuipContext?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
-    var cancelledByUser by remember { mutableStateOf(false) }
     val searching = searchJob != null
     var showCoords by rememberSaveable { mutableStateOf(false) }
     var coords by rememberSaveable { mutableStateOf("") }
@@ -143,7 +142,7 @@ fun PickerScreen(
 
     fun cancelSearch() {
         val active = searchJob ?: return
-        cancelledByUser = true
+        searchResults.drop()
         active.cancel()
         searchJob = null
         status = cancelledMsg
@@ -155,40 +154,33 @@ fun PickerScreen(
         if (q.isEmpty()) return
         focus.clearFocus()
         searchJob?.cancel()
-        cancelledByUser = false
+        val ticket = searchResults.begin(q)
         status = searchingMsg
         searchQuip = QuipContext.SEARCHING
         lateinit var job: Job
         job = scope.launch {
             try {
-                when (val outcome = placeSearch.search(q)) {
+                val outcome = placeSearch.search(q)
+                // A search that was cancelled, superseded or edited away says nothing, even if its answer still came.
+                if (!searchResults.deliver(ticket, (outcome as? SearchOutcome.Found)?.places.orEmpty())) return@launch
+                when (outcome) {
                     is SearchOutcome.Found -> {
-                        results = outcome.places
                         status = null
                         searchQuip = null
                     }
                     SearchOutcome.Empty -> {
-                        results = emptyList()
                         status = noResults.replace("%s", q)
                         searchQuip = QuipContext.SEARCH_NO_RESULTS
                     }
                     SearchOutcome.TimedOut -> {
-                        results = emptyList()
                         status = timeoutMsg
                         searchQuip = QuipContext.NETWORK_TIMEOUT
                     }
                     is SearchOutcome.Error -> {
-                        results = emptyList()
                         status = failed.replace("%s", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
                         searchQuip = QuipContext.UNKNOWN_ERROR
                     }
                 }
-            } catch (e: CancellationException) {
-                if (cancelledByUser) {
-                    status = cancelledMsg
-                    searchQuip = null
-                }
-                throw e
             } finally {
                 if (searchJob === job) {
                     searchJob = null
@@ -224,7 +216,16 @@ fun PickerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = query,
-                            onValueChange = { query = it },
+                            onValueChange = {
+                                query = it
+                                // Results and an in-flight search answer the old words, not these (issue #40).
+                                if (searchResults.edited(it)) {
+                                    searchJob?.cancel()
+                                    searchJob = null
+                                    status = null
+                                    searchQuip = null
+                                }
+                            },
                             singleLine = true,
                             placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -253,7 +254,7 @@ fun PickerScreen(
                 }
                 results.forEachIndexed { i, place ->
                     Spacer(Modifier.height(6.dp))
-                    ResultRow(i + 1, place, onClick = { choose(place.position, place.name); results = emptyList() })
+                    ResultRow(i + 1, place, onClick = { searchResults.take(place)?.let { choose(it.position, it.name) } })
                 }
 
                 Spacer(Modifier.height(4.dp))
