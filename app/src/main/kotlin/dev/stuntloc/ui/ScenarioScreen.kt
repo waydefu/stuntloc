@@ -1,5 +1,6 @@
 package dev.stuntloc.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,17 +139,7 @@ fun ScenarioScreen(
             val ink = LocalInk.current
             Text(stringResource(R.string.scenario_intro), style = MaterialTheme.typography.bodySmall, color = ink.text2)
             Spacer(Modifier.height(10.dp))
-            val radiusError = if (radius == null) {
-                stringResource(
-                    if (parsedRadius != null && parsedRadius > MAX_RADIUS_METRES) {
-                        R.string.scenario_radius_too_large
-                    } else {
-                        R.string.scenario_radius_bad
-                    },
-                )
-            } else {
-                null
-            }
+            val radiusError = radiusErrorRes(radiusText)?.let { stringResource(it) }
             OutlinedTextField(
                 value = radiusText,
                 onValueChange = { text ->
@@ -323,12 +314,28 @@ private fun PushArc(pushCount: Long, lit: Color, dim: Color) {
 
 /**
  * Measured with the same haversine the target system would use — the number shown is what it will see. Always in
- * metres, to 0.1 m from 1 km up: the edge points sit 1 m either side of the boundary, and a km label rounded to
- * 10 m showed both as the same "2.00 km" (issue #43).
+ * metres, never km: the edge points sit 1 m either side of the boundary, and a km label rounded to 10 m showed both
+ * as the same "2.00 km" (issue #43). One format at every size, two decimals with thousands separators: switching
+ * from 0.01 m to 0.1 m at 1 km put "99.00 m" beside "50,000.0 m" on one screen and showed 999.995 as "1000.00 m"
+ * (issue #62); two decimals also keep an inside edge of a radius just over 1 m apart from the centre's 0.
  */
-internal fun distanceLabel(metres: Double): String =
-    if (metres >= 1000) String.format(Locale.ROOT, "%,.1f m", metres)
-    else String.format(Locale.ROOT, "%.2f m", metres)
+internal fun distanceLabel(metres: Double): String = String.format(Locale.ROOT, "%,.2f m", metres)
+
+/**
+ * Why the typed radius cannot be used, or null if it can. Parsed exactly as the screen parses it. An empty field
+ * asks for a value instead of saying it is too small (issue #62); text that is not a finite number, "Infinity" and
+ * "NaN" included, is "not a number".
+ */
+@StringRes
+internal fun radiusErrorRes(text: String): Int? {
+    if (text.isBlank()) return R.string.scenario_radius_empty
+    val value = text.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return R.string.scenario_radius_not_number
+    return when {
+        isValidScenarioRadius(value) -> null
+        value > MAX_RADIUS_METRES -> R.string.scenario_radius_too_large
+        else -> R.string.scenario_radius_bad
+    }
+}
 
 /**
  * Whether a scenario card can be pushed. The two edge cards are derived from the radius, so they are disabled while

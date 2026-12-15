@@ -164,6 +164,8 @@
     <string name="scenario_intro">用目標當 geofence 中心，產生四個測試點。點一下就推過去，推送中也能直接切換。</string>
     <string name="scenario_radius">geofence 半徑（公尺）</string>
     <string name="scenario_radius_bad">半徑要大於 1 公尺</string>
+    <string name="scenario_radius_empty">請輸入半徑</string>
+    <string name="scenario_radius_not_number">半徑要填數字（公尺）</string>
     <string name="scenario_centre">目標中心</string>
     <string name="scenario_centre_expect">應該通過</string>
     <string name="scenario_inside">邊界內 1 m</string>
