@@ -51,6 +51,12 @@ object StuntColors {
 
     val Failed = Color(0xFFFF3B30)
 
+    /**
+     * A switch that is off: a neutral grey, so it reads as "power off" next to the lit lemon of "on" (issue #64; the
+     * amber TextSecondary it used looked lit). At least 3:1 on every panel fill (WCAG 1.4.11).
+     */
+    val SwitchOff = Color(0xFF8C8C8C)
+
     /** Everything stopped. Used for the frozen border and the unlit indicator. */
     val Idle = Color(0xFF5C5C5C)
 }

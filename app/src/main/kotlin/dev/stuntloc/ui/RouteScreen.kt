@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -234,6 +235,14 @@ fun RouteScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(R.string.route_loop), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
+                // The state in words too, not only in colour and thumb position (issue #64). TalkBack already reads
+                // the switch's state from toggleable, so this word stays out of the reading.
+                Text(
+                    stringResource(if (settings.loopRoute) R.string.switch_on else R.string.switch_off),
+                    style = UnitStyle,
+                    color = if (settings.loopRoute) StuntColors.Brand else StuntColors.SwitchOff,
+                    modifier = Modifier.padding(end = 8.dp).clearAndSetSemantics {},
+                )
                 Switch(checked = settings.loopRoute, onCheckedChange = null, colors = inkSwitchColors())
             }
         }
