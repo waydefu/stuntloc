@@ -21,11 +21,34 @@ enum class PermissionHelp {
 }
 
 /**
- * [fineRefused] is "the last request was refused and the system would give no rationale", which, after a request
- * has been made, is how Android says it will not ask again. Before any request it is false.
+ * How FINE requests have ended. Android has no "will not ask again" signal: a refusal with no rationale after it
+ * means that, but also follows a first answer of 大概位置 (FINE was never refused, so no rationale) and a first
+ * dialog dismissed with Back, and in both the dialog still shows next time (PR #57 review). So such a refusal is
+ * only [Suspect] unless something else says the dialog is gone.
  */
-fun permissionHelp(coarseGranted: Boolean, fineRefused: Boolean): PermissionHelp = when {
-    fineRefused -> PermissionHelp.Blocked
+enum class FineRefusal { None, Suspect, Blocked }
+
+/** A request that no person could have answered this fast was refused by the system without a dialog. */
+internal const val INSTANT_REFUSAL_MS = 500L
+
+internal fun fineRefusalAfter(
+    refused: Boolean,
+    rationaleBefore: Boolean,
+    rationaleAfter: Boolean,
+    previous: FineRefusal,
+    answeredInMs: Long,
+): FineRefusal = when {
+    !refused || rationaleAfter -> FineRefusal.None
+    // Rationale was due and is gone after another refusal: the classic second "deny", after which Android stops.
+    rationaleBefore -> FineRefusal.Blocked
+    answeredInMs in 0 until INSTANT_REFUSAL_MS -> FineRefusal.Blocked
+    // The same ambiguous refusal twice in a row: the dialog is not coming back.
+    previous != FineRefusal.None -> FineRefusal.Blocked
+    else -> FineRefusal.Suspect
+}
+
+fun permissionHelp(coarseGranted: Boolean, fineRefusal: FineRefusal): PermissionHelp = when {
+    fineRefusal == FineRefusal.Blocked -> PermissionHelp.Blocked
     coarseGranted -> PermissionHelp.OnlyApproximate
     else -> PermissionHelp.Ask
 }

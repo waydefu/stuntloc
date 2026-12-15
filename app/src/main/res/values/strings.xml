@@ -27,7 +27,7 @@
 
     <!-- Gate states. Each says what is wrong and offers the one action that fixes it. -->
     <string name="need_permission">推送模擬位置需要「精確位置」權限。按「授予權限」，在系統視窗選「精確」。</string>
-    <string name="need_permission_approximate">目前只允許「概略位置」，推送模擬位置需要「精確位置」。按「授予權限」，改選「精確」。</string>
+    <string name="need_permission_approximate">目前只允許「大概位置」，推送模擬位置需要「精確位置」。按「授予權限」，再選「改用精確位置」。</string>
     <string name="need_permission_blocked">系統不會再跳出定位權限視窗。按「開啟 App 設定」，在「權限」→「位置」允許，並打開「使用精確位置」，回來後會接著推送。</string>
     <string name="need_permission_action">授予權限</string>
     <string name="need_permission_settings_action">開啟 App 設定</string>

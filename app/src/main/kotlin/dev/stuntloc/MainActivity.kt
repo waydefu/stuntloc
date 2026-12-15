@@ -11,6 +11,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.PowerManager
 import android.os.TransactionTooLargeException
 import android.provider.Settings
@@ -66,6 +67,8 @@ import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.MockStateHolder
 import dev.stuntloc.ui.StuntActions
 import dev.stuntloc.ui.StuntApp
+import dev.stuntloc.ui.FineRefusal
+import dev.stuntloc.ui.fineRefusalAfter
 import dev.stuntloc.ui.permissionHelp
 import dev.stuntloc.ui.components.SegmentedLoader
 import dev.stuntloc.ui.components.ActiveRunStopBanner
@@ -122,9 +125,14 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
         // Only a result that asked for FINE says anything about it (the notification request shares this launcher).
-        // Refused with no rationale after a request means the system will not show the dialog again (issue #44).
         granted[Manifest.permission.ACCESS_FINE_LOCATION]?.let { fine ->
-            fineRefused = !fine && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            fineRefusal = fineRefusalAfter(
+                refused = !fine,
+                rationaleBefore = fineRationaleBefore,
+                rationaleAfter = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION),
+                previous = fineRefusal,
+                answeredInMs = SystemClock.elapsedRealtime() - fineAskedAtMs,
+            )
         }
         refreshCapabilities()
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
@@ -144,7 +152,8 @@ class MainActivity : ComponentActivity() {
         refreshCapabilities()
         if (savedInstanceState != null) {
             awaitingDevOptions = savedInstanceState.getBoolean(STATE_AWAITING_DEV_OPTIONS, false)
-            fineRefused = savedInstanceState.getBoolean(STATE_FINE_REFUSED, false)
+            fineRefusal = savedInstanceState.getString(STATE_FINE_REFUSAL)
+                ?.let { name -> FineRefusal.entries.firstOrNull { it.name == name } } ?: FineRefusal.None
             refreshCapabilities()
             val sourceName = savedInstanceState.getString(STATE_PENDING_SOURCE)
             if (sourceName != null &&
@@ -235,7 +244,7 @@ class MainActivity : ComponentActivity() {
                                     settingsWriteStatus = settingsWriteStatus,
                                     backgroundRestricted = backgroundRestricted,
                                     notificationMissing = notificationMissing,
-                                    permissionHelp = permissionHelp(coarseGranted, fineRefused),
+                                    permissionHelp = permissionHelp(coarseGranted, fineRefusal),
                                     actions = StuntActions(
                                         startTarget = { userPush(PushRequest(listOf(s.target), MockSource.Fixed)) },
                                         startPoints = { points, source, speedMps, loop, label ->
@@ -285,7 +294,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_AWAITING_DEV_OPTIONS, awaitingDevOptions)
-        outState.putBoolean(STATE_FINE_REFUSED, fineRefused)
+        outState.putString(STATE_FINE_REFUSAL, fineRefusal.name)
         pending?.takeIf { it.points.size == 1 }?.let { req ->
             val point = req.points.first()
             outState.putString(STATE_PENDING_SOURCE, req.source.name)
@@ -467,7 +476,7 @@ class MainActivity : ComponentActivity() {
      * no longer shows did nothing at all.
      */
     private fun fixPermission() {
-        if (fineRefused) {
+        if (fineRefusal == FineRefusal.Blocked) {
             open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         } else {
             requestPermissions()
@@ -491,6 +500,8 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        fineRationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+        fineAskedAtMs = SystemClock.elapsedRealtime()
         permissions.launch(wanted.toTypedArray())
     }
 
@@ -526,8 +537,10 @@ class MainActivity : ComponentActivity() {
     /** Approximate location is allowed (precise may not be). */
     private var coarseGranted by mutableStateOf(false)
 
-    /** The last FINE request was refused for good: the dialog will not show again (see [fixPermission]). */
-    private var fineRefused by mutableStateOf(false)
+    /** How FINE requests have ended so far: whether the dialog will still show (see [fixPermission]). */
+    private var fineRefusal by mutableStateOf(FineRefusal.None)
+    private var fineRationaleBefore = false
+    private var fineAskedAtMs = 0L
 
     private fun granted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -535,7 +548,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshCapabilities() {
         backgroundRestricted = !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         coarseGranted = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) fineRefused = false
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) fineRefusal = FineRefusal.None
         notificationMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     }
@@ -572,7 +585,7 @@ class MainActivity : ComponentActivity() {
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
-        private const val STATE_FINE_REFUSED = "fine_refused"
+        private const val STATE_FINE_REFUSAL = "fine_refusal"
         private const val STATE_PENDING_LAT = "pending_lat"
         private const val STATE_PENDING_LON = "pending_lon"
     }

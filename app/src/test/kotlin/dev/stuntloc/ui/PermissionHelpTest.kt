@@ -10,13 +10,13 @@ import org.junit.jupiter.api.Test
 class PermissionHelpTest {
     @Test
     fun `nothing asked yet - the dialog`() {
-        assertEquals(PermissionHelp.Ask, permissionHelp(coarseGranted = false, fineRefused = false))
+        assertEquals(PermissionHelp.Ask, permissionHelp(coarseGranted = false, fineRefusal = FineRefusal.None))
         assertEquals(R.string.need_permission_action, PermissionHelp.Ask.actionRes())
     }
 
     @Test
     fun `approximate only - the dialog, saying precise is what is missing`() {
-        val help = permissionHelp(coarseGranted = true, fineRefused = false)
+        val help = permissionHelp(coarseGranted = true, fineRefusal = FineRefusal.None)
         assertEquals(PermissionHelp.OnlyApproximate, help)
         assertEquals(R.string.need_permission_approximate, help.messageRes())
         assertEquals(R.string.need_permission_action, help.actionRes())
@@ -25,12 +25,45 @@ class PermissionHelpTest {
     @Test
     fun `refused for good - the app settings page, approximate or not`() {
         for (coarse in listOf(false, true)) {
-            val help = permissionHelp(coarseGranted = coarse, fineRefused = true)
+            val help = permissionHelp(coarseGranted = coarse, fineRefusal = FineRefusal.Blocked)
             assertEquals(PermissionHelp.Blocked, help)
             assertEquals(R.string.need_permission_blocked, help.messageRes())
             assertEquals(R.string.need_permission_settings_action, help.actionRes())
         }
     }
+
+    @Test
+    fun `a refusal after a rationale ends asking`() {
+        assertEquals(FineRefusal.Blocked, after(rationaleBefore = true))
+    }
+
+    @Test
+    fun `first 大概位置 or a dismissed first dialog is only suspect - the dialog still comes`() {
+        val first = after()
+        assertEquals(FineRefusal.Suspect, first)
+        assertEquals(PermissionHelp.OnlyApproximate, permissionHelp(coarseGranted = true, fineRefusal = first))
+        assertEquals(PermissionHelp.Ask, permissionHelp(coarseGranted = false, fineRefusal = first))
+    }
+
+    @Test
+    fun `the same ambiguous refusal again, or one too fast for a person, is blocked`() {
+        assertEquals(FineRefusal.Blocked, after(previous = FineRefusal.Suspect))
+        assertEquals(FineRefusal.Blocked, after(answeredInMs = 80))
+    }
+
+    @Test
+    fun `granted, or a rationale to show next time, clears it`() {
+        assertEquals(FineRefusal.None, after(refused = false, previous = FineRefusal.Blocked))
+        assertEquals(FineRefusal.None, after(rationaleAfter = true, previous = FineRefusal.Suspect))
+    }
+
+    private fun after(
+        refused: Boolean = true,
+        rationaleBefore: Boolean = false,
+        rationaleAfter: Boolean = false,
+        previous: FineRefusal = FineRefusal.None,
+        answeredInMs: Long = 4_000,
+    ) = fineRefusalAfter(refused, rationaleBefore, rationaleAfter, previous, answeredInMs)
 
     @Test
     fun `each gate has its own short label`() {
