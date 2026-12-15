@@ -90,7 +90,7 @@ fun ActiveRunStopBanner(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!state.isStoppable() && state !is MockState.Stopping) return
+    if (!state.isStoppable() && state !is MockState.Stopping && !state.needsCleanup) return
 
     val running = state as? MockState.Running
     val elapsedNowMs = rememberMonotonicElapsedMs(running != null)
@@ -116,11 +116,18 @@ fun ActiveRunStopBanner(
                 Triple(StuntColors.Pending, true, stringResource(R.string.strip_running_unverified))
             }
         }
+        is MockState.Failed -> Triple(StuntColors.Failed, false, state.reason)
         else -> return
     }
 
     val stopping = state is MockState.Stopping
-    val stopLabel = stringResource(if (stopping) R.string.console_stopping else R.string.console_stop_push)
+    val stopLabel = stringResource(
+        when {
+            stopping -> R.string.console_stopping
+            state.needsCleanup -> R.string.cleanup_retry
+            else -> R.string.console_stop_push
+        },
+    )
 
     Row(
         modifier
@@ -190,10 +197,16 @@ fun SubpageBottomBar(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val showStop = state.isStoppable() || state is MockState.Stopping
+    val showStop = state.isStoppable() || state is MockState.Stopping || state.needsCleanup
     val stopping = state is MockState.Stopping
     val homeLabel = stringResource(R.string.console_back_home)
-    val stopLabel = stringResource(if (stopping) R.string.console_stopping else R.string.console_stop_short)
+    val stopLabel = stringResource(
+        when {
+            stopping -> R.string.console_stopping
+            state.needsCleanup -> R.string.cleanup_retry
+            else -> R.string.console_stop_short
+        },
+    )
 
     Column(
         modifier

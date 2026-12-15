@@ -10,6 +10,12 @@ enum class MockSource { Fixed, Route, Joystick, Scenario }
 
 sealed interface MockState {
 
+    /**
+     * Test providers may still be registered and could not be removed (issue #46). Starting is refused until a retry
+     * of the cleanup succeeds, so a new run cannot hide the unresolved one.
+     */
+    val needsCleanup: Boolean get() = false
+
     /** Nothing is being pushed. */
     data object Idle : MockState
 
@@ -56,7 +62,17 @@ sealed interface MockState {
     /** Service teardown is draining in-flight pushes/probes and removing test providers. */
     data object Stopping : MockState
 
-    data class Failed(val reason: String) : MockState
+    /**
+     * @property needsCleanup the push has stopped but removing the test providers was not confirmed, so the device's
+     *   real location may not be back. The UI offers a cleanup retry instead of a new start.
+     * @property cause the failure that ended the run before cleanup came up unconfirmed, kept so a retry can still
+     *   show it; [reason] already includes it.
+     */
+    data class Failed(
+        val reason: String,
+        override val needsCleanup: Boolean = false,
+        val cause: String? = null,
+    ) : MockState
 }
 
 /**
@@ -85,11 +101,12 @@ object MockStateHolder {
 
     /**
      * Atomically transitions from a non-transitioning state into [MockState.Starting] and supersedes the run that
-     * was publishing until now. Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress.
+     * was publishing until now. Returns `false` if [MockState.Starting] or [MockState.Stopping] is already in progress,
+     * or while an earlier run's provider cleanup is unconfirmed ([MockState.needsCleanup]).
      */
     internal fun tryStart(): Boolean = synchronized(lock) {
         val current = _state.value
-        if (current is MockState.Starting || current is MockState.Stopping) return false
+        if (current is MockState.Starting || current is MockState.Stopping || current.needsCleanup) return false
         run++
         _state.value = MockState.Starting
         true

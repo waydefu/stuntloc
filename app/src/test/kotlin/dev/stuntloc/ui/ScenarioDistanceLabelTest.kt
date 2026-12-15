@@ -50,6 +50,10 @@ class ScenarioDistanceLabelTest {
             assertEquals(!edge, isScenarioCardEnabled(kind, radiusValid = false, state = MockState.Idle), "$kind")
             assertTrue(isScenarioCardEnabled(kind, radiusValid = true, state = MockState.Idle), "$kind")
             assertFalse(isScenarioCardEnabled(kind, radiusValid = true, state = MockState.Stopping), "$kind")
+            assertFalse(
+                isScenarioCardEnabled(kind, radiusValid = true, state = MockState.Failed("x", needsCleanup = true)),
+                "$kind",
+            )
         }
     }
 }

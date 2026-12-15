@@ -7,8 +7,9 @@ globs: "app/src/**/mock/**, core/src/**/session/**, core/src/**/ring/**, app/src
 ## Concurrency & Teardown
 - `SessionGate` separates `stateLock` and `operationLock` (strict hierarchy `operationLock -> stateLock`, never inverted). `stop()` marks stopped under `stateLock` immediately, drains in-flight binder calls under `operationLock`, then runs cleanup.
 - `MockService.stop()` must reset `MockState.Stopping -> Idle` if `stopService()` returns `false` (service already dead), and clear `RoutePayloadStore`.
-- `onDestroy()` does not run on `force-stop`/reinstall/LMK; `StuntLocApp.onCreate()` calls `MockEngine.removeLeftovers()` and logs unconfirmed `CleanupResult.Failed`.
-- Never treat `IllegalArgumentException` on `removeTestProvider` as failure (means not registered); treat `SecurityException` or unexpected exceptions as `CleanupResult.Failed` and surface `MockState.Failed` instead of `Idle`.
+- `onDestroy()` does not run on `force-stop`/reinstall/LMK; `StuntLocApp.onCreate()` calls `MockService.recoverLeftovers()`, which surfaces an unconfirmed cleanup only when the persistent `mock_provider_cleanup` marker says an earlier run registered providers (no false alarm for a first run that was never granted, #46).
+- Never treat `IllegalArgumentException` on `removeTestProvider` as failure (means not registered); treat `SecurityException`, unexpected exceptions, or a clean return while the `android:mock_location` AppOp is denied (AOSP silent no-op) as `CleanupResult.Failed`. With providers possibly registered, surface `MockState.Failed(needsCleanup = true)` (push stopped, location recovery unconfirmed) instead of `Idle`; it blocks `tryStart()` until the stop key's cleanup retry succeeds.
+- The cleanup marker is written (`commit()`) before the first `addTestProvider` and cleared only by a confirmed cleanup; `start` checks the AppOp first so a denied run registers nothing and records no obligation.
 
 ## Global Resource Bounds & Cross-Module Failures
 - Single-item caps do not bound global memory: `RoutePayloadStore` is a single-slot `AtomicReference<Entry?>` (latest overwrites unconsumed payload, hard cap `MAX_ROUTE_POINTS = 200_000`), cleared in `stop()` and `onDestroy()`.

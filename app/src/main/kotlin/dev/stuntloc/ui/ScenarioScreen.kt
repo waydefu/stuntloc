@@ -332,10 +332,11 @@ internal fun distanceLabel(metres: Double): String =
 
 /**
  * Whether a scenario card can be pushed. The two edge cards are derived from the radius, so they are disabled while
- * the typed radius is invalid instead of silently pushing the last saved boundary (issue #43).
+ * the typed radius is invalid instead of silently pushing the last saved boundary (issue #43). Nothing can be
+ * pushed while an earlier run's provider cleanup is unconfirmed (issue #46).
  */
 internal fun isScenarioCardEnabled(kind: ScenarioKind, radiusValid: Boolean, state: MockState): Boolean =
-    state !is MockState.Starting && state !is MockState.Stopping &&
+    state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup &&
         (radiusValid || kind == ScenarioKind.Centre || kind == ScenarioKind.Teleport)
 
 /** 50.0 → "50", 12.5 → "12.5": what a person would type. */
