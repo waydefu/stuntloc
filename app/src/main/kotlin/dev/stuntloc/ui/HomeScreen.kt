@@ -225,7 +225,13 @@ fun HomeScreen(
                         .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker),
                 )
                 if (mapFailed) {
-                    StyleError(styleError.orEmpty(), onRetryStyle, Modifier.align(Alignment.Center))
+                    // The base map is only scenery: without it the point being (or about to be) pushed is still read
+                    // out under the error, so it can be checked offline (issue #38).
+                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        StyleError(styleError.orEmpty(), onRetryStyle, Modifier)
+                        Spacer(Modifier.height(8.dp))
+                        CoordTag(shown, latest = running != null, Modifier)
+                    }
                 } else {
                     FocusDot(pulse, Modifier.fillMaxSize())
                     CoordTag(shown, latest = running != null, Modifier.align(Alignment.Center).offset(y = 28.dp))
@@ -491,6 +497,7 @@ private fun FocusDot(pulse: Animatable<Float, AnimationVector1D>, modifier: Modi
 private fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
     Row(
         modifier
+            .testTag("home_coord_tag")
             .semantics(mergeDescendants = true) {}
             .clip(PillShape)
             .background(HudFill)
