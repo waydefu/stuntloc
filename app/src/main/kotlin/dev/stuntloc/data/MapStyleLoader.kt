@@ -2,6 +2,7 @@ package dev.stuntloc.data
 
 import android.util.Log
 import dev.stuntloc.io.readAtMost
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -12,7 +13,10 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,6 +42,9 @@ import org.json.JSONObject
  *
  * Remote style input is size-capped, deadline-bounded, and must parse as JSON.
  * Failures remain visible; the caller never bypasses validation with a raw URL.
+ *
+ * Once [attachDiskCache] is called, the last good style is also kept on disk (issue #19): a cold start draws from it
+ * at once and refreshes it from the network in the background, for the next launch. Only the first launch waits.
  */
 object MapStyleLoader {
 
@@ -53,6 +60,10 @@ object MapStyleLoader {
         Regex("building-3d"), Regex("road_one_way_arrow.*"), Regex("highway-shield-.*"), Regex("road_shield_us"),
         Regex(".*_pattern"), Regex("landcover_wetland"),
     )
+    // Buildings one step up from #1C160C / #2A2112, which barely showed (issue #19): fill ≈1.23:1 and edge ≈1.55:1
+    // on the background, still under minor roads (≈1.87:1), so streets keep reading first.
+    private const val BUILDING_FILL = "#2A2113"
+    private const val BUILDING_EDGE = "#3F3219"
     private val MAJOR_ROAD = Regex("motorway|trunk|primary|secondary|tertiary")
     private val CITY_OR_ABOVE = Regex("city|capital|country|state|continent")
 
@@ -69,6 +80,22 @@ object MapStyleLoader {
     private val cache = object : LinkedHashMap<String, CachedStyle>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedStyle>): Boolean =
             size > MAX_CACHE_ENTRIES
+    }
+
+    @Volatile private var disk: StyleDiskCache? = null
+    private val refreshing = mutableSetOf<String>() // guarded by cacheLock
+    private val refreshScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+
+    /** Runs a background refresh; tests replace it to run the refresh when they choose. */
+    @Volatile internal var launchRefresh: (suspend () -> Unit) -> Unit = { block -> refreshScope.launch { block() } }
+
+    /** Keeps styles in [dir] across launches. Called once from Application.onCreate; does no I/O itself. */
+    fun attachDiskCache(dir: File) {
+        disk = StyleDiskCache(dir, MAX_CACHE_ENTRIES, MAX_BYTES)
+    }
+
+    internal fun detachDiskCache() {
+        disk = null
     }
 
     sealed interface UrlValidation {
@@ -112,14 +139,20 @@ object MapStyleLoader {
         clearEpoch++
         urlEpochs.clear()
         cache.clear()
+        refreshing.clear()
     }
 
+    /** What the 30-minute expiry does, for tests: memory forgets, refreshes in flight stay. */
+    internal fun expireMemory() = synchronized(cacheLock) { cache.clear() }
+
+    /** Forgets [url] in memory and on disk, so the next load fetches it (the map's retry key). */
     fun invalidateCache(url: String) {
         val normalized = url.trim()
         synchronized(cacheLock) {
             urlEpochs[normalized] = (urlEpochs[normalized] ?: 0L) + 1L
             cache.remove(normalized)
         }
+        disk?.remove(normalized)
     }
 
     internal fun cacheSize(): Int = synchronized(cacheLock) { cache.size }
@@ -157,16 +190,27 @@ object MapStyleLoader {
             cache.remove(normalized)
             clearEpoch to (urlEpochs[normalized] ?: 0L)
         }
+        val disk = disk
         return withContext(Dispatchers.IO) {
-            try {
-                val rewritten = rewriter(fetcher(normalized))
+            fun unchanged() = startClearEpoch == clearEpoch && startUrlEpoch == (urlEpochs[normalized] ?: 0L)
+            val stored = disk?.get(normalized)?.let { raw ->
+                // A stored style that no longer rewrites (corrupt, or rejected by a newer rewrite) is dropped.
+                runCatching { rewriter(raw) }.onFailure { disk.remove(normalized) }.getOrNull()
+            }
+            if (stored != null) {
                 currentCoroutineContext().ensureActive()
-                synchronized(cacheLock) {
-                    val currentUrlEpoch = urlEpochs[normalized] ?: 0L
-                    if (startClearEpoch == clearEpoch && startUrlEpoch == currentUrlEpoch) {
-                        cache[normalized] = CachedStyle(rewritten, System.nanoTime())
-                    }
+                synchronized(cacheLock) { if (unchanged()) cache[normalized] = CachedStyle(stored, System.nanoTime()) }
+                scheduleRefresh(normalized, fetcher, rewriter, disk)
+                return@withContext Result.success(stored)
+            }
+            try {
+                val raw = fetcher(normalized)
+                val rewritten = rewriter(raw)
+                currentCoroutineContext().ensureActive()
+                val keep = synchronized(cacheLock) {
+                    unchanged().also { if (it) cache[normalized] = CachedStyle(rewritten, System.nanoTime()) }
                 }
+                if (keep) disk?.put(normalized, raw)
                 Result.success(rewritten)
             } catch (e: CancellationException) {
                 throw e
@@ -175,6 +219,34 @@ object MapStyleLoader {
                 val summary = safeErrorSummary(e)
                 Log.w(TAG, "style rewrite failed for ${sanitizeUrlForLog(normalized)}: $summary")
                 Result.failure(IOException(summary))
+            }
+        }
+    }
+
+    /**
+     * Fetches [url] again for the next launch. The map on screen keeps the stored style: swapping it mid-session
+     * would rebuild the map. One refresh per URL at a time; a failure leaves the stored style in place.
+     */
+    private fun scheduleRefresh(
+        url: String,
+        fetcher: suspend (String) -> String,
+        rewriter: (String) -> String,
+        disk: StyleDiskCache,
+    ) {
+        if (!synchronized(cacheLock) { refreshing.add(url) }) return
+        launchRefresh {
+            try {
+                withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
+                    val raw = fetcher(url)
+                    rewriter(raw) // stored only if it would draw
+                    disk.put(url, raw)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "style refresh failed for ${sanitizeUrlForLog(url)}: ${safeErrorSummary(e)}")
+            } finally {
+                synchronized(cacheLock) { refreshing.remove(url) }
             }
         }
     }
@@ -210,6 +282,13 @@ object MapStyleLoader {
         return true
     }
 
+    /** Flat building fills lose their maxzoom; every other layer keeps its zoom range. */
+    internal fun drawsPastSourceZoom(type: String, sourceLayer: String): Boolean =
+        type == "fill" && sourceLayer == "building"
+
+    /** The building colours the rewrite sets: fill, then edge. */
+    internal val buildingColours: Pair<String, String> get() = BUILDING_FILL to BUILDING_EDGE
+
     private fun rewrite(json: String): String {
         val style = JSONObject(json)
         val layers = style.getJSONArray("layers")
@@ -228,6 +307,9 @@ object MapStyleLoader {
                 continue
             }
             if (recolour(layer)) recoloured++
+            // liberty draws flat buildings only up to z14 and hands over to building-3d, which is dropped above: at
+            // the app's z16 there were no buildings at all (issue #19). Lifted, the flat layer overzooms the z14 tiles.
+            if (drawsPastSourceZoom(type, layer.optString("source-layer"))) layer.remove("maxzoom")
             val layout = layer.optJSONObject("layout")
             if (layout?.opt("text-field")?.toString()?.contains("name:nonlatin") == true) {
                 layout.put("text-field", JSONArray("""["coalesce",["get","name:nonlatin"],["get","name"]]"""))
@@ -254,7 +336,7 @@ object MapStyleLoader {
             "background" -> paint.put("background-color", "#0E0B06")
             "fill" -> {
                 paint.put("fill-color", areaColour(sourceLayer))
-                if (sourceLayer == "building") paint.put("fill-outline-color", "#2A2112") else paint.remove("fill-outline-color")
+                if (sourceLayer == "building") paint.put("fill-outline-color", BUILDING_EDGE) else paint.remove("fill-outline-color")
             }
             "line" -> paint.put("line-color", lineColour(id, sourceLayer))
             "symbol" -> {
@@ -277,7 +359,7 @@ object MapStyleLoader {
     private fun areaColour(sourceLayer: String) = when (sourceLayer) {
         "water" -> "#060504"
         "landcover", "park" -> "#15120A"
-        "building" -> "#1C160C"
+        "building" -> BUILDING_FILL
         else -> "#120F08" // landuse, aeroway and anything a custom style adds
     }
 
@@ -285,7 +367,7 @@ object MapStyleLoader {
         sourceLayer == "water" || sourceLayer == "waterway" -> "#060504"
         sourceLayer == "park" -> "#1C160C"
         sourceLayer == "boundary" -> "#6B5428"
-        sourceLayer == "building" -> "#2A2112"
+        sourceLayer == "building" -> BUILDING_EDGE
         "casing" in id -> "#0A0805"
         "rail" in id -> "#3A2E16"
         MAJOR_ROAD.containsMatchIn(id) -> "#9A7628"

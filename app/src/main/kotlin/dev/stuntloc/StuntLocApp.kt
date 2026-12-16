@@ -3,13 +3,16 @@ package dev.stuntloc
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.stuntloc.data.MapStyleLoader
 import dev.stuntloc.mock.MockService
+import java.io.File
 
 class StuntLocApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
         createPushChannel()
+        MapStyleLoader.attachDiskCache(File(cacheDir, "map-style"))
         // Do not assume the OS removed test providers after a force-stop, crash or reinstall.
         MockService.recoverLeftovers(this)
     }

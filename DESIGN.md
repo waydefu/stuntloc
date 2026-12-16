@@ -1090,7 +1090,7 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
 | background | `#0E0B06` |
 | water（面與線） | `#060504` |
 | landcover、park | `#15120A` |
-| building（面／外框） | `#1C160C` / `#2A2112` |
+| building（面／外框） | `#2A2113` / `#3F3219`（2026-12-16 由 `#1C160C` / `#2A2112` 調亮，issue #19）。liberty 的平面 `building` 層 `maxzoom` 14、之上交給已刪除的 `building-3d`，所以 app 的 z16 原本完全沒有建築；改寫時拿掉平面層的 `maxzoom` |
 | 其他面 | `#120F08` |
 | 道路外框（casing） | `#0A0805` |
 | 主要道路 | `#9A7628` |
@@ -1147,6 +1147,7 @@ License：wrapper BSD-3，MapLibre Native BSD-2。wrapper minSdk 24、Native 23�
 - **移除 `natural_earth` 地形陰影點陣層**：少一批 tile 請求
 - **地圖狀態提到 app 外層保留**：切分頁不重建，只有第一次載入要付代價
 - 載入期間顯示分段進度條
+- **樣式存在手機上**（2026-12-16，issue #19）：下載到的原始 style JSON 存進 app 的 cache 目錄（`map-style/`，以 URL 的 SHA-256 命名，最多 4 份）。冷啟動直接用存檔畫地圖，同時在背景重新下載、留給下次；只有第一次安裝後的首次開啟要等網路。存原始檔而不是改寫後的結果，app 更新改了配色時下一次開啟就生效。圖磚與字形由 MapLibre 自己的磁碟快取保存（預設上限 50 MB）
 
 曾評估過「標籤只用 `name:latin`」（字形降到一兩個檔，最快），因使用者要中文而放棄。
 
