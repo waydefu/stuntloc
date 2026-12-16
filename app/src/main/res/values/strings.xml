@@ -199,6 +199,8 @@
     <string name="picker_map_settings">前往設定</string>
     <string name="picker_coords_toggle">改用座標輸入</string>
     <string name="picker_coords_short">座標</string>
+    <string name="state_expanded">已展開</string>
+    <string name="state_collapsed">已收合</string>
     <string name="picker_map_title">微調位置</string>
     <string name="picker_map_hint">拖動地圖，準心對準的點就是目標</string>
     <string name="route_import_title">匯入路線</string>

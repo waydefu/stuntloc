@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -231,11 +232,16 @@ fun PickerScreen(
                 // scales the row would squeeze the field, so the button and the toggle go under it instead.
                 val stacked = LocalDensity.current.fontScale > 1.6f
                 val coordsLabel = stringResource(R.string.picker_coords_toggle)
+                val coordsState = stringResource(if (showCoords) R.string.state_expanded else R.string.state_collapsed)
                 val coordsToggle: @Composable (Modifier, String) -> Unit = { m, text ->
                     Box(
                         m
+                            .widthIn(min = 48.dp)
                             .heightIn(min = 48.dp)
-                            .semantics { contentDescription = coordsLabel }
+                            .semantics {
+                                contentDescription = coordsLabel
+                                stateDescription = coordsState // the ▾/▴ the label hides
+                            }
                             .clickable(role = Role.Button) { showCoords = !showCoords },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -287,10 +293,12 @@ fun PickerScreen(
                         Spacer(Modifier.height(8.dp))
                         button(Modifier)
                     } else {
-                        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        // A fixed height, not IntrinsicSize.Min: EfButton is a BoxWithConstraints (SubcomposeLayout),
+                        // which throws when asked for intrinsics. 56dp is the OutlinedTextField's own height.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             field(Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
-                            Box(Modifier.width(88.dp).fillMaxHeight()) { button(Modifier.fillMaxHeight()) }
+                            Box(Modifier.width(88.dp).height(56.dp)) { button(Modifier.fillMaxHeight()) }
                             coordsToggle(Modifier.padding(start = 4.dp), stringResource(R.string.picker_coords_short))
                         }
                     }
