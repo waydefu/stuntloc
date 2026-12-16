@@ -877,8 +877,13 @@ internal fun keyBackdrop(height: Float, solidFrom: Float): Brush {
 /** The fallback for small screens and large fonts: the main key full width over a 2×2 grid. */
 @Composable
 private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Unit) {
+    // The plate runs on past the keys to the bottom of the screen: the compact layout is shorter than the screen,
+    // and the full-screen map showed its labels in the space left under the keys (issue #61, at 2× font).
     Column(
-        Modifier.fillMaxWidth().background(StuntColors.Background.copy(alpha = BACKDROP_ALPHA)).padding(12.dp),
+        Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(KeyPlate, size = Size(size.width, size.height + COMPACT_PLATE_BELOW.toPx())) }
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         mainKey(Modifier.fillMaxWidth().heightIn(min = 56.dp))
@@ -960,6 +965,10 @@ private val ARC_GAP = 24.dp
 private val ARC_TOP = 6.dp
 private const val BACKDROP_ALPHA = 0.94f
 private val BACKDROP_BELOW = 64.dp
+private val KeyPlate = StuntColors.Background.copy(alpha = BACKDROP_ALPHA)
+
+/** Past any screen height; the scrolling column clips it at the screen's bottom edge. */
+private val COMPACT_PLATE_BELOW = 2000.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp
