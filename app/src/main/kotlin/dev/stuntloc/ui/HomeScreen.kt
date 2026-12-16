@@ -121,6 +121,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.maplibre.compose.camera.CameraMoveReason
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
@@ -197,9 +198,12 @@ fun HomeScreen(
     val currentPoint by rememberUpdatedState(shown)
     if (mapState != null) {
         LaunchedEffect(mapState) {
-            snapshotFlow { currentPoint }.collect { point ->
-                // Keep the zoom the user pinched to; leave a pinch in progress alone (the next point recentres).
-                if (mapState.isCameraMoving && mapState.cameraMoveReason == CameraMoveReason.Gesture) return@collect
+            snapshotFlow { currentPoint }.collectLatest { point ->
+                // Keep the zoom the user pinched to. A pinch in progress is left alone and the point is applied once
+                // it ends, so the camera never stays on a point the dot no longer shows; a newer point replaces it.
+                while (mapState.isCameraMoving && mapState.cameraMoveReason == CameraMoveReason.Gesture) {
+                    delay(GESTURE_POLL_MS)
+                }
                 mapState.setCameraPosition(cameraAt(point).copy(zoom = mapState.cameraPosition.zoom))
             }
         }
@@ -241,7 +245,10 @@ fun HomeScreen(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (mapState == null) {
+                            // The compact layout is one verticalScroll column, whose scroll node takes every touch
+                            // before the map under it can (sibling hit testing stops at the first pointer-input
+                            // hit): there the Spacer stays the tap target and the map does not zoom.
+                            if (mapState == null || compact) {
                                 Modifier
                                     .semantics { contentDescription = pickerLabel }
                                     .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker)
@@ -280,11 +287,13 @@ fun HomeScreen(
  *
  * Two fingers zoom it and nothing else moves it: with panning off, maplibre-compose zooms about the viewport centre,
  * which is the dot, so the shown point stays under it. A tap on the free part (not under the HUD or arc) calls [onTap].
+ * Only while [active] (Home shown); in Home's compact layout its scroll column takes the touches, so the map gets none.
  */
 @Composable
 internal fun HomeMapLayer(
     mapState: MapState,
     viewportInsets: PaddingValues,
+    active: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -293,8 +302,10 @@ internal fun HomeMapLayer(
     val tap by rememberUpdatedState(onTap)
     val insets by rememberUpdatedState(viewportInsets)
     val height by rememberUpdatedState(with(density) { heightPx.toDp() })
-    // Built once: a new MapInteractions cancels input in progress.
-    val interactions = remember {
+    // Rebuilt only when Home shows or hides (a new MapInteractions cancels input in progress). Off Home the map is
+    // under another page: it must not zoom from a pinch there, nor take key focus.
+    val interactions = remember(active) {
+        if (!active) return@remember MapInteractions.None
         MapInteractions(MapInteractions.None) {
             camera { zoom { enabled = true } }
             callbacks {
@@ -1026,6 +1037,7 @@ private val MainKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = Font
 private val KEY = 64.dp
 private val ARC_GAP = 24.dp
 private val ARC_TOP = 6.dp
+private const val GESTURE_POLL_MS = 100L
 private const val BACKDROP_ALPHA = 0.94f
 private val BACKDROP_BELOW = 64.dp
 private val KeyPlate = StuntColors.Background.copy(alpha = BACKDROP_ALPHA)

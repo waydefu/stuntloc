@@ -220,7 +220,9 @@ fun StuntApp(
 
     Box(modifier.fillMaxSize().background(StuntColors.Background)) {
         // Under every page and kept composed, so the map renderer survives page changes (see HomeMapLayer).
-        homeMap?.let { HomeMapLayer(it, homeInsets, onTap = { if (dest == Dest.Home) go(Dest.Picker) }) }
+        homeMap?.let {
+            HomeMapLayer(it, homeInsets, active = dest == Dest.Home, onTap = { if (dest == Dest.Home) go(Dest.Picker) })
+        }
 
         AnimatedContent(
             targetState = dest,
