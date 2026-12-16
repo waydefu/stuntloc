@@ -83,6 +83,9 @@ internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: Padding
             .padding(horizontal = 6.dp, vertical = 2.dp),
         textStyle = AttributionTextStyle,
         linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.NeonDim)),
+        // The default keeps each credit on one line and scrolls the rest sideways out of sight: at 2× font only
+        // "OpenFreeMap © OpenMapTiles Data" showed. Wrapped, it grows upward from the bottom edge, all of it in view.
+        breakWithinAttribution = true,
     )
 }
 
