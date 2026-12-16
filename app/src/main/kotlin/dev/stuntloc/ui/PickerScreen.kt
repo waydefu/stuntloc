@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -220,14 +224,28 @@ fun PickerScreen(
                 index = "01",
                 code = "SEARCH // GEOCODER",
                 modifier = Modifier.onSizeChanged { searchPx = it.height },
-                title = stringResource(R.string.picker_search_title),
                 order = 0,
             ) {
                 val ink = LocalInk.current
+                // One row: field, search and the coordinates toggle, so the map gets the height. At large font
+                // scales the row would squeeze the field, so the button and the toggle go under it instead.
+                val stacked = LocalDensity.current.fontScale > 1.6f
+                val coordsLabel = stringResource(R.string.picker_coords_toggle)
+                val coordsToggle: @Composable (Modifier, String) -> Unit = { m, text ->
+                    Box(
+                        m
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = coordsLabel }
+                            .clickable(role = Role.Button) { showCoords = !showCoords },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text + if (showCoords) " ▴" else " ▾", style = UnitStyle, color = ink.text2, maxLines = 1)
+                    }
+                }
                 if (!placeSearch.available) {
                     Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val field: @Composable (Modifier) -> Unit = { m ->
                         OutlinedTextField(
                             value = query,
                             onValueChange = {
@@ -241,20 +259,39 @@ fun PickerScreen(
                                 }
                             },
                             singleLine = true,
-                            placeholder = { Text(stringResource(R.string.picker_search_placeholder), style = MaterialTheme.typography.bodyMedium) },
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.picker_search_placeholder),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { search() }),
                             colors = inkFieldColors(),
-                            modifier = Modifier.weight(1f),
+                            modifier = m,
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.width(124.dp)) {
-                            EfButton(
-                                stringResource(if (searching) R.string.picker_search_cancel else R.string.picker_search),
-                                onClick = if (searching) ::cancelSearch else ::search,
-                                style = if (searching) EfButtonStyle.Secondary else EfButtonStyle.Primary,
-                                enabled = searching || query.isNotBlank(),
-                            )
+                    }
+                    val button: @Composable (Modifier) -> Unit = { m ->
+                        EfButton(
+                            stringResource(if (searching) R.string.picker_search_cancel else R.string.picker_search),
+                            onClick = if (searching) ::cancelSearch else ::search,
+                            modifier = m,
+                            style = if (searching) EfButtonStyle.Secondary else EfButtonStyle.Primary,
+                            enabled = searching || query.isNotBlank(),
+                        )
+                    }
+                    if (stacked) {
+                        field(Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        button(Modifier)
+                    } else {
+                        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                            field(Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.width(88.dp).fillMaxHeight()) { button(Modifier.fillMaxHeight()) }
+                            coordsToggle(Modifier.padding(start = 4.dp), stringResource(R.string.picker_coords_short))
                         }
                     }
                 }
@@ -271,19 +308,11 @@ fun PickerScreen(
                     ResultRow(i + 1, place, onClick = { searchResults.take(place)?.let { choose(it.position, it.name) } })
                 }
 
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { showCoords = !showCoords }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(
-                        stringResource(R.string.picker_coords_toggle) + if (showCoords) " ▴" else " ▾",
-                        style = UnitStyle,
-                        color = ink.text2,
-                    )
+                // Its own line only when the row has no room for it (no geocoder, or large font).
+                if (!placeSearch.available || stacked) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        coordsToggle(Modifier, coordsLabel)
+                    }
                 }
                 if (showCoords) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
