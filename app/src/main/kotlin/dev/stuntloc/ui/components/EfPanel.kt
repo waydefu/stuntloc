@@ -17,13 +17,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.ui.theme.Ink
@@ -54,7 +57,7 @@ fun EfPanel(
         modifier
             .reveal(order)
             .neonOutline()
-            .clip(PanelShape)
+            .clipDrawing(PanelShape)
             .background(ink.fill),
     ) {
         PanelTitleBar(index, code, title, order)
@@ -149,6 +152,18 @@ fun inkSwitchColors() = LocalInk.current.let { ink ->
 internal data class SwitchOffColours(val thumb: Color, val border: Color, val track: Color)
 
 internal fun switchOffColours(ink: Ink) = SwitchOffColours(StuntColors.SwitchOff, StuntColors.SwitchOff, ink.fill)
+
+/**
+ * Clips drawing to [shape] without clipping touch. Modifier.clip also hit-tests against the shape, and for a
+ * path outline (CutCornerShape) that test fails far down a tall node: in a panel grown by an expanded license
+ * text, a button a few thousand px down got no click (OnboardingAndAboutTest, device). The chamfer only
+ * trims the corners, so the panel's rectangle is the right touch area.
+ */
+fun Modifier.clipDrawing(shape: Shape): Modifier =
+    this.drawWithCache {
+        val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+    }
 
 /** Chamfered fill + 1dp border, cached per size. Frames the picker map. */
 fun Modifier.panelChrome(fill: Color = StuntColors.Surface, border: Color = StuntColors.GridLine): Modifier =
