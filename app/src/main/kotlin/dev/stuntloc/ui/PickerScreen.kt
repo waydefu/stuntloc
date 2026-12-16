@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
@@ -193,9 +196,13 @@ fun PickerScreen(
         }
     }
 
+    // Heights of what sits above and below the map, for the compact layout's map height (issue #61).
+    var searchPx by remember { mutableIntStateOf(0) }
+    var footPx by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val outerHeight = maxHeight
-        val fontScale = LocalDensity.current.fontScale
+        val density = LocalDensity.current
+        val fontScale = density.fontScale
         val compact = outerHeight < 640.dp || fontScale > 1.3f || results.isNotEmpty() || showCoords
         val columnModifier = if (compact) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)
@@ -205,11 +212,17 @@ fun PickerScreen(
 
         Column(columnModifier) {
             val mapModifier = if (compact) {
-                Modifier.fillMaxWidth().height((outerHeight * 0.45f).coerceIn(180.dp, 320.dp))
+                Modifier.fillMaxWidth().height(pickerMapHeight(outerHeight, with(density) { (searchPx + footPx).toDp() }))
             } else {
                 Modifier.weight(1f).heightIn(min = 180.dp).fillMaxWidth()
             }
-            EfPanel(index = "01", code = "SEARCH // GEOCODER", title = stringResource(R.string.picker_search_title), order = 0) {
+            EfPanel(
+                index = "01",
+                code = "SEARCH // GEOCODER",
+                modifier = Modifier.onSizeChanged { searchPx = it.height },
+                title = stringResource(R.string.picker_search_title),
+                order = 0,
+            ) {
                 val ink = LocalInk.current
                 if (!placeSearch.available) {
                     Text(stringResource(R.string.picker_no_geocoder), style = MaterialTheme.typography.bodySmall, color = ink.text)
@@ -379,7 +392,7 @@ fun PickerScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.reveal(2)) {
+            Column(Modifier.reveal(2).onSizeChanged { footPx = it.height }) {
                 EfButton(
                     stringResource(R.string.picker_set),
                     style = EfButtonStyle.Primary,
@@ -453,6 +466,17 @@ private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
         Text("›", style = ReadoutStyle, color = ink.text2)
     }
 }
+
+/**
+ * The compact layout's map height: 45% of the page within 180–320dp, but no taller than what [rest] (the search panel
+ * and the rows under the map, plus the page's gaps) leaves, so the current target under the map stays on screen when
+ * results open (issue #61). Never under 180dp: below that the page scrolls instead.
+ */
+internal fun pickerMapHeight(outer: Dp, rest: Dp): Dp =
+    minOf((outer * 0.45f).coerceIn(180.dp, 320.dp), outer - rest - PICKER_GAPS).coerceAtLeast(180.dp)
+
+/** The page's vertical padding (8 + 8) and the two 10dp spacers around the map. */
+private val PICKER_GAPS = 36.dp
 
 /** spatialk's Position is longitude first (GeoJSON order) — checked against the jar: getLongitude reads index 0. */
 internal fun cameraAt(target: LatLng) = CameraPosition(center = Position(target.lon, target.lat), zoom = 16.0)

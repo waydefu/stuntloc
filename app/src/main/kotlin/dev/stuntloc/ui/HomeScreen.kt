@@ -801,7 +801,10 @@ private fun ThumbArc(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Un
         modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true }.drawWithCache {
             val g = arcGeometry(size.width, this)
             val guide = Stroke(1.dp.toPx())
+            val backdrop = keyBackdrop(size.height, (ARC_TOP + KEY / 2).toPx())
+            val below = BACKDROP_BELOW.toPx()
             onDrawBehind {
+                drawRect(backdrop, size = Size(size.width, size.height + below))
                 drawArc(
                     StuntColors.NeonDim,
                     startAngle = 180f,
@@ -860,10 +863,24 @@ private fun arcGeometry(width: Float, density: Density): ArcGeometry = with(dens
     ArcGeometry(width / 2, cy, r, innerDx, innerDy, mainW, mainH, key, cy + mainH / 2 + MainKeyBottom.toPx())
 }
 
+/**
+ * The keys' backing: clear at the arc's top edge, dark from the middle of the raised keys down (and [BACKDROP_BELOW]
+ * past the layout, over the gesture bar), so map labels never show between the keys while the map above stays in
+ * view (issue #61).
+ */
+internal fun keyBackdrop(height: Float, solidFrom: Float): Brush {
+    val dark = StuntColors.Background.copy(alpha = BACKDROP_ALPHA)
+    val f = if (height > 0f) (solidFrom / height).coerceIn(0f, 1f) else 0f
+    return Brush.verticalGradient(0f to Color.Transparent, f to dark, 1f to dark, startY = 0f, endY = height)
+}
+
 /** The fallback for small screens and large fonts: the main key full width over a 2×2 grid. */
 @Composable
 private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxWidth().background(StuntColors.Background.copy(alpha = BACKDROP_ALPHA)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         mainKey(Modifier.fillMaxWidth().heightIn(min = 56.dp))
         keys.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -941,6 +958,8 @@ private val MainKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = Font
 private val KEY = 64.dp
 private val ARC_GAP = 24.dp
 private val ARC_TOP = 6.dp
+private const val BACKDROP_ALPHA = 0.94f
+private val BACKDROP_BELOW = 64.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp

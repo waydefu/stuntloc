@@ -1,16 +1,19 @@
 package dev.stuntloc.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
@@ -64,13 +67,20 @@ internal val TextureMapUi = MapUiOptions(MapUiOptions.Standard) { renderMode = A
 /**
  * The map's overlay: only the data credit, as one dim amber line in the bottom-left corner above [insets]. It replaces
  * MapLibre's default overlay (white pill, logo, scale bar, compass). The credit itself must stay: OSM's ODbL and
- * OpenMapTiles require it on the map (.agents/rules/00-core-invariants.md keeps it intact).
+ * OpenMapTiles require it on the map (.agents/rules/00-core-invariants.md keeps it intact). It sits on a dark plate,
+ * like the picker's map tag, so it never runs through the street names under it (issue #61).
  */
 @Composable
 internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: PaddingValues = PaddingValues()) {
     AttributionLinks(
         mapState.style.attributions(),
-        Modifier.align(Alignment.BottomStart).padding(insets).padding(horizontal = 10.dp, vertical = 3.dp),
+        Modifier
+            .align(Alignment.BottomStart)
+            .padding(insets)
+            .padding(start = 6.dp, end = 6.dp, bottom = 4.dp)
+            .clip(PillShape)
+            .background(StuntColors.Background.copy(alpha = 0.82f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         textStyle = AttributionTextStyle,
         linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.NeonDim)),
     )
