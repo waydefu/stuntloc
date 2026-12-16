@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,6 +70,8 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
@@ -117,6 +121,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
+import org.maplibre.compose.camera.CameraMoveReason
+import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
@@ -191,7 +197,11 @@ fun HomeScreen(
     val currentPoint by rememberUpdatedState(shown)
     if (mapState != null) {
         LaunchedEffect(mapState) {
-            snapshotFlow { currentPoint }.collect { mapState.setCameraPosition(cameraAt(it)) }
+            snapshotFlow { currentPoint }.collect { point ->
+                // Keep the zoom the user pinched to; leave a pinch in progress alone (the next point recentres).
+                if (mapState.isCameraMoving && mapState.cameraMoveReason == CameraMoveReason.Gesture) return@collect
+                mapState.setCameraPosition(cameraAt(point).copy(zoom = mapState.cameraPosition.zoom))
+            }
         }
     }
 
@@ -222,14 +232,27 @@ fun HomeScreen(
                     // camera point until it scrolls back; fine for the small-screen fallback, revisit if it is not.
                     .onGloballyPositioned { areaBounds.value = it.boundsInRoot() },
             ) {
-                // The map takes no gestures; a tap on it opens the picker. A sibling under the cards, not their
-                // ancestor, so a tap or a TalkBack focus on a card never lands on it.
+                // A tap on the map opens the picker; two fingers zoom it (issue #19 follow-up, 2026-12-16). With a map
+                // the touch must reach it, so this layer is semantics only and the map's own click opens the picker
+                // (HomeMapLayer); without one (style failed) it is the tap target itself. A sibling under the cards,
+                // not their ancestor, so a tap or a TalkBack focus on a card never lands on it.
                 val pickerLabel = stringResource(R.string.tab_picker)
                 Spacer(
                     Modifier
                         .fillMaxSize()
-                        .semantics { contentDescription = pickerLabel }
-                        .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker),
+                        .then(
+                            if (mapState == null) {
+                                Modifier
+                                    .semantics { contentDescription = pickerLabel }
+                                    .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker)
+                            } else {
+                                Modifier.semantics {
+                                    contentDescription = pickerLabel
+                                    role = Role.Button
+                                    onClick(label = pickerLabel) { onOpenPicker(); true }
+                                }
+                            },
+                        ),
                 )
                 if (mapFailed) {
                     // The base map is only scenery: without it the point being (or about to be) pushed is still read
@@ -251,20 +274,60 @@ fun HomeScreen(
 }
 
 /**
- * Home's map, full screen, with no gestures. The app shell keeps it composed under all pages, so leaving Home and
- * coming back never tears its renderer down (the black flash before the map reappeared). [viewportInsets] is the
- * part HomeScreen covers (its HUD and arc): the camera centres in what is left, and the data credit sits above the arc.
+ * Home's map, full screen. The app shell keeps it composed under all pages, so leaving Home and coming back never
+ * tears its renderer down (the black flash before the map reappeared). [viewportInsets] is the part HomeScreen covers
+ * (its HUD and arc): the camera centres in what is left, and the data credit sits above the arc.
+ *
+ * Two fingers zoom it and nothing else moves it: with panning off, maplibre-compose zooms about the viewport centre,
+ * which is the dot, so the shown point stays under it. A tap on the free part (not under the HUD or arc) calls [onTap].
  */
 @Composable
-internal fun HomeMapLayer(mapState: MapState, viewportInsets: PaddingValues, modifier: Modifier = Modifier) {
+internal fun HomeMapLayer(
+    mapState: MapState,
+    viewportInsets: PaddingValues,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var heightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val tap by rememberUpdatedState(onTap)
+    val insets by rememberUpdatedState(viewportInsets)
+    val height by rememberUpdatedState(with(density) { heightPx.toDp() })
+    // Built once: a new MapInteractions cancels input in progress.
+    val interactions = remember {
+        MapInteractions(MapInteractions.None) {
+            camera { zoom { enabled = true } }
+            callbacks {
+                click {
+                    onEvent { event ->
+                        val free = inFreeMap(
+                            y = event.screenOffset.y,
+                            height = height,
+                            top = insets.calculateTopPadding(),
+                            bottom = insets.calculateBottomPadding(),
+                        )
+                        if (free) {
+                            tap()
+                            ClickResult.Consume
+                        } else {
+                            ClickResult.Pass
+                        }
+                    }
+                }
+            }
+        }
+    }
     MaplibreMap(
-        modifier.fillMaxSize().semantics { hideFromAccessibility() },
+        modifier.fillMaxSize().onSizeChanged { heightPx = it.height }.semantics { hideFromAccessibility() },
         mapState,
         viewportInsets = viewportInsets,
-        interactions = MapInteractions.None,
+        interactions = interactions,
         uiOptions = TextureMapUi,
     ) { NeonAttribution(mapState, viewportInsets) }
 }
+
+/** Whether a tap [y] from the map's top falls in the part of a [height]-tall map not covered by [top] and [bottom]. */
+internal fun inFreeMap(y: Dp, height: Dp, top: Dp, bottom: Dp): Boolean = height > 0.dp && y >= top && y <= height - bottom
 
 /** The status plate (lamp, state, isMock token, source) over PUSH (with the last 8 seconds), ACC and UP. */
 @Composable
