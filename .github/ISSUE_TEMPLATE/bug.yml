@@ -1,0 +1,30 @@
+name: 回報問題
+description: 閃退、位置推送異常、地圖或介面錯誤
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事
+      description: 實際結果與預期結果。截圖請先遮住真實位置。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 替身版本或 commit
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 機型與 Android 版本
+      placeholder: 例如 Pixel 9 / Android 16
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+    validations:
+      required: true

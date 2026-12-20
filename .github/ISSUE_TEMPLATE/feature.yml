@@ -1,0 +1,18 @@
+name: 功能建議
+description: 建議新的定位測試情境或改進
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 想解決的測試需求
+      description: 你在測什麼程式、現在哪裡不方便。
+    validations:
+      required: true
+  - type: checkboxes
+    id: boundary
+    attributes:
+      label: 範圍確認
+      options:
+        - label: 這不是隱藏模擬標記、繞過偵測或規避出勤系統的功能
+          required: true
