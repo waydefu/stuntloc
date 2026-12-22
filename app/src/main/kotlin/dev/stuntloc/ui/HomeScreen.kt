@@ -1077,7 +1077,8 @@ private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) ->
             .fillMaxWidth()
             .drawBehind { drawRect(KeyPlate, size = Size(size.width, size.height + COMPACT_PLATE_BELOW.toPx())) }
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        // As far from the main key as on the arc: a thumb after a tile must not hit stop.
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         mainKey(Modifier.fillMaxWidth().heightIn(min = 56.dp))
         KeyGrid(keys)

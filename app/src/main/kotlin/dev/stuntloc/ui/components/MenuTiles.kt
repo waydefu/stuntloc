@@ -57,7 +57,7 @@ fun ArcKey(tile: MenuTile, modifier: Modifier = Modifier) {
             .machinedKey(pose, PillShape)
             .focusOutline(interaction, StuntColors.Brand, PillShape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = tile.onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(start = 4.dp, top = 9.dp, end = 4.dp, bottom = 6.dp) // the label moves up with the cap
             .onCap(pose),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
