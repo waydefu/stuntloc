@@ -1,7 +1,6 @@
 package dev.stuntloc.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,8 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -46,26 +43,22 @@ data class MenuTile(val label: String, val icon: TileIcon, val onClick: () -> Un
 private val KeyFill = StuntColors.Surface.copy(alpha = 0.92f)
 
 /**
- * One key of Home's thumb arc (DESIGN.md §6.12): a chamfered dark key with an amber neon edge, its glyph and label.
+ * One key of Home's thumb arc (DESIGN.md §6.12): a chamfered dark cap with amber light around it, its glyph and label.
  * Tagged `tile_<icon>` for tests.
  */
 @Composable
 fun ArcKey(tile: MenuTile, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pose = rememberKeyPose(KeyLook.Menu, pressed)
     Column(
         modifier
             .testTag("tile_${tile.icon.name.lowercase(Locale.ROOT)}")
-            .neonOutline(StuntColors.Brand, PillShape)
-            .clip(PillShape)
-            .background(KeyFill)
-            .drawWithContent {
-                drawContent()
-                if (pressed) drawRect(StuntColors.Brand.copy(alpha = 0.18f))
-            }
+            .machinedKey(pose, PillShape)
             .focusOutline(interaction, StuntColors.Brand, PillShape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = tile.onClick)
-            .padding(4.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .onCap(pose),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

@@ -47,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -101,13 +100,16 @@ import dev.stuntloc.ui.components.ArcKey
 import dev.stuntloc.ui.components.DigitRoll
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.FlagIndicator
+import dev.stuntloc.ui.components.KeyLook
 import dev.stuntloc.ui.components.MenuTile
 import dev.stuntloc.ui.components.blockOverlayTouch
 import dev.stuntloc.ui.components.focusOutline
 import dev.stuntloc.ui.components.isStoppable
-import dev.stuntloc.ui.components.neonFill
+import dev.stuntloc.ui.components.machinedKey
 import dev.stuntloc.ui.components.neonOutline
+import dev.stuntloc.ui.components.onCap
 import dev.stuntloc.ui.components.rememberFreshnessBadge
+import dev.stuntloc.ui.components.rememberKeyPose
 import dev.stuntloc.ui.theme.MainKeyBottom
 import dev.stuntloc.ui.theme.MainKeyHeight
 import dev.stuntloc.ui.theme.MainKeyShape
@@ -845,8 +847,8 @@ private fun StyleError(message: String, onRetry: (() -> Unit)?, modifier: Modifi
 }
 
 /**
- * Start / stop, or for a gate its fix. Start is a lit amber key; while a run can be stopped it is a dark key with a
- * red line, so the two never look alike under a thumb.
+ * Start / stop, or for a gate its fix. Start is a glowing amber cap that stands up; while a run can be stopped it is a dark
+ * one, latched in, with red light around it, so the two never look alike under a thumb.
  */
 @Composable
 private fun MainKey(
@@ -887,27 +889,27 @@ private fun MainKey(
     }
     val onClick = gate?.second ?: if (stoppable) onStop else onStart
     val lit = gate != null || (!stoppable && !disabled)
-    val accent = when {
-        lit -> StuntColors.Brand
-        disabled -> StuntColors.Idle
+    val look = when {
+        lit -> KeyLook.Action
+        disabled -> KeyLook.Off
+        else -> KeyLook.Stop
+    }
+    val ink = when (look) {
+        KeyLook.Action -> StuntColors.OnBrand
+        KeyLook.Off -> StuntColors.TextSecondary // the lamp's grey is too dark for words
         else -> StuntColors.Failed
     }
-    val ink = if (lit) StuntColors.OnBrand else accent
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pose = rememberKeyPose(look, pressed)
     Box(
         modifier
             .testTag("home_main_key")
-            .then(if (lit) Modifier.neonFill(accent, MainKeyShape) else Modifier.neonOutline(accent, MainKeyShape, 2.dp))
-            .clip(MainKeyShape)
-            .then(if (lit) Modifier else Modifier.background(HudFill))
-            .drawWithContent {
-                drawContent()
-                if (pressed) drawRect(if (lit) PressShade else accent.copy(alpha = 0.16f))
-            }
+            .machinedKey(pose, MainKeyShape)
             .focusOutline(interaction, ink, MainKeyShape)
             .clickable(interaction, indication = null, enabled = !disabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .onCap(pose),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1124,7 +1126,6 @@ private fun MockSource.labelRes(): Int = when (this) {
 }
 
 private val HudFill = StuntColors.Surface.copy(alpha = 0.92f)
-private val PressShade = Color(0x33000000)
 private val CellShape = CutCornerShape(5.dp)
 private val CellHeadStyle = UnitStyle.copy(fontSize = 10.sp)
 private val CoordStyle = ReadoutStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)

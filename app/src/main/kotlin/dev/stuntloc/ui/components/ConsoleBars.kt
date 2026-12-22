@@ -3,6 +3,8 @@ package dev.stuntloc.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -219,17 +221,20 @@ fun SubpageBottomBar(
             .padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val homeInteraction = remember { MutableInteractionSource() }
+        val homePressed by homeInteraction.collectIsPressedAsState()
+        val homePose = rememberKeyPose(KeyLook.Menu, homePressed)
         val homeKey = @Composable { m: Modifier ->
             Box(
                 m
                     .testTag("subpage_home_button")
                     .heightIn(min = 48.dp)
-                    .neonOutline(StuntColors.Brand, PillShape)
-                    .clip(PillShape)
-                    .background(StuntColors.Surface)
-                    .clickable(role = Role.Button, onClick = onHome)
+                    .machinedKey(homePose, PillShape)
+                    .focusOutline(homeInteraction, StuntColors.Brand, PillShape)
+                    .clickable(homeInteraction, indication = null, role = Role.Button, onClick = onHome)
                     .semantics { contentDescription = homeLabel }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .onCap(homePose),
                 contentAlignment = Alignment.Center,
             ) {
                 // The short page name on the key ("« 首頁" fits beside the stop key on one line); TalkBack reads homeLabel.
@@ -246,17 +251,20 @@ fun SubpageBottomBar(
         if (showStop) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = MainKeyBottom)) {
                 val keyW = mainKeyWidth(maxWidth)
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val pose = rememberKeyPose(if (stopping) KeyLook.Off else KeyLook.Stop, pressed)
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .testTag("subpage_stop_button")
                         .size(keyW, MainKeyHeight)
-                        .neonOutline(if (stopping) StuntColors.Idle else StuntColors.Failed, MainKeyShape, 2.dp)
-                        .clip(MainKeyShape)
-                        .background(StopKeyFill)
-                        .clickable(enabled = !stopping, role = Role.Button, onClick = onStop)
+                        .machinedKey(pose, MainKeyShape)
+                        .focusOutline(interaction, StuntColors.Failed, MainKeyShape)
+                        .clickable(interaction, indication = null, enabled = !stopping, role = Role.Button, onClick = onStop)
                         .semantics { contentDescription = stopLabel }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .onCap(pose),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -299,7 +307,6 @@ fun SubpageBottomBar(
 }
 
 private val STOP_HOME_GAP = 20.dp
-private val StopKeyFill = StuntColors.Surface.copy(alpha = 0.92f)
 private val StopKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
 
 /**

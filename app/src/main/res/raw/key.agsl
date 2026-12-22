@@ -1,0 +1,134 @@
+// AGSL. One machined key of the home screen: a cap in a cut-corner housing, with light leaking from the gap between them.
+// Oblique view: the housing's face maps 1:1 to the screen, so the picture keeps the layout's exact outline, and height
+// moves things up. Units are dp, origin at the key's centre, +y up, +z towards the viewer. Output is premultiplied.
+uniform float2 uRes;     // canvas, px
+uniform float uDp;       // px per dp
+uniform float2 uHalf;    // half width and height of the housing
+uniform float2 uCut;     // corner cuts, top and bottom
+uniform float uTravel;   // height of the cap's top over the housing's face; below 0 it is latched in
+uniform float uLit;      // 1 the cap itself glows (the main action), 0 dark metal
+uniform float uGap;      // light in the gap, 0 off, 1 on, more while pressed
+uniform float uHalo;     // glow around the housing, 0 for the "low" setting
+uniform float3 uAccent;  // linear colour of the light
+
+const float LEAN = 0.50;                               // how far one dp of height moves up the screen
+const float3 KEY = float3(-0.46, 0.60, 0.655);         // light from the top left
+
+// Cut-corner outline, the same as CutCornerShape: negative inside.
+float outline(float2 p, float inset) {
+    float2 h = uHalf - inset, q = abs(p) - h;
+    float cut = (p.y > 0.0 ? uCut.x : uCut.y) - inset * 0.586;
+    return max(max(q.x, q.y), (q.x + q.y + max(cut, 0.0)) * 0.7071);
+}
+
+// Rounded distance outside the housing, for light that spreads.
+float around(float2 p) {
+    float2 q = abs(p) - uHalf;
+    float diag = max((q.x + q.y + (p.y > 0.0 ? uCut.x : uCut.y)) * 0.7071, 0.0);
+    q = max(q, 0.0);
+    return sqrt(dot(q, q) + 0.8 * diag * diag);
+}
+
+float slab(float d, float z, float half_, float chamfer) {      // extruded outline with a chamfered top edge
+    float a = max(d, abs(z) - half_);
+    return max(a, (d + z - half_ + chamfer) * 0.7071);
+}
+
+float2 map(float3 p) {
+    float rim = outline(p.xy, 0.0), in_ = outline(p.xy, 3.2), cap = outline(p.xy, 4.9);
+    float house = max(slab(rim, p.z + 3.0, 3.0, 1.1), -max(in_, -3.4 - p.z));
+    house = max(house, (-in_ + p.z - 0.7) * 0.7071);                                   // inner lip
+    float2 e = p.xy / max(uHalf - 4.9, 1.0);
+    float dish = 0.7 * max(1.0 - dot(e, e) * 0.8, 0.0);                                // shallow hollow for the thumb
+    float key = slab(cap, p.z - uTravel + 6.0, 6.0, 1.9);
+    key = max(key, (p.z - uTravel + dish) * 0.9);
+    return key < house ? float2(key, 2.0) : float2(house, 1.0);
+}
+
+float3 normal(float3 p) {
+    float2 e = float2(0.05, -0.05);
+    return normalize(e.xyy * map(p + e.xyy).x + e.yyx * map(p + e.yyx).x + e.yxy * map(p + e.yxy).x + e.xxx * map(p + e.xxx).x);
+}
+
+float hash(float2 p) { return fract(sin(dot(p, float2(12.99, 78.23))) * 43758.5); }
+
+float3 studio(float3 d, float rough) {
+    float w = 0.06 + rough * 0.5;
+    float soft = smoothstep(0.82 - w, 0.90 + w * 0.6, dot(d, KEY));
+    float strip = smoothstep(0.10 + w, 0.02, abs(d.x - 0.72)) * smoothstep(-0.5, 0.5, d.y + d.z);
+    return float3(0.020, 0.016, 0.010) + float3(0.060, 0.050, 0.034) * smoothstep(-0.3, 1.0, d.y)
+         + float3(1.0, 0.95, 0.84) * soft * mix(2.4, 0.8, rough) + float3(0.62, 0.50, 0.30) * strip * mix(0.5, 0.18, rough);
+}
+
+float3 shade(float3 p, float3 rd, float id) {
+    float3 n = normal(p), r = reflect(rd, n);
+    float nl = max(dot(n, KEY), 0.0), fr = pow(1.0 - max(-dot(n, rd), 0.0), 5.0);
+    float ao = clamp(0.30 + map(p + n * 1.3).x * 0.55, 0.0, 1.0);
+    float grain = 0.90 + 0.20 * hash(float2(floor(p.y * 3.0), floor(p.x * 0.35)));      // brushed along the key
+    float in_ = outline(p.xy, 3.2), cap = outline(p.xy, 4.9);
+    if (id > 1.5) {
+        float top = smoothstep(0.93, 0.985, n.z), edge = smoothstep(-3.2, -1.9, cap) * smoothstep(0.3, -0.4, cap);
+        float3 metal = float3(0.0075, 0.0063, 0.0046) * grain;
+        // the light rakes across from the top left, so the face falls off instead of looking printed
+        float rake = smoothstep(1.5, -1.3, dot(p.xy / uHalf, float2(0.62, -0.78)));
+        float3 c = studio(r, 0.42) * (metal * 1.2 + fr * 0.2) + metal * nl * 0.5;
+        c *= mix(1.0, 0.35 + 0.95 * (1.0 - rake) * (1.0 - rake), top);
+        c += float3(0.24, 0.20, 0.13) * pow(max(dot(normalize(n.xy + 1e-4), normalize(KEY.xy)), 0.0), 4.0) * (1.0 - top);
+        c *= mix(0.6, 1.0, top);
+        // the gap lights the cap's side from below
+        float wall = (1.0 - smoothstep(0.35, 0.75, n.z)) * exp(-max(p.z + 1.0, 0.0) * 0.30);
+        c += uAccent * uGap * (wall * 0.95 + edge * 0.06);
+        // a lit cap: glowing resin, brightest in the middle, its cut edge a hot line
+        float2 e = p.xy / uHalf;
+        float3 glow = uAccent * (0.66 + 0.30 * exp(-dot(e, e) * 1.1) + 0.14 * e.y) + float3(0.10, 0.09, 0.07) * smoothstep(-0.4, 1.0, dot(e, float2(-0.62, 0.78)));
+        glow += uAccent * 0.5 * smoothstep(-2.6, -1.9, cap) * top;                       // hot line along the cut edge
+        glow = mix(uAccent * 0.20, glow, top) + uAccent * (1.0 - top) * max(dot(n, KEY), 0.0) * 1.0;
+        return mix(c * mix(ao, 1.0, 0.3), glow, uLit);
+    }
+    // the cap's shadow on the housing
+    float2 off = KEY.xy / KEY.z * max(uTravel - p.z, 0.0);
+    float sh = mix(1.0, smoothstep(-0.6, 1.4, outline(p.xy + off, 4.9)), step(0.0, uTravel));
+    float3 metal = float3(0.020, 0.0165, 0.0115) * grain;
+    float3 c = (studio(r, 0.45) * (metal * 1.7 + fr * 0.25) + metal * nl * 0.9) * mix(0.35, 1.0, sh);
+    c += float3(0.30, 0.25, 0.17) * pow(max(dot(normalize(n.xy + 1e-4), normalize(KEY.xy)), 0.0), 4.0) * smoothstep(0.97, 0.75, n.z) * step(-1.6, p.z);
+    c *= ao;
+    float deep = smoothstep(-0.3, -2.2, p.z) * smoothstep(0.35, -0.10, in_);
+    c = mix(c, uAccent * (0.02 + 1.25 * uGap), deep);                                  // the floor of the gap is the lamp
+    c += uAccent * uGap * exp(-max(in_, 0.0) * 1.5) * 0.55 * (1.0 - deep);             // and it catches the inner lip
+    return c;
+}
+
+float4 trace(float2 s) {
+    float3 v = normalize(float3(0.0, -LEAN, 1.0)), rd = -v;            // towards the screen; along it y falls as z rises
+    float z0 = max(uTravel, 0.0) + 1.0;
+    float3 p = float3(s.x, s.y - LEAN * z0, z0);
+    float2 h = float2(9.0, 0.0);
+    bool hit = false;
+    for (int i = 0; i < 44; i++) {
+        h = map(p);
+        if (h.x < 0.02) { hit = true; break; }
+        p += rd * h.x * 0.92;
+        if (p.z < -7.0) break;
+    }
+    float o = around(s);
+    float halo = uHalo * uGap * (0.10 * exp(-o * 0.55) + 0.035 * exp(-o * 0.20));
+    if (!hit) {                                                       // glow and contact shadow on what lies behind
+        float3 c = pow(clamp(uAccent * halo, 0.0, 1.0), float3(0.4545)) * smoothstep(13.0, 5.0, o);
+        float dark = 0.75 * exp(-max(outline(s + float2(-1.5, 2.5), 0.0), 0.0) * 0.45) * smoothstep(13.0, 5.0, o);
+        float a = max(c.r, max(c.g, c.b));
+        return float4(c, a + dark * (1.0 - a));
+    }
+    float3 c = shade(p, rd, h.y);
+    c = c / (1.0 + max(c.r, max(c.g, c.b)) * 0.16) * 1.08;
+    return float4(pow(clamp(c, 0.0, 1.0), float3(0.4545)), 1.0);
+}
+
+half4 main(float2 at) {
+    float4 c = float4(0.0);
+    for (int i = 0; i < 4; i++) {
+        float k = float(i), row = floor(k * 0.5), col = mod(k, 2.0);
+        float2 s = (at + float2(col * 0.5 - 0.25, row * 0.5 - 0.25) - uRes * 0.5) / uDp;
+        c += trace(float2(s.x, -s.y));
+    }
+    return half4(c / 4.0);
+}
