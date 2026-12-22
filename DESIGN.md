@@ -56,6 +56,8 @@ Kotlin + Jetpack Compose，minSdk 31，target API 36，免 root。
 | 執行時間上限 | `location` 類型**沒有** timeout（timeout 只針對 `dataSync` / `mediaProcessing`） | Android 15 behavior changes |
 | 推送迴圈 | 用 service 內的 coroutine，**不要用 WorkManager/JobScheduler**（Android 16 配額限制） | Android 16 behavior-changes-all |
 | mock flag | `MockLocationProvider` 會複製 Location 再強制 `setIsFromMockProvider(true)`，覆寫 app 傳入的值 | AOSP `MockLocationProvider.java` |
+| 即時更新通知（Android 16+） | 一般權限 `POST_PROMOTED_NOTIFICATIONS`（不用問使用者）＋`setRequestPromotedOngoing`；通知要常駐、有標題、不用 `RemoteViews`、頻道不是 MIN。使用者或廠商可以不給，不給就是一般通知 | [Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) |
+| 快速設定方塊 | 對外開放的 `TileService`，用 `BIND_QUICK_SETTINGS_TILE` 限定只有系統能綁定；API 34+ 開 Activity 只能用 `PendingIntent` | [Quick Settings tiles](https://developer.android.com/develop/ui/views/quicksettings-tiles) |
 
 ### 兩個坑
 
@@ -1130,6 +1132,14 @@ HALOFLUX 的節拍是音樂。替身的節拍是**推送**：每秒一筆推送 
 - 琥珀暗色地圖上次要道路與地名的對比。
 - TalkBack 在拇指弧的朗讀順序：已用 `traversalIndex` 指定為主鍵 → 選點 → 路線 → 情境 → 設定，實機未聽過。
 
+#### 6.12.8 系統整合（2026-12-22）
+
+- **快速設定方塊「替身」**（`PushTileService`）：圖示同通知圖示，副標是目前狀態（推送中／推送中，尚未驗證／啟動中／停止中／未推送／需要處理的原因）。亮起時點一下就停止，走通知「停止」同一條路（`StopReceiver`），鎖定中也可以；其他時候點一下收起面板、打開 App 首頁，鎖定中會先要求解鎖。它不會自己開始推送：`location` 前景服務要從看得到的畫面啟動，授權步驟也都在 App 裡。不用「active」模式：那種方塊在行程被殺後會停在最後的樣子（一直顯示推送中）；現在每次拉下面板都重新讀狀態。附帶效果：拉下面板會啟動行程，上次被殺而殘留的模擬 provider 也在這時清掉。
+- **震動**：只回應在畫面上按的開始與停止，等結果出來才震一次：真的開始推送 `CONFIRM`、已停止 `GESTURE_END`、失敗或定位恢復未確認 `REJECT`。停在授權步驟不震，過了再震。從通知或方塊停止、播放途中中斷、離開畫面後才有結果，都不震。走 `View.performHapticFeedback`，跟隨手機的觸控震動設定，沒有 `VIBRATE` 權限。判斷是純函式 `pushFeedback`，放在 `MainActivity`，不在按鍵裡。
+- **路線通知進度**：路線播放中的通知多一條進度（`NotificationCompat.ProgressStyle`；Android 15 以下是一般進度條），Android 16+ 另外要求成為即時更新，狀態列小標只放百分比。固定點與情境點沒有進度條；到終點後進度條滿格、不再要求即時更新。使用者滑掉後通知仍會回來（停止鍵在上面），但這次播放不再要求即時更新。文字、停止鍵與更新頻率（每次推送最多一次）不變。
+
+未驗證（需上機確認）：方塊在各家快速設定面板與鎖定畫面的樣子和點擊、三種震動的手感差別、即時更新在 Android 16 的樣子（HyperOS 可能另有條件）。
+
 ## 7. 地圖與 tile
 
 ### 選定
@@ -1276,7 +1286,7 @@ core/src/main/kotlin/dev/stuntloc/
 4. **probe 對固定座標失明**：只比座標不比新鮮度，讀回舊資料也判「已驗證」。改為要求讀回的 `elapsedRealtimeNanos` 不早於這次推送。
 5. **停止後留下滑不掉的通知**：迴圈移到 `Dispatchers.Default` 後與 `onDestroy` 平行執行，迴圈在 `onDestroy` 之後 215 ms 又貼了一則（`ONGOING` 但非前景服務）。協程取消只在暫停點生效，`notify()` 不是暫停點。改為「發布狀態＋通知」與「標記停止」共用一把鎖，`onDestroy` 另外主動撤掉通知。
 6. **切到其他 App 後推送停止，其他 App 收不到位置**（2026-12-03，使用者回報「所有 app 都沒偵測到位置」）：`dumpsys power` 顯示 `'stuntloc:push' DISABLED`，最後一筆模擬位置停在 App 退到背景那一刻（00:49:58），服務仍是前景服務、行程沒被凍結（`isFrozen=false`）。HyperOS 對沒有電池最佳化豁免的 App 停用 wake lock，迴圈的 `delay()` 不再醒來。修正：申請 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，首頁在 `isIgnoringBatteryOptimizations == false` 時常駐警告與「允許背景執行」按鈕（系統對話框）。**已驗證**（2026-12-03）：系統對話框的豁免就夠了，`deviceidle whitelist` 出現 `user,dev.stuntloc`，wake lock 不再 DISABLED；切到 Google 地圖時 last mock location 仍每秒更新。新問題：Google 地圖在真實位置與模擬位置之間來回跳（見下一條）。
-7. **行程被殺後模擬 provider 殘留**：重裝 App 殺掉舊行程，`onDestroy` 沒跑，`dumpsys location` 仍顯示 `gps provider [mock]`／`network provider [mock]` 屬於 dev.stuntloc，所有 App 的 GPS 卡在最後一個假座標。系統不會自動移除。修正：`Application.onCreate` 呼叫 `MockEngine.removeLeftovers()`。已驗證：安裝後殘留 2 個，開 App 後恢復成真實 provider。限制：要等使用者下次打開 App 才會清掉。
+7. **行程被殺後模擬 provider 殘留**：重裝 App 殺掉舊行程，`onDestroy` 沒跑，`dumpsys location` 仍顯示 `gps provider [mock]`／`network provider [mock]` 屬於 dev.stuntloc，所有 App 的 GPS 卡在最後一個假座標。系統不會自動移除。修正：`Application.onCreate` 呼叫 `MockEngine.removeLeftovers()`。已驗證：安裝後殘留 2 個，開 App 後恢復成真實 provider。限制：要等使用者下次打開 App（或拉下放了替身方塊的快速設定，2026-12-22 起）才會清掉。
 
 ### 未驗證
 
