@@ -176,12 +176,13 @@ class MockService : LifecycleService() {
 
         // 3. Foreground, within the few seconds the system allows.
         val first = request.points.first()
+        val progress = routeProgress(request.source, 0.0, hasLength = request.hasLength)
         liveUpdateDismissed = false
         try {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildNotification(first, verified = false, progress = routeProgress(request.source, 0.0)),
+                buildNotification(first, verified = false, progress = progress),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (e: Exception) {
@@ -354,7 +355,8 @@ class MockService : LifecycleService() {
 
             // Rebuilt only when it would read differently, plus once every PROBE_EVERY pushes: Android 14 lets the user
             // swipe a foreground service's notification away, and it is the one with the stop key, so it comes back.
-            val progress = routeProgress(request.source, fix.fraction, completed, liveUpdateDismissed)
+            val progress =
+                routeProgress(request.source, fix.fraction, completed, liveUpdateDismissed, request.hasLength)
             val showing = Shown(target, verified, completed, progress)
             val notification = if (showing != shown || pushes % PROBE_EVERY == 0L) {
                 buildNotification(target, verified, completed, progress)
@@ -530,6 +532,9 @@ class MockService : LifecycleService() {
         val track: GpxTrack?,
         val recordedPace: Boolean,
     ) {
+        /** False when every point is the same place. */
+        val hasLength = points.any { it != points.first() }
+
         companion object {
             fun from(intent: Intent): Request? {
                 if (!intent.hasExtra(EXTRA_ROUTE_TOKEN)) return null
@@ -590,18 +595,19 @@ class MockService : LifecycleService() {
 
         /**
          * The progress the notification shows, or null for no bar: a fixed or scenario point goes nowhere, and neither
-         * does a looping route without length, whose fraction is always 1. A finished route keeps its full bar but is
-         * no longer a Live Update, which is for something still under way.
+         * does a route without length. A finished route keeps its full bar but is no longer a Live Update, which is for
+         * something still under way. That is [completed], not a fraction of 1: a recording that ends with a rest stands
+         * at the end before it is over.
          */
         internal fun routeProgress(
             source: MockSource,
             fraction: Double,
             completed: Boolean = false,
             dismissed: Boolean = false,
+            hasLength: Boolean = true,
         ): RouteProgress? = when {
-            source != MockSource.Route -> null
+            source != MockSource.Route || !hasLength -> null
             completed -> RouteProgress(100, live = false)
-            fraction >= 1.0 -> null
             else -> RouteProgress((fraction * 100).toInt(), live = !dismissed)
         }
 
