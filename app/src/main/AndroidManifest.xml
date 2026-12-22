@@ -90,6 +90,22 @@
             android:name=".mock.NotificationDismissedReceiver"
             android:exported="false" />
 
+        <!--
+          Quick Settings tile. Exported because the system binds it, and only the system may: BIND_QUICK_SETTINGS_TILE
+          is a signature permission. Neither ACTIVE_TILE (see PushTileService) nor TOGGLEABLE_TILE: it stops a push but
+          does not start one, so it is not a switch.
+        -->
+        <service
+            android:name=".mock.PushTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_stuntloc"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

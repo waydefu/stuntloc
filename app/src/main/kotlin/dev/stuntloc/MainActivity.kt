@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -123,6 +125,9 @@ class MainActivity : ComponentActivity() {
 
     /** The start or stop pressed on screen whose outcome has not been felt yet (see [giveFeedback]). */
     private var pressed: Press? = null
+
+    /** Times the Quick Settings tile asked for Home while this activity was alive. */
+    private var homeRequests by mutableIntStateOf(0)
 
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
@@ -267,6 +272,7 @@ class MainActivity : ComponentActivity() {
                                 StuntApp(
                                     state = state,
                                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
+                                    homeRequests = homeRequests,
                                     settings = s,
                                     settingsWriteStatus = settingsWriteStatus,
                                     retryableWrites = requested.retryable(settingsWriteStatus),
@@ -349,6 +355,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_HOME, false)) homeRequests++
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         when (intent.getStringExtra("debug")) {
             // The target the console shows, not the stored one, which a pending or failed write may differ from.
@@ -657,6 +664,18 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private const val EXTRA_HOME = "home"
+
+        /**
+         * Shows Home in the task the launcher opened, if there is one: the same action, category and component as the
+         * launcher's intent, and the activity that is already there takes it in [onNewIntent].
+         */
+        internal fun homeIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_HOME, true)
+
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"

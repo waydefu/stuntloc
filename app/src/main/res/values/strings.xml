@@ -7,6 +7,9 @@
     <string name="push_unverified">推送中 · 尚未驗證</string>
     <string name="push_stop">停止</string>
 
+    <!-- Quick Settings tile: the subtitle while a push runs; its other subtitles are the status words below. -->
+    <string name="tile_running">推送中</string>
+
     <!-- Home. The flag line is plain language first, the token second. -->
     <string name="home_start">開始推送</string>
     <string name="flag_ok">標記正常</string>

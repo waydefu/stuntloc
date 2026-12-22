@@ -136,6 +136,8 @@ fun StuntApp(
     retryableWrites: Set<SettingsField> = emptySet(),
     aboutController: AboutSessionController = AboutSessionStore.controller,
     cleanupConfirmedAtMs: Long = 0L,
+    /** Goes up each time Home is asked for from outside (the Quick Settings tile). */
+    homeRequests: Int = 0,
 ) {
     var dest by rememberSaveable { mutableStateOf(Dest.Home) }
     val go = { to: Dest -> dest = to }
@@ -151,6 +153,14 @@ fun StuntApp(
         val action = aboutController.onConsoleReady(state, settings.aboutCopyBagRaw)
         if (action != null) {
             actions.saveAboutCopyBag(action.serializedBag)
+        }
+    }
+
+    LaunchedEffect(homeRequests) {
+        if (homeRequests > 0) {
+            overlayStack = emptyList()
+            aboutController.dismiss()
+            go(Dest.Home)
         }
     }
 
