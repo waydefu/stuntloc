@@ -44,6 +44,9 @@
     <!-- The foreground service notification is the only notification this app posts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Lets that notification ask to be a Live Update (Android 16+) while a route plays. Normal-level permission. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
     <application
         android:name=".StuntLocApp"
         android:allowBackup="false"
@@ -80,6 +83,11 @@
         <!-- The notification's stop action. Not exported: only this app's own PendingIntent may reach it. -->
         <receiver
             android:name=".mock.StopReceiver"
+            android:exported="false" />
+
+        <!-- The notification's delete intent. Not exported, for the same reason. -->
+        <receiver
+            android:name=".mock.NotificationDismissedReceiver"
             android:exported="false" />
 
     </application>

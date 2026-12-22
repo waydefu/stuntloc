@@ -18,3 +18,13 @@ class StopReceiver : BroadcastReceiver() {
         context.stopService(Intent(context, MockService::class.java))
     }
 }
+
+/**
+ * The user swiped the running notification away. It comes back, because it holds the stop key, but as an ordinary
+ * notification: Android asks apps not to repost a Live Update the user dismissed.
+ */
+class NotificationDismissedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        MockService.liveUpdateDismissed = true
+    }
+}

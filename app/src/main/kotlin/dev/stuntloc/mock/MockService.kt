@@ -176,11 +176,12 @@ class MockService : LifecycleService() {
 
         // 3. Foreground, within the few seconds the system allows.
         val first = request.points.first()
+        liveUpdateDismissed = false
         try {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildNotification(first, verified = false),
+                buildNotification(first, verified = false, progress = routeProgress(request.source, 0.0)),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (e: Exception) {
@@ -353,9 +354,10 @@ class MockService : LifecycleService() {
 
             // Rebuilt only when it would read differently, plus once every PROBE_EVERY pushes: Android 14 lets the user
             // swipe a foreground service's notification away, and it is the one with the stop key, so it comes back.
-            val showing = Shown(target, verified, completed)
+            val progress = routeProgress(request.source, fix.fraction, completed, liveUpdateDismissed)
+            val showing = Shown(target, verified, completed, progress)
             val notification = if (showing != shown || pushes % PROBE_EVERY == 0L) {
-                buildNotification(target, verified, completed)
+                buildNotification(target, verified, completed, progress)
             } else {
                 null
             }
@@ -448,6 +450,7 @@ class MockService : LifecycleService() {
         position: LatLng,
         verified: Boolean,
         routeCompleted: Boolean = false,
+        progress: RouteProgress? = null,
     ): Notification {
         val open = PendingIntent.getActivity(
             this,
@@ -461,6 +464,12 @@ class MockService : LifecycleService() {
             this,
             1,
             Intent(this, StopReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val dismissed = PendingIntent.getBroadcast(
+            this,
+            2,
+            Intent(this, NotificationDismissedReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -478,13 +487,37 @@ class MockService : LifecycleService() {
             .setContentText(getString(statusTextRes))
             .setContentIntent(open)
             .addAction(0, getString(R.string.push_stop), stop)
+            .setDeleteIntent(dismissed)
             .setOngoing(true)
             .setSilent(true)
+            .apply {
+                if (progress != null) {
+                    // Out of 100. Before Android 16 the compat style draws the ordinary progress bar.
+                    setStyle(NotificationCompat.ProgressStyle().setProgress(progress.percent))
+                    if (progress.live) {
+                        setRequestPromotedOngoing(true)
+                        // Short enough for the status bar chip to show it whole.
+                        setShortCriticalText("${progress.percent}%")
+                    }
+                }
+            }
             .build()
     }
 
     /** What the notification on screen says. */
-    private data class Shown(val position: LatLng, val verified: Boolean, val routeCompleted: Boolean)
+    private data class Shown(
+        val position: LatLng,
+        val verified: Boolean,
+        val routeCompleted: Boolean,
+        val progress: RouteProgress?,
+    )
+
+    /**
+     * How far a route has come, for the notification.
+     *
+     * @property live ask Android 16+ to show it as a Live Update (status bar chip, top of the shade, lock screen)
+     */
+    internal data class RouteProgress(val percent: Int, val live: Boolean)
 
     /** Fixed point and route playback are the same thing: a fixed point is a one-point route at zero speed. */
     private class Request(
@@ -551,6 +584,26 @@ class MockService : LifecycleService() {
             } else {
                 Motion(fix.speedMps.toFloat(), fix.bearingDeg?.toFloat(), fix.elevationM)
             }
+
+        /** Set by [NotificationDismissedReceiver], cleared by the next start. */
+        @Volatile internal var liveUpdateDismissed = false
+
+        /**
+         * The progress the notification shows, or null for no bar: a fixed or scenario point goes nowhere, and neither
+         * does a looping route without length, whose fraction is always 1. A finished route keeps its full bar but is
+         * no longer a Live Update, which is for something still under way.
+         */
+        internal fun routeProgress(
+            source: MockSource,
+            fraction: Double,
+            completed: Boolean = false,
+            dismissed: Boolean = false,
+        ): RouteProgress? = when {
+            source != MockSource.Route -> null
+            completed -> RouteProgress(100, live = false)
+            fraction >= 1.0 -> null
+            else -> RouteProgress((fraction * 100).toInt(), live = !dismissed)
+        }
 
         /** Must be called from a visible activity: `location` is a while-in-use foreground service type. */
         fun start(
