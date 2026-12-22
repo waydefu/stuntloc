@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -159,7 +160,7 @@ fun TopStrip(
 
 /**
  * Title on the left; status, then the push count, on the right. The count is the first thing to go: it is shown only
- * when the title still keeps [STRIP_TITLE_MIN] beside it, so at large font sizes on a narrow phone the page name and
+ * when the title still keeps [stripTitleMin] beside it, so at large font sizes on a narrow phone the page name and
  * the status are never squeezed out by a number (issue #63).
  */
 @Composable
@@ -182,7 +183,7 @@ private fun StripLayout(
         val countPlaceable = measurables.getOrNull(2)?.measure(Constraints())
         val statusPlaceable = measurables[1].measure(Constraints(maxWidth = width))
         val showCount = countPlaceable != null &&
-            stripShowsCount(width, statusPlaceable.width, countPlaceable.width, gap, STRIP_TITLE_MIN.roundToPx())
+            stripShowsCount(width, statusPlaceable.width, countPlaceable.width, gap, stripTitleMin(fontScale).roundToPx())
         val right = statusPlaceable.width + if (showCount) gap + countPlaceable.width else 0
         val titlePlaceable = measurables[0].measure(Constraints(maxWidth = (width - right - gap).coerceAtLeast(0)))
         val height = maxOf(
@@ -212,9 +213,9 @@ internal fun stripShowsCount(width: Int, statusWidth: Int, countWidth: Int, gap:
 private val STRIP_GAP = 8.dp
 
 /**
- * Room the page title keeps before the push count gives way: « plus the two characters every page name has are 48dp at
- * 16sp, so they fit up to 1.6× font. More would drop a five-digit count from a 360dp strip.
+ * Room the page title keeps before the push count gives way. « plus the two characters every page name has are 48dp at
+ * 16sp and grow with the font. At 1× it is 80dp: more would drop a five-digit count from a 360dp strip.
  */
-private val STRIP_TITLE_MIN = 80.dp
+internal fun stripTitleMin(fontScale: Float): Dp = maxOf(80.dp, 50.dp * fontScale)
 
 private val TitleStyle = DisplayStyle.copy(fontSize = 16.sp)
