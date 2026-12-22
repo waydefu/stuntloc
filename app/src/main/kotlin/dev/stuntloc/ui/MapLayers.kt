@@ -65,26 +65,27 @@ internal fun AmberLayers(points: List<LatLng>, route: List<LatLng>?) {
 internal val TextureMapUi = MapUiOptions(MapUiOptions.Standard) { renderMode = AndroidRenderMode.Texture }
 
 /**
- * The map's overlay: only the data credit, as one dim amber line in the bottom-left corner above [insets]. It replaces
- * MapLibre's default overlay (white pill, logo, scale bar, compass). The credit itself must stay: OSM's ODbL and
+ * The map's overlay: only the data credit, as one dim amber line in the bottom-left corner above [insets], or
+ * the top-left one below them when [atTop]. It replaces MapLibre's default overlay (white pill, logo, scale bar, compass).
+ * The credit itself must stay: OSM's ODbL and
  * OpenMapTiles require it on the map (.agents/rules/00-core-invariants.md keeps it intact). It sits on a dark plate,
  * like the picker's map tag, so it never runs through the street names under it (issue #61).
  */
 @Composable
-internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: PaddingValues = PaddingValues()) {
+internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: PaddingValues = PaddingValues(), atTop: Boolean = false) {
     AttributionLinks(
         mapState.style.attributions(),
         Modifier
-            .align(Alignment.BottomStart)
+            .align(if (atTop) Alignment.TopStart else Alignment.BottomStart)
             .padding(insets)
-            .padding(start = 6.dp, end = 6.dp, bottom = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
             .clip(PillShape)
             .background(StuntColors.Background.copy(alpha = 0.82f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         textStyle = AttributionTextStyle,
         linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.TextSecondary)),
         // The default keeps each credit on one line and scrolls the rest sideways out of sight: at 2× font only
-        // "OpenFreeMap © OpenMapTiles Data" showed. Wrapped, it grows upward from the bottom edge, all of it in view.
+        // "OpenFreeMap © OpenMapTiles Data" showed. Wrapped, it grows into the map, all of it in view.
         breakWithinAttribution = true,
     )
 }

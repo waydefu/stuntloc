@@ -329,7 +329,8 @@ fun HomeScreen(
 /**
  * Home's map, full screen. The app shell keeps it composed under all pages, so leaving Home and coming back never
  * tears its renderer down (the black flash before the map reappeared). [viewportInsets] is the part HomeScreen covers
- * (its HUD and arc): the camera centres in what is left, and the data credit sits above the arc.
+ * (its HUD and arc): the camera centres in what is left, and the data credit sits above the arc,
+ * or at the top of the map window in the stacked layout.
  *
  * Two fingers zoom it and nothing else moves it: with panning off, maplibre-compose zooms about the viewport centre,
  * which is the dot, so the shown point stays under it. A tap on the free part (not under the HUD or arc) calls [onTap].
@@ -374,7 +375,12 @@ internal fun HomeMapLayer(
         viewportInsets = viewportInsets,
         interactions = interactions,
         uiOptions = TextureMapUi,
-    ) { NeonAttribution(mapState, viewportInsets) }
+    ) {
+        // In the stacked layout's 200dp window the coordinates under the dot reach the bottom at large fonts and would
+        // cover the credit; the half above the dot is free there.
+        val stacked = homeLayout(size.width, size.height, density.fontScale) == HomeLayout.Stacked
+        NeonAttribution(mapState, viewportInsets, atTop = stacked)
+    }
 }
 
 /** Whether a tap at [at] falls in the part of a [size]d map that [covered] (the HUD and the keys) leaves free. */
