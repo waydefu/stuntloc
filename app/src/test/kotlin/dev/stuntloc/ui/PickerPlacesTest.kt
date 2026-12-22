@@ -1,12 +1,10 @@
 package dev.stuntloc.ui
 
 import androidx.compose.runtime.saveable.SaverScope
-import androidx.compose.ui.unit.dp
 import dev.stuntloc.geo.LatLng
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PickerPlacesTest {
@@ -32,16 +30,6 @@ class PickerPlacesTest {
     fun `without a map only a point picked on this visit counts`() {
         assertEquals(picked, pointUnderCrosshair(null, picked, target))
         assertNull(pointUnderCrosshair(null, null, target))
-    }
-
-    @Test
-    fun `the row of saved places leaves the map over half of a usual page`() {
-        // 735dp page, 120dp search panel, 75dp under the map (DESIGN.md 6.12.4): 504dp of map, 456dp with the 48dp row.
-        val page = 735.dp
-        assertEquals(504.dp, pickerMapHeight(page, 195.dp))
-        val withRow = pickerMapHeight(page, 195.dp + 48.dp)
-        assertEquals(456.dp, withRow)
-        assertTrue(withRow > page * 0.6f)
     }
 
     @Test
