@@ -120,6 +120,10 @@ class MainActivity : ComponentActivity() {
      * blocked shows the gate card instead of bouncing the user back. Null when no start press is in flight.
      */
     private var autoOpened: MutableSet<MockState>? = null
+
+    /** The start or stop pressed on screen whose outcome has not been felt yet (see [giveFeedback]). */
+    private var pressed: Press? = null
+
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
@@ -231,6 +235,7 @@ class MainActivity : ComponentActivity() {
                         MockState.Idle, is MockState.Failed -> autoOpened = null
                         else -> Unit
                     }
+                    giveFeedback()
                 }
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
@@ -244,7 +249,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (val phase = resolveStartupPhase(s)) {
                             StartupPhase.Loading -> Column(Modifier.fillMaxSize()) {
-                                ActiveRunStopBanner(state, ::cancelPendingAndStop, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                ActiveRunStopBanner(state, ::userStop, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 StartupLoadingView(Modifier.weight(1f).fillMaxWidth())
                             }
                             is StartupPhase.NoticeRequired -> if (s != null) {
@@ -254,7 +259,7 @@ class MainActivity : ComponentActivity() {
                                     readIoError = s.loadIssue == SettingsIssue.ReadIoError,
                                     onRetryRead = { settingsStore.retryRead() },
                                     onAccept = { save(SettingsField.Notice) { acceptNotice() } },
-                                    onStop = ::cancelPendingAndStop,
+                                    onStop = ::userStop,
                                     writeError = SettingsField.Notice in settingsWriteStatus.failures,
                                 )
                             }
@@ -274,7 +279,7 @@ class MainActivity : ComponentActivity() {
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
                                         startRoute = { userPush(it.toPushRequest()) },
-                                        stop = ::cancelPendingAndStop,
+                                        stop = ::userStop,
                                         requestPermission = ::fixPermission,
                                         cancelGate = ::cancelGate,
                                         openLocationSettings = ::openLocationSettings,
@@ -306,6 +311,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // An outcome that arrives out of sight is not felt when the user comes back, unless a gate sent them away.
+        if (!MockStateHolder.state.value.isGateState() && !awaitingDevOptions) pressed = null
     }
 
     override fun onDestroy() {
@@ -481,7 +492,29 @@ class MainActivity : ComponentActivity() {
     /** A start the user pressed: each blocking gate may open its own screen once (see [autoOpened]). */
     private fun userPush(request: PushRequest) {
         autoOpened = mutableSetOf()
+        pressed = Press.Start
         push(request)
+        giveFeedback()
+    }
+
+    /** A stop the user pressed on screen; it also retries an unconfirmed cleanup. */
+    private fun userStop() {
+        pressed = Press.Stop
+        cancelPendingAndStop()
+        // Off to developer options first: the retry on the way back has the outcome.
+        if (!awaitingDevOptions) giveFeedback()
+    }
+
+    /**
+     * Vibrates once for the outcome of what the user pressed. Reads the live state, not the composed one, which can
+     * still be the run a press has just replaced. Also called straight after the press, because a start that fails
+     * at once with the same error as before changes no state.
+     */
+    private fun giveFeedback() {
+        val state = MockStateHolder.state.value
+        val feedback = pushFeedback(pressed, state)
+        if (feedback != null) window.decorView.performHapticFeedback(feedback.constant)
+        if (feedback != null || state == MockState.Idle) pressed = null
     }
 
     private fun autoOpen(gate: MockState, open: () -> Unit) {
