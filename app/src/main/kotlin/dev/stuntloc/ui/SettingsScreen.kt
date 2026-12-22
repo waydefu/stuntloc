@@ -308,7 +308,7 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
                 val edge = 1.dp.toPx()
                 drawLine(highlight, Offset(edge, edge * 0.5f), Offset(size.width - edge, edge * 0.5f), edge)
             }
-            .border(1.dp, ink.line, RowShape)
+            .border(1.dp, StuntColors.ControlLine, RowShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

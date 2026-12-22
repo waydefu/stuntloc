@@ -26,7 +26,7 @@ data class Segment(val label: String, val value: String)
 
 /**
  * Segmented control (DESIGN.md §6.11.2, ref. 02): chamfered cells, the selected one lit amber, the rest dark with a
- * dim amber line. [selected] may be -1 (nothing matches), which lights nothing.
+ * plain amber line. [selected] may be -1 (nothing matches), which lights nothing.
  */
 @Composable
 fun EfSegmented(options: List<Segment>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -44,7 +44,7 @@ fun EfSegmented(options: List<Segment>, selected: Int, onSelect: (Int) -> Unit, 
                 Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .then(if (on) Modifier.neonFill(StuntColors.Brand, PillShape) else Modifier.border(1.dp, StuntColors.NeonDim, PillShape))
+                    .then(if (on) Modifier.neonFill(StuntColors.Brand, PillShape) else Modifier.border(1.dp, StuntColors.ControlLine, PillShape))
                     .clip(PillShape)
                     .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(i) })
                     .padding(vertical = 8.dp),

@@ -245,7 +245,7 @@ private fun ScenarioCard(
             .reveal(order)
             .clip(PanelShape)
             .background(ink.fill)
-            .border(1.dp, ink.line, PanelShape)
+            .border(1.dp, if (needsRadius) ink.line else StuntColors.ControlLine, PanelShape)
             .then(
                 if (cardState != null) {
                     Modifier.semantics { stateDescription = cardState }
@@ -255,8 +255,10 @@ private fun ScenarioCard(
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        Column(Modifier.weight(1f).padding(12.dp).then(if (needsRadius) Modifier.alpha(0.45f) else Modifier)) {
-            Row(verticalAlignment = Alignment.Top) {
+        // Dimmed, but still 4.5:1; the line that says why the card is off is not dimmed at all.
+        val dim = if (needsRadius) Modifier.alpha(0.6f) else Modifier
+        Column(Modifier.weight(1f).padding(12.dp)) {
+            Row(dim, verticalAlignment = Alignment.Top) {
                 Text(
                     "%02d".format(n),
                     style = BigNumberStyle.copy(fontSize = 28.sp, lineHeight = 30.sp),
@@ -266,13 +268,13 @@ private fun ScenarioCard(
                 if (pushCount != null) PushArc(pushCount, ink.text, ink.line)
             }
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(name), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = ink.text)
+            Text(stringResource(name), dim, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = ink.text)
             Spacer(Modifier.height(6.dp))
             Text(
                 stringResource(expect),
                 style = UnitStyle,
                 color = ink.text,
-                modifier = Modifier.background(ink.line, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = dim.background(ink.line, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
             )
             Spacer(Modifier.weight(1f).height(8.dp))
             if (needsRadius) {

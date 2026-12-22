@@ -37,8 +37,14 @@ object StuntColors {
     /** Text on either yellow. */
     val OnBrand = Color(0xFF0A0805)
 
-    /** Unlit meter cells, idle outlines and secondary keys: the neon with the power off. */
+    /** Unlit meter cells and lines that only decorate: the neon with the power off. */
     val NeonDim = Color(0xFF8A6A1F)
+
+    /**
+     * The outline of something that can be tapped but is not lit: unselected segments, rows that open a page, scenario
+     * cards. At least 4.6:1 on every panel fill, without counting on a glow, so [GlowLevel.Low] changes nothing here.
+     */
+    val ControlLine = Color(0xFFA07A28)
 
     /** Pushing. Green because a visible mock flag is correct operation, not a defect. */
     val Running = Color(0xFF00E5A0)
@@ -57,8 +63,8 @@ object StuntColors {
      */
     val SwitchOff = Color(0xFF8C8C8C)
 
-    /** Everything stopped. Used for the frozen border and the unlit indicator. */
-    val Idle = Color(0xFF5C5C5C)
+    /** Everything stopped, or a key that is off for now: the unlit lamp and disabled outlines (3.2:1 on [Row]). */
+    val Idle = Color(0xFF666666)
 }
 
 /**
