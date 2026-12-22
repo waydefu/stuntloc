@@ -388,6 +388,8 @@ class MainActivity : ComponentActivity() {
             is MockState.Failed -> if (state.needsCleanup && awaitingDevOptions) {
                 awaitingDevOptions = false
                 MockService.stop(this)
+                // A retry that fails in the same words as the last one changes no state.
+                giveFeedback()
             }
             MockState.NeedDevOptionsSelection -> if (awaitingDevOptions) {
                 awaitingDevOptions = false
