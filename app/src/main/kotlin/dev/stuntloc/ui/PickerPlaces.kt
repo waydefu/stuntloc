@@ -128,7 +128,7 @@ private fun PlaceChip(place: SavedPlace, favourite: Boolean, onClick: () -> Unit
             .semantics { contentDescription = description }
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.places_pick_a11y), onClick = onClick)
             .padding(vertical = 6.dp)
-            .border(1.dp, StuntColors.NeonDim, PillShape),
+            .border(1.dp, StuntColors.ControlLine, PillShape),
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -240,7 +240,7 @@ internal fun StarKey(starred: Boolean, enabled: Boolean, onClick: () -> Unit) {
         Modifier
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)
-            .then(if (enabled) Modifier.neonOutline(StuntColors.Brand, PillShape) else Modifier.border(1.dp, StuntColors.GridLine, PillShape))
+            .then(if (enabled) Modifier.neonOutline(StuntColors.Brand, PillShape) else Modifier.border(1.dp, StuntColors.Idle, PillShape))
             .clip(PillShape)
             .background(StuntColors.Surface)
             .semantics { contentDescription = description }
