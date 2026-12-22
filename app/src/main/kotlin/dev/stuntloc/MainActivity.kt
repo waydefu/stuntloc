@@ -211,8 +211,12 @@ class MainActivity : ComponentActivity() {
             var requested by rememberSaveable(
                 stateSaver = listSaver(save = { it.toSaved() }, restore = ::requestedFromSaved),
             ) { mutableStateOf(RequestedSettings()) }
-            fun requestTarget(target: LatLng): String =
-                save(SettingsField.Target) { setTarget(target) }.also { requested = requested.copy(target = Requested(target, it)) }
+            // Kept for a retry, so the recent place it adds still has its name.
+            var requestedTargetName by rememberSaveable { mutableStateOf("") }
+            fun requestTarget(target: LatLng, name: String): String {
+                requestedTargetName = name
+                return save(SettingsField.Target) { setTarget(target, name) }.also { requested = requested.copy(target = Requested(target, it)) }
+            }
             fun requestSpeed(kmh: Double) {
                 val token = save(SettingsField.Speed) { setSpeedKmh(kmh) }
                 requested = requested.copy(speedKmh = Requested(kmh, token))
@@ -303,13 +307,16 @@ class MainActivity : ComponentActivity() {
                                         retryFailedWrites = {
                                             val r = requested
                                             val status = settingsWriteStatus
-                                            r.target?.takeIf { r.target.failed(status[SettingsField.Target]) }?.let { requestTarget(it.value) }
+                                            r.target?.takeIf { r.target.failed(status[SettingsField.Target]) }?.let { requestTarget(it.value, requestedTargetName) }
                                             r.speedKmh?.takeIf { r.speedKmh.failed(status[SettingsField.Speed]) }?.let { requestSpeed(it.value) }
                                             r.loopRoute?.takeIf { r.loopRoute.failed(status[SettingsField.Loop]) }?.let { requestLoop(it.value) }
                                         },
                                         saveAboutCopyBag = { serialized ->
                                             AboutSessionStore.persist(settingsStore, serialized)
                                         },
+                                        saveFavourite = { point, name -> save(SettingsField.Places) { saveFavourite(point, name) } },
+                                        deleteFavourite = { point -> save(SettingsField.Places) { deleteFavourite(point) } },
+                                        clearRecents = { save(SettingsField.Places) { clearRecents() } },
                                     ),
                                 )
                             }

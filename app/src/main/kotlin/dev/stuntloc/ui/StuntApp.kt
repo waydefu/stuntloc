@@ -76,7 +76,8 @@ data class StuntActions(
     val openDevOptions: () -> Unit,
     val allowBackground: () -> Unit,
     val allowNotifications: () -> Unit,
-    val setTarget: (LatLng) -> String,
+    /** The point and the name it was picked by; the name goes with it into the recent places. */
+    val setTarget: (LatLng, String) -> String,
     val setRadius: (Double) -> String,
     val setMapStyleUrl: (String) -> String,
     val setGlowLevel: (GlowLevel) -> Unit,
@@ -86,6 +87,9 @@ data class StuntActions(
     /** Drops the push waiting on a gate, so fixing the gate later does not start it (issue #44). */
     val cancelGate: () -> Unit = {},
     val saveAboutCopyBag: (serialized: String) -> Unit,
+    val saveFavourite: (LatLng, String) -> Unit = { _, _ -> },
+    val deleteFavourite: (LatLng) -> Unit = {},
+    val clearRecents: () -> Unit = {},
 )
 
 private enum class ConsoleSubOverlay {
@@ -316,6 +320,10 @@ fun StuntApp(
                             styleState = styleState,
                             onRetryStyle = { MapStyleLoader.invalidateCache(settings.mapStyleUrl); retryTick++ },
                             onOpenSettings = { go(Dest.Settings) },
+                            onSaveFavourite = actions.saveFavourite,
+                            onDeleteFavourite = actions.deleteFavourite,
+                            onClearRecents = actions.clearRecents,
+                            placesWriteFailed = SettingsField.Places in settingsWriteStatus.failures,
                             animationsActive = !anyOverlayOpen,
                         )
                         Dest.Route -> RouteScreen(

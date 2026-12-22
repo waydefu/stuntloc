@@ -55,7 +55,7 @@ class ConsoleNavigationAndStopTest {
         openDevOptions = {},
         allowBackground = {},
         allowNotifications = {},
-        setTarget = { "" },
+        setTarget = { _, _ -> "" },
         setRadius = { "" },
         setMapStyleUrl = { "" },
         setGlowLevel = {},

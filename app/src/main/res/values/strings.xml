@@ -126,7 +126,7 @@
     <string name="settings_map_style_http_error">基於安全性考量，僅支援 https:// 樣式網址，不允許 http://</string>
     <string name="settings_map_style_invalid_error">樣式網址格式不正確，請輸入完整的 https:// 網址</string>
     <string name="settings_issue_read_io">無法讀取設定檔，目前已暫時套用預設值。</string>
-    <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值。</string>
+    <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值；讀不出來的常用地點會略過。</string>
     <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
     <string name="settings_write_pending">正在儲存設定…</string>
     <string name="target_write_failed">目標沒有存到，下次推送會用 %1$s。</string>
@@ -159,6 +159,26 @@
     <string name="picker_bad_input">看不懂這個座標。格式像 25.0339, 121.5645</string>
     <string name="picker_target">目前目標</string>
     <string name="picker_saved">已設為目標</string>
+    <string name="places_star_add">收藏準心下的點</string>
+    <string name="places_star_edit">準心下的點已收藏，改名或刪除</string>
+    <string name="places_full">常用地點最多 %1$d 個，已經滿了。清空搜尋欄，按「管理」刪掉一個再加。</string>
+    <string name="places_pick_a11y">移到這裡並設為目標</string>
+    <string name="places_favourite_a11y">常用地點：%1$s</string>
+    <string name="places_recent_a11y">最近的點：%1$s</string>
+    <string name="places_manage">管理</string>
+    <string name="places_manage_a11y">管理常用地點與最近的點</string>
+    <string name="places_favourites_title">常用地點 %1$d / %2$d</string>
+    <string name="places_favourites_none">還沒有常用地點。按「設為目標」旁邊的星號，可以收藏準心下的點。</string>
+    <string name="places_edit">編輯</string>
+    <string name="places_edit_a11y">改名或刪除</string>
+    <string name="places_clear_recents">清除最近</string>
+    <string name="places_stored_note">常用地點和最近的點只存在這支手機裡，不會備份；解除安裝就沒了。</string>
+    <string name="places_form_add">收藏這個點</string>
+    <string name="places_form_edit">編輯常用地點</string>
+    <string name="places_name">名稱</string>
+    <string name="places_delete">刪除</string>
+    <string name="places_cancel">取消</string>
+    <string name="places_write_failed">上次對常用地點或最近的點做的更動沒有存到，請再做一次。</string>
 
     <!-- Route -->
     <string name="route_import">匯入 GPX</string>

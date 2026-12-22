@@ -51,7 +51,7 @@ class PickerStaleResultsTest {
         compose.setContent {
             StuntLocTheme {
                 Box(Modifier.width(400.dp).height(860.dp)) {
-                    PickerScreen(settings, mapState = null, placeSearch = search, onSetTarget = { targets += it; "t" })
+                    PickerScreen(settings, mapState = null, placeSearch = search, onSetTarget = { point, _ -> targets += point; "t" })
                 }
             }
         }

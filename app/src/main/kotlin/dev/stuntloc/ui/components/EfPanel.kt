@@ -42,6 +42,7 @@ import dev.stuntloc.ui.theme.UnitStyle
  * inside pick the right colours.
  *
  * @param order reveal stagger position on its screen.
+ * @param titleBar false where the page is too short to spend a line on it.
  */
 @Composable
 fun EfPanel(
@@ -49,6 +50,7 @@ fun EfPanel(
     title: String,
     modifier: Modifier = Modifier,
     order: Int = 0,
+    titleBar: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = LocalPanelInk.current
@@ -59,7 +61,7 @@ fun EfPanel(
             .clipDrawing(PanelShape)
             .background(ink.fill),
     ) {
-        PanelTitleBar(index, title)
+        if (titleBar) PanelTitleBar(index, title)
         CompositionLocalProvider(LocalInk provides ink) {
             Column(Modifier.padding(16.dp), content = content)
         }

@@ -28,6 +28,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +46,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +62,7 @@ import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
+import dev.stuntloc.data.SavedPlaces
 import dev.stuntloc.data.SearchOutcome
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsWrite
@@ -96,7 +101,8 @@ fun PickerScreen(
     settings: Settings,
     mapState: MapState?,
     placeSearch: PlaceSearch,
-    onSetTarget: (LatLng) -> String,
+    /** The point and the name it was picked by. */
+    onSetTarget: (LatLng, String) -> String,
     modifier: Modifier = Modifier,
     styleState: StyleState = if (mapState != null) StyleState.Ready("") else StyleState.Loading,
     onRetryStyle: () -> Unit = {},
@@ -105,6 +111,10 @@ fun PickerScreen(
     /** Null when this screen has no failed request to resubmit (issue #53). */
     onRetryWrite: (() -> Unit)? = {},
     animationsActive: Boolean = true,
+    onSaveFavourite: (LatLng, String) -> Unit = { _, _ -> },
+    onDeleteFavourite: (LatLng) -> Unit = {},
+    onClearRecents: () -> Unit = {},
+    placesWriteFailed: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -128,6 +138,21 @@ fun PickerScreen(
             settings.target.lat == selectedLat && settings.target.lon == selectedLon
     }
 
+    val places = settings.places
+    var managing by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable(stateSaver = PlaceDraftSaver) { mutableStateOf<PlaceDraft?>(null) }
+    var refusedFull by remember { mutableStateOf(false) }
+    // Only with nothing typed: a search needs the height for its answer.
+    val showPlaces = query.isBlank() && !places.isEmpty
+    LaunchedEffect(places.isEmpty) { if (places.isEmpty) managing = false }
+
+    fun picked(): LatLng? = selectedLat?.let { lat -> selectedLon?.let { lon -> LatLng(lat, lon) } }
+    fun underCrosshair(): LatLng? = pointUnderCrosshair(mapState?.let(::centreOf), picked(), settings.target)
+
+    // The camera moves every frame of a drag; only a change of these two redraws anything.
+    val starred by remember(mapState, settings) { derivedStateOf { underCrosshair()?.let(places::favouriteAt) != null } }
+    val canStar by remember(mapState, settings) { derivedStateOf { underCrosshair() != null } }
+
     val noResults = stringResource(R.string.picker_no_results, "%s")
     val failed = stringResource(R.string.picker_search_failed, "%s")
     val searchingMsg = stringResource(R.string.picker_searching)
@@ -146,7 +171,18 @@ fun PickerScreen(
         selectedName = name
         selectedLat = position.lat
         selectedLon = position.lon
-        selectedToken = onSetTarget(position)
+        selectedToken = onSetTarget(position, name)
+        draft = null
+        managing = false
+        refusedFull = false
+    }
+
+    fun star() {
+        val point = underCrosshair() ?: return
+        refusedFull = places.full && places.favouriteAt(point) == null
+        if (refusedFull) return
+        val name = places.nameAt(point) ?: selectedName?.takeIf { point == picked() } ?: point.format()
+        draft = PlaceDraft(point, name)
     }
 
     fun cancelSearch() {
@@ -163,6 +199,7 @@ fun PickerScreen(
         if (q.isEmpty()) return
         focus.clearFocus()
         searchJob?.cancel()
+        draft = null
         val ticket = searchResults.begin(q)
         status = searchingMsg
         searchQuip = QuipContext.SEARCHING
@@ -208,13 +245,16 @@ fun PickerScreen(
         val outerHeight = maxHeight
         val density = LocalDensity.current
         val fontScale = density.fontScale
-        val compact = outerHeight < 640.dp || fontScale > 1.3f || results.isNotEmpty() || showCoords
+        val compact = outerHeight < 640.dp || fontScale > 1.3f || results.isNotEmpty() || showCoords || (managing && showPlaces)
+        val split = pickerSplits(maxWidth, outerHeight)
         val searchPanel = @Composable {
             EfPanel(
                 index = "01",
                 title = stringResource(R.string.picker_search_title),
                 modifier = Modifier.onSizeChanged { searchPx = it.height },
                 order = 0,
+                // On its side the column is barely as tall as the search row, the saved places and 設為目標 together.
+                titleBar = !split,
             ) {
                 val ink = LocalInk.current
                 // One row: field, search and the coordinates toggle, so the map gets the height. At large font
@@ -303,6 +343,52 @@ fun PickerScreen(
                 results.forEachIndexed { i, place ->
                     Spacer(Modifier.height(6.dp))
                     ResultRow(i + 1, place, onClick = { searchResults.take(place)?.let { choose(it.position, it.name) } })
+                }
+
+                draft?.let { d ->
+                    Spacer(Modifier.height(8.dp))
+                    PlaceForm(
+                        draft = d,
+                        existing = places.favouriteAt(d.position) != null,
+                        onName = { draft = d.copy(name = it) },
+                        onSave = {
+                            focus.clearFocus()
+                            onSaveFavourite(d.position, d.name)
+                            draft = null
+                        },
+                        onDelete = {
+                            focus.clearFocus()
+                            onDeleteFavourite(d.position)
+                            draft = null
+                        },
+                        onCancel = {
+                            focus.clearFocus()
+                            draft = null
+                        },
+                    )
+                }
+                if (showPlaces && draft == null) {
+                    SavedPlacesRow(
+                        places = places,
+                        managing = managing,
+                        onPick = {
+                            focus.clearFocus()
+                            choose(it.position, it.label)
+                        },
+                        onManage = { managing = !managing },
+                    )
+                    if (managing) {
+                        ManagePlaces(places, onEdit = { draft = PlaceDraft(it.position, it.label) }, onClearRecents = onClearRecents)
+                    }
+                }
+                if (placesWriteFailed) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.places_write_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StuntColors.Failed,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
 
                 // Its own line only when the row has no room for it (no geocoder, or large font).
@@ -422,13 +508,27 @@ fun PickerScreen(
 
         val foot = @Composable {
             Column(Modifier.reveal(2).onSizeChanged { footPx = it.height }) {
-                EfButton(
-                    stringResource(R.string.picker_set),
-                    style = EfButtonStyle.Primary,
-                    enabled = mapState != null,
-                    onClick = { mapState?.let { s -> centreOf(s)?.let { choose(it, it.format()) } } },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EfButton(
+                        stringResource(R.string.picker_set),
+                        style = EfButtonStyle.Primary,
+                        enabled = mapState != null,
+                        onClick = { underCrosshair()?.let { choose(it, it.format()) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StarKey(starred = starred, enabled = canStar, onClick = ::star)
+                }
                 Spacer(Modifier.height(8.dp))
+                if (refusedFull && places.full) {
+                    Text(
+                        stringResource(R.string.places_full, SavedPlaces.MAX_FAVOURITES),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StuntColors.Pending,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 if (targetWrite?.phase == WritePhase.Failed) {
                     // The failed value no longer counts (issue #41): say which target does, and resubmit the one that
                     // failed rather than the map centre, which may have moved or have no map at all.
@@ -445,7 +545,7 @@ fun PickerScreen(
                             // The failed write is this screen's own pick: resubmit it here, so the new token is the
                             // one 已設為目標 waits for (issue #53); otherwise the shared retry.
                             if (matchingWrite?.phase == WritePhase.Failed && lat != null && lon != null) {
-                                selectedToken = onSetTarget(LatLng(lat, lon))
+                                selectedToken = onSetTarget(LatLng(lat, lon), selectedName.orEmpty())
                             } else {
                                 onRetryWrite()
                             }
@@ -472,7 +572,7 @@ fun PickerScreen(
             }
         }
 
-        if (pickerSplits(maxWidth, outerHeight)) {
+        if (split) {
             // A phone on its side: the map keeps the full height, and dragging it never fights the page's scroll.
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
