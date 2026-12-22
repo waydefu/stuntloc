@@ -2,13 +2,15 @@ package dev.stuntloc.ui
 
 import androidx.compose.ui.unit.dp
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PickerMapHeightTest {
     @Test
-    fun `a short page above and below keeps the old 45 percent height`() {
-        assertEquals(320.dp, pickerMapHeight(800.dp, 200.dp))
-        assertEquals(270.dp, pickerMapHeight(600.dp, 100.dp))
+    fun `the map takes all the height that the rows above and below leave`() {
+        assertEquals(564.dp, pickerMapHeight(800.dp, 200.dp))
+        assertEquals(384.dp, pickerMapHeight(620.dp, 200.dp))
     }
 
     @Test
@@ -26,5 +28,13 @@ class PickerMapHeightTest {
     @Test
     fun `before the panels are measured the map takes its usual height`() {
         assertEquals(320.dp, pickerMapHeight(735.dp, 0.dp))
+    }
+
+    @Test
+    fun `the search panel stands beside the map only on a short wide page`() {
+        assertTrue(pickerSplits(850.dp, 210.dp)) // a phone on its side, between the page's bars
+        assertFalse(pickerSplits(393.dp, 640.dp))
+        assertFalse(pickerSplits(393.dp, 300.dp)) // split screen, upright: too narrow for two columns
+        assertFalse(pickerSplits(900.dp, 1000.dp))
     }
 }

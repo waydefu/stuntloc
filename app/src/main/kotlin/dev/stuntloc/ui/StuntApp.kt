@@ -59,6 +59,7 @@ import dev.stuntloc.ui.onboarding.UsageNoticeScreen
 import dev.stuntloc.ui.theme.GlowLevel
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.delay
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.style.BaseStyle
@@ -118,8 +119,8 @@ sealed interface StyleState {
  * Plain state instead of navigation-compose: five pages, one level deep, no deep links.
  *
  * The maps live here rather than in the pages: the style is fetched (and rewritten, see MapStyleLoader) as soon as
- * the app opens; Home's map state exists from then on, the picker's is created on its first visit and then kept, so
- * leaving and re-entering a page does not rebuild its map.
+ * the app opens; Home's map state exists from then on, the picker's from a visit until [PICKER_MAP_KEEP_MS] after it, so
+ * stepping out of the picker and back does not rebuild its map.
  */
 @Composable
 fun StuntApp(
@@ -153,13 +154,21 @@ fun StuntApp(
         }
     }
 
-    var pickerVisited by rememberSaveable { mutableStateOf(false) }
+    // The picker's map holds GPU buffers and decoded tiles of its own (see PICKER_MAP_KEEP_MS).
+    var pickerMapAlive by remember { mutableStateOf(dest == Dest.Picker) }
     var lastImportedRouteFile by rememberSaveable { mutableStateOf<String?>(null) }
     val routeDraft by RouteDraftStore.state.collectAsStateWithLifecycle()
     LaunchedEffect(routeDraft.loadedFileName) {
         routeDraft.loadedFileName?.let { lastImportedRouteFile = it }
     }
-    LaunchedEffect(dest) { if (dest == Dest.Picker) pickerVisited = true }
+    LaunchedEffect(dest) {
+        if (dest == Dest.Picker) {
+            pickerMapAlive = true
+        } else if (pickerMapAlive) {
+            delay(PICKER_MAP_KEEP_MS)
+            pickerMapAlive = false
+        }
+    }
     val reducedMotion = rememberReducedMotion()
 
     val context = LocalContext.current
@@ -184,7 +193,7 @@ fun StuntApp(
     val running = state as? MockState.Running
     val shownRoute = activeRoute?.points?.takeIf { running?.source == MockSource.Route }
 
-    // Two maps: Home's (no gestures, always there) and the picker's (created on first visit, then kept). Both
+    // Two maps: Home's (no gestures, always there) and the picker's (created on a visit, dropped a while after it). Both
     // draw our amber layers over the rewritten amber-dark base style (which keeps roads, place labels,
     // poi_transit and OSM attribution). Never fall back to BaseStyle.Uri(url) so cleartext/oversize guards hold.
     val readyStyle = (styleState as? StyleState.Ready)?.json
@@ -199,7 +208,7 @@ fun StuntApp(
             ) { AmberLayers(emptyList(), shownRoute) }
         }
     }
-    val mapState: MapState? = readyStyle?.takeIf { pickerVisited }?.let { json ->
+    val mapState: MapState? = readyStyle?.takeIf { pickerMapAlive }?.let { json ->
         key(settings.mapStyleUrl, json) {
             rememberMapState(
                 baseStyle = BaseStyle.Json(json),
@@ -390,3 +399,9 @@ fun StuntApp(
         }
     }
 }
+
+/**
+ * How long the picker's map outlives a visit: long enough to look at Home and step back in, short enough that a run left
+ * pushing for hours does not carry a second map (DESIGN.md §7 has the measurement).
+ */
+private const val PICKER_MAP_KEEP_MS = 30_000L

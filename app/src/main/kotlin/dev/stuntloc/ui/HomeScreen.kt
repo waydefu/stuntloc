@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -80,6 +81,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.R
@@ -134,8 +139,9 @@ import org.maplibre.compose.map.MaplibreMap
  * around the half-octagon start / stop key.
  *
  * The map is [HomeMapLayer], drawn by the app shell under every page. The camera keeps the shown point (the target,
- * or the latest push) under the dot. Below 600dp of height, 352dp of width or above 1.3× font, everything stacks
- * in one scrolling column and the arc becomes a full-width main key over a 2×2 grid.
+ * or the latest push) under the dot. On a short, wide screen the keys stand beside the map instead of under it, so
+ * start and stop never leave the screen; a short and narrow one, or above 1.3× font, stacks everything in one
+ * scrolling column with a full-width main key over a 2×2 grid ([homeLayout]).
  *
  * Motion (§6.8): the pulse and the push meter read their values in draw lambdas, and run only while running,
  * RESUMED and not covered by an overlay. Reduced motion drops the pulse.
@@ -186,10 +192,23 @@ fun HomeScreen(
         snapshotFlow {
             val root = rootBounds.value
             val area = areaBounds.value
-            if (root.isEmpty || area.isEmpty) null else (area.top - root.top) to (root.bottom - area.bottom)
+            if (root.isEmpty || area.isEmpty) {
+                null
+            } else {
+                Rect(area.left - root.left, area.top - root.top, root.right - area.right, root.bottom - area.bottom)
+            }
         }.collect { insets ->
             if (insets != null) {
-                with(density) { reportInsets(PaddingValues(top = insets.first.coerceAtLeast(0f).toDp(), bottom = insets.second.coerceAtLeast(0f).toDp())) }
+                with(density) {
+                    reportInsets(
+                        PaddingValues.Absolute(
+                            left = insets.left.coerceAtLeast(0f).toDp(),
+                            top = insets.top.coerceAtLeast(0f).toDp(),
+                            right = insets.right.coerceAtLeast(0f).toDp(),
+                            bottom = insets.bottom.coerceAtLeast(0f).toDp(),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -210,7 +229,8 @@ fun HomeScreen(
     }
 
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
-        val compact = maxHeight < 600.dp || maxWidth < 352.dp || density.fontScale > 1.3f
+        val layout = homeLayout(maxWidth, maxHeight, density.fontScale)
+        val stacked = layout == HomeLayout.Stacked
         val alerts = @Composable { m: Modifier ->
             Alerts(
                 state, cleanupConfirmed, backgroundRestricted, onAllowBackground, notificationMissing, onAllowNotifications, m,
@@ -226,13 +246,11 @@ fun HomeScreen(
         }
         val mapFailed = mapState == null && styleError != null
 
-        Column(if (compact) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()) {
-            Hud(state, elapsedNowMs, motion?.glow, meter)
-            if (compact) alerts(Modifier)
+        val map = @Composable { size: Modifier ->
             Box(
-                (if (compact) Modifier.height(COMPACT_MAP_HEIGHT) else Modifier.weight(1f))
+                size
                     .fillMaxWidth()
-                    // shortcut: in compact mode a half-scrolled window clips these bounds, so the dot drifts off the
+                    // shortcut: in the stacked layout a half-scrolled window clips these bounds, so the dot drifts off the
                     // camera point until it scrolls back; fine for the small-screen fallback, revisit if it is not.
                     .onGloballyPositioned { areaBounds.value = it.boundsInRoot() },
             ) {
@@ -245,10 +263,10 @@ fun HomeScreen(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            // The compact layout is one verticalScroll column, whose scroll node takes every touch
+                            // The stacked layout is one verticalScroll column, whose scroll node takes every touch
                             // before the map under it can (sibling hit testing stops at the first pointer-input
                             // hit): there the Spacer stays the tap target and the map does not zoom.
-                            if (mapState == null || compact) {
+                            if (mapState == null || stacked) {
                                 Modifier
                                     .semantics { contentDescription = pickerLabel }
                                     .clickable(role = Role.Button, onClickLabel = pickerLabel, onClick = onOpenPicker)
@@ -273,9 +291,35 @@ fun HomeScreen(
                     FocusDot(pulse, Modifier.fillMaxSize())
                     CoordTag(shown, latest = running != null, Modifier.belowMapCentre())
                 }
-                if (!compact) alerts(Modifier.align(Alignment.TopCenter))
+                when (layout) {
+                    HomeLayout.Arc -> alerts(Modifier.align(Alignment.TopCenter))
+                    // Short: two cards can be taller than the map, and the last line of a card is the instruction.
+                    HomeLayout.Side -> alerts(Modifier.align(Alignment.TopCenter).verticalScroll(rememberScrollState()))
+                    HomeLayout.Stacked -> Unit
+                }
             }
-            if (compact) CompactKeys(keys, mainKey) else ThumbArc(keys, mainKey)
+        }
+        val hud = @Composable { Hud(state, elapsedNowMs, motion?.glow, meter) }
+
+        when (layout) {
+            HomeLayout.Arc -> Column(Modifier.fillMaxSize()) {
+                hud()
+                map(Modifier.weight(1f))
+                ThumbArc(keys, mainKey)
+            }
+            HomeLayout.Side -> Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    hud()
+                    map(Modifier.weight(1f))
+                }
+                SideKeys(keys, mainKey)
+            }
+            HomeLayout.Stacked -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                hud()
+                alerts(Modifier)
+                map(Modifier.height(COMPACT_MAP_HEIGHT))
+                CompactKeys(keys, mainKey)
+            }
         }
     }
 }
@@ -287,7 +331,7 @@ fun HomeScreen(
  *
  * Two fingers zoom it and nothing else moves it: with panning off, maplibre-compose zooms about the viewport centre,
  * which is the dot, so the shown point stays under it. A tap on the free part (not under the HUD or arc) calls [onTap].
- * Only while [active] (Home shown); in Home's compact layout its scroll column takes the touches, so the map gets none.
+ * Only while [active] (Home shown); in Home's stacked layout its scroll column takes the touches, so the map gets none.
  */
 @Composable
 internal fun HomeMapLayer(
@@ -297,11 +341,11 @@ internal fun HomeMapLayer(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var heightPx by remember { mutableIntStateOf(0) }
+    var sizePx by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val tap by rememberUpdatedState(onTap)
     val insets by rememberUpdatedState(viewportInsets)
-    val height by rememberUpdatedState(with(density) { heightPx.toDp() })
+    val size by rememberUpdatedState(with(density) { DpSize(sizePx.width.toDp(), sizePx.height.toDp()) })
     // Rebuilt only when Home shows or hides (a new MapInteractions cancels input in progress). Off Home the map is
     // under another page: it must not zoom from a pinch there, nor take key focus.
     val interactions = remember(active) {
@@ -311,13 +355,7 @@ internal fun HomeMapLayer(
             callbacks {
                 click {
                     onEvent { event ->
-                        val free = inFreeMap(
-                            y = event.screenOffset.y,
-                            height = height,
-                            top = insets.calculateTopPadding(),
-                            bottom = insets.calculateBottomPadding(),
-                        )
-                        if (free) {
+                        if (inFreeMap(event.screenOffset, size, insets)) {
                             tap()
                             ClickResult.Consume
                         } else {
@@ -329,7 +367,7 @@ internal fun HomeMapLayer(
         }
     }
     MaplibreMap(
-        modifier.fillMaxSize().onSizeChanged { heightPx = it.height }.semantics { hideFromAccessibility() },
+        modifier.fillMaxSize().onSizeChanged { sizePx = it }.semantics { hideFromAccessibility() },
         mapState,
         viewportInsets = viewportInsets,
         interactions = interactions,
@@ -337,8 +375,34 @@ internal fun HomeMapLayer(
     ) { NeonAttribution(mapState, viewportInsets) }
 }
 
-/** Whether a tap [y] from the map's top falls in the part of a [height]-tall map not covered by [top] and [bottom]. */
-internal fun inFreeMap(y: Dp, height: Dp, top: Dp, bottom: Dp): Boolean = height > 0.dp && y >= top && y <= height - bottom
+/** Whether a tap at [at] falls in the part of a [size]d map that [covered] (the HUD and the keys) leaves free. */
+internal fun inFreeMap(at: DpOffset, size: DpSize, covered: PaddingValues): Boolean =
+    size.width > 0.dp && size.height > 0.dp &&
+        at.y >= covered.calculateTopPadding() && at.y <= size.height - covered.calculateBottomPadding() &&
+        at.x >= covered.calculateLeftPadding(LayoutDirection.Ltr) &&
+        at.x <= size.width - covered.calculateRightPadding(LayoutDirection.Ltr)
+
+/** How Home arranges the map and the keys. */
+internal enum class HomeLayout {
+    /** The thumb arc under the map: an upright phone. */
+    Arc,
+
+    /** The keys in a column beside the map: a phone on its side, a short window. */
+    Side,
+
+    /** One scrolling column: nothing else fits. */
+    Stacked,
+}
+
+/**
+ * Below 600dp the arc would leave the map no height. With the width for it the keys go beside the map: stacked, the HUD
+ * and the map filled a phone on its side and start / stop could only be reached by scrolling (issue #20).
+ */
+internal fun homeLayout(width: Dp, height: Dp, fontScale: Float): HomeLayout = when {
+    height < 600.dp && width >= SIDE_MIN_WIDTH -> HomeLayout.Side
+    height < 600.dp || width < 352.dp || fontScale > 1.3f -> HomeLayout.Stacked
+    else -> HomeLayout.Arc
+}
 
 /** The status plate (lamp, state, isMock token, source) over PUSH (with the last 8 seconds), ACC and UP. */
 @Composable
@@ -948,10 +1012,46 @@ internal fun keyBackdrop(height: Float, solidFrom: Float): Brush {
     return Brush.verticalGradient(0f to Color.Transparent, f to dark, 1f to dark, startY = 0f, endY = height)
 }
 
+/**
+ * The keys beside the map: the 2×2 grid over the main key, which stays at the bottom edge under the right thumb. Only
+ * the grid scrolls, when it must, and [ARC_GAP] keeps it off the main key as on the arc.
+ */
+@Composable
+private fun SideKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Unit) {
+    Column(
+        Modifier
+            .width(SIDE_KEYS_WIDTH)
+            .fillMaxHeight()
+            .blockOverlayTouch()
+            .background(KeyPlate)
+            .padding(start = 12.dp, end = 12.dp, bottom = MainKeyBottom),
+    ) {
+        Column(
+            // The padding is inside the scroll, which clips: it leaves room for the first and last row's glow.
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            KeyGrid(keys)
+        }
+        Spacer(Modifier.height(ARC_GAP))
+        mainKey(Modifier.fillMaxWidth().height(MainKeyHeight).semantics { traversalIndex = -1f })
+    }
+}
+
+/** The four keys, two to a row; the parent column spaces the rows. */
+@Composable
+private fun KeyGrid(keys: List<MenuTile>) {
+    keys.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { ArcKey(it, Modifier.weight(1f).heightIn(min = KEY)) }
+        }
+    }
+}
+
 /** The fallback for small screens and large fonts: the main key full width over a 2×2 grid. */
 @Composable
 private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Unit) {
-    // The plate runs on past the keys to the bottom of the screen: the compact layout is shorter than the screen,
+    // The plate runs on past the keys to the bottom of the screen: the stacked layout is shorter than the screen,
     // and the full-screen map showed its labels in the space left under the keys (issue #61, at 2× font).
     Column(
         Modifier
@@ -961,11 +1061,7 @@ private fun CompactKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) ->
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         mainKey(Modifier.fillMaxWidth().heightIn(min = 56.dp))
-        keys.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { ArcKey(it, Modifier.weight(1f).heightIn(min = KEY)) }
-            }
-        }
+        KeyGrid(keys)
     }
 }
 
@@ -1045,6 +1141,10 @@ private val KeyPlate = StuntColors.Background.copy(alpha = BACKDROP_ALPHA)
 /** Past any screen height; the scrolling column clips it at the screen's bottom edge. */
 private val COMPACT_PLATE_BELOW = 2000.dp
 private val COMPACT_MAP_HEIGHT = 200.dp
+private val SIDE_KEYS_WIDTH = 208.dp
+
+/** The keys column plus the 352dp the HUD needs. */
+private val SIDE_MIN_WIDTH = SIDE_KEYS_WIDTH + 352.dp
 private val HAZARD_WIDTH = 8.dp
 private val DOT_RADIUS = 6.dp
 

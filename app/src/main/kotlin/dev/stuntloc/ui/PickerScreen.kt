@@ -209,18 +209,7 @@ fun PickerScreen(
         val density = LocalDensity.current
         val fontScale = density.fontScale
         val compact = outerHeight < 640.dp || fontScale > 1.3f || results.isNotEmpty() || showCoords
-        val columnModifier = if (compact) {
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)
-        } else {
-            Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
-        }
-
-        Column(columnModifier) {
-            val mapModifier = if (compact) {
-                Modifier.fillMaxWidth().height(pickerMapHeight(outerHeight, with(density) { (searchPx + footPx).toDp() }))
-            } else {
-                Modifier.weight(1f).heightIn(min = 180.dp).fillMaxWidth()
-            }
+        val searchPanel = @Composable {
             EfPanel(
                 index = "01",
                 code = "SEARCH // GEOCODER",
@@ -355,11 +344,12 @@ fun PickerScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+        }
 
+        val map = @Composable { size: Modifier ->
             // The map, framed like a panel. Loader while the style is still being fetched and rewritten.
             Box(
-                mapModifier
+                size
                     .reveal(1)
                     .panelChrome()
                     .clip(PanelShape),
@@ -428,7 +418,9 @@ fun PickerScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+        }
+
+        val foot = @Composable {
             Column(Modifier.reveal(2).onSizeChanged { footPx = it.height }) {
                 EfButton(
                     stringResource(R.string.picker_set),
@@ -478,6 +470,35 @@ fun PickerScreen(
                 }
             }
         }
+
+        if (pickerSplits(maxWidth, outerHeight)) {
+            // A phone on its side: the map keeps the full height, and dragging it never fights the page's scroll.
+            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    searchPanel()
+                    Spacer(Modifier.height(10.dp))
+                    foot()
+                }
+                Spacer(Modifier.width(10.dp))
+                map(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else if (compact) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                searchPanel()
+                Spacer(Modifier.height(10.dp))
+                map(Modifier.fillMaxWidth().height(pickerMapHeight(outerHeight, with(density) { (searchPx + footPx).toDp() })))
+                Spacer(Modifier.height(10.dp))
+                foot()
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                searchPanel()
+                Spacer(Modifier.height(10.dp))
+                map(Modifier.weight(1f).heightIn(min = 180.dp).fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                foot()
+            }
+        }
     }
 }
 
@@ -504,13 +525,16 @@ private fun ResultRow(n: Int, place: Place, onClick: () -> Unit) {
     }
 }
 
+/** Whether the search panel stands beside the map: too short for one above the other, wide enough for both. */
+internal fun pickerSplits(width: Dp, height: Dp): Boolean = height < 480.dp && width >= 560.dp
+
 /**
- * The compact layout's map height: 45% of the page within 180–320dp, but no taller than what [rest] (the search panel
- * and the rows under the map, plus the page's gaps) leaves, so the current target under the map stays on screen when
- * results open (issue #61). Never under 180dp: below that the page scrolls instead.
+ * The compact layout's map height: all that [rest] (the search panel and the rows under the map) and the page's gaps
+ * leave, so the current target under the map stays on screen when results open (issue #61). Never under 180dp: below that
+ * the page scrolls instead. Until the first layout has measured [rest], 45% of the page within 180–320dp.
  */
 internal fun pickerMapHeight(outer: Dp, rest: Dp): Dp =
-    minOf((outer * 0.45f).coerceIn(180.dp, 320.dp), outer - rest - PICKER_GAPS).coerceAtLeast(180.dp)
+    if (rest <= 0.dp) (outer * 0.45f).coerceIn(180.dp, 320.dp) else (outer - rest - PICKER_GAPS).coerceAtLeast(180.dp)
 
 /** The page's vertical padding (8 + 8) and the two 10dp spacers around the map. */
 private val PICKER_GAPS = 36.dp

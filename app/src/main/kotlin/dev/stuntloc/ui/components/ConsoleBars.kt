@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -281,7 +283,9 @@ fun SubpageBottomBar(
             homeKey(Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(8.dp))
         }
-        if (state is MockState.Idle) {
+        // Not on a phone on its side: the page above needs the line more.
+        val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } >= 480.dp
+        if (state is MockState.Idle && tall) {
             Text(
                 CopyCatalog.quip(QuipContext.RETURN_HOME).text,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),

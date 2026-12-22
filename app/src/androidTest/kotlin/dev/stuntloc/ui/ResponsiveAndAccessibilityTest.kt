@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -92,6 +95,61 @@ class ResponsiveAndAccessibilityTest {
             assertEquals(1, routeClicks)
             assertEquals(1, scenarioClicks)
             assertEquals(1, settingsClicks)
+        }
+    }
+
+    /** Issue #20: on its side, start / stop used to be below the fold. No performScrollTo here, that is the point. */
+    @Test
+    fun mainKeyAndMenuStayOnScreenOnAPhoneOnItsSide() {
+        val state = mutableStateOf<MockState>(MockState.Idle)
+        val fontScale = mutableFloatStateOf(1f)
+        var starts = 0
+        var stops = 0
+
+        compose.setContent {
+            // 760 x 336dp whatever the device: the density is chosen so that it fits the width of the test window.
+            val widthPx = LocalWindowInfo.current.containerSize.width
+            CompositionLocalProvider(LocalDensity provides Density(widthPx / 760f, fontScale.floatValue)) {
+                StuntLocTheme {
+                    Box(Modifier.width(760.dp).height(336.dp)) {
+                        HomeScreen(
+                            state = state.value,
+                            target = SettingsDefaults.TARGET,
+                            mapState = null,
+                            onOpenPicker = {},
+                            onStart = { starts++ },
+                            onStop = { stops++ },
+                            onRequestPermission = {},
+                            onOpenLocationSettings = {},
+                            onOpenDevOptions = {},
+                            backgroundRestricted = true,
+                            onAllowBackground = {},
+                            notificationMissing = true,
+                            onAllowNotifications = {},
+                            keys = listOf(
+                                MenuTile(context.getString(R.string.tab_picker), TileIcon.Picker) {},
+                                MenuTile(context.getString(R.string.tab_route), TileIcon.Route) {},
+                                MenuTile(context.getString(R.string.tab_scenario), TileIcon.Scenario) {},
+                                MenuTile(context.getString(R.string.settings), TileIcon.Settings) {},
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        for (tile in listOf("tile_picker", "tile_route", "tile_scenario", "tile_settings")) {
+            compose.onNodeWithTag(tile).assertIsDisplayed()
+        }
+        compose.onNodeWithText(context.getString(R.string.band_start)).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            state.value = MockState.Starting // stoppable
+            fontScale.floatValue = 2f
+        }
+        compose.onNodeWithText(context.getString(R.string.band_stop)).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(1, stops)
         }
     }
 
