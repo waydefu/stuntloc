@@ -1,13 +1,13 @@
 ---
 trigger: glob
-globs: "core/src/**/route/**, core/src/**/geo/**, core/src/**/io/**, app/src/**/data/**, app/src/**/ui/RoutePanel.kt, app/src/**/ui/RouteDraftStore.kt, app/src/**/ui/FencePanel.kt, app/src/**/ui/PointPanel.kt, app/src/**/ui/SearchPage.kt, app/src/**/ui/HomeState.kt, app/src/**/ui/HomeMap.kt, app/src/**/ui/MapLayers.kt, app/src/**/ui/SettingsScreen.kt, app/src/**/ui/StuntApp.kt, app/src/**/ui/HomeScreen.kt"
+globs: "core/src/**/route/**, core/src/**/geo/**, core/src/**/io/**, app/src/**/data/**, app/src/**/ui/RoutePanel.kt, app/src/**/ui/RouteDraftStore.kt, app/src/**/ui/FencePanel.kt, app/src/**/ui/PointPanel.kt, app/src/**/ui/SearchPage.kt, app/src/**/ui/HomeState.kt, app/src/**/ui/HomeMap.kt, app/src/**/ui/HomeCamera.kt, app/src/**/ui/HomeAlerts.kt, app/src/**/ui/MapLayers.kt, app/src/**/ui/SettingsScreen.kt, app/src/**/ui/StuntApp.kt, app/src/**/ui/HomeScreen.kt"
 ---
 # GPX, Geo, DataStore, Map & Search Contracts (L2)
 
 ## GPX & Geo Invariants
 - `GpxParser`: enforce `<gpx>` root and allowlist namespace (`null`, GPX 1.0, GPX 1.1); query via `getElementsByTagNameNS(ns, ...)` (never `"*"`). Scan DOCTYPE before DOM (Android `DocumentBuilderFactory` rejects Xerces-only features). Ignore non-finite `<ele>` (`null`); reject non-finite `GpxPoint.elevationM`. Split multi-`<trkseg>` into separate tracks; keep both `<trk>` and `<rte>`.
 - `Interpolator` & `Scenarios`: reject non-finite inputs (`require(isFinite())`); use deterministic orthogonal great-circle interpolation when `omega > PI - 1e-7`; cap geofence radius at `MAX_RADIUS_METRES = 1_000_000.0` (mirror in `FencePanel`).
-- Main thread & UI: build `RouteWalker` on `Dispatchers.Default` (service) and precompute track distances on `Dispatchers.IO` (`RouteDraftStore`). Block `> 200,000` point tracks before starting. In `FencePanel`, never key `rememberSaveable` on async `settings.radiusM` (resets cursor mid-typing); sync via `LaunchedEffect` only on numeric mismatch.
+- Main thread & UI: build `RouteWalker` on `Dispatchers.Default` (service) and precompute track distances off the main thread, on the bounded import executor (`RouteDraftStore`). Block `> 200,000` point tracks before starting. In `FencePanel`, never key `rememberSaveable` on async `settings.radiusM` (resets cursor mid-typing); sync via `LaunchedEffect` only on numeric mismatch.
 
 ## DataStore, Blocking APIs & Privacy
 - `SettingsStore`: attach `ReplaceFileCorruptionHandler { emptyPreferences() }`. Never end the Flow with `.catch` alone (permanent termination stops future UI updates); use `retryWhen` woken by `retryTrigger` on successful writes. Validate all persisted fields against safe bounds.
