@@ -296,7 +296,7 @@ fun SubpageBottomBar(
         if (state is MockState.Idle && tall) {
             Text(
                 CopyCatalog.quip(QuipContext.RETURN_HOME).text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = StuntColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
