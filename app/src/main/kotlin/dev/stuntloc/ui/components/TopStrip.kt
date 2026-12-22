@@ -211,7 +211,10 @@ internal fun stripShowsCount(width: Int, statusWidth: Int, countWidth: Int, gap:
 
 private val STRIP_GAP = 8.dp
 
-/** Room the page title keeps before the push count gives way: «  plus about four characters at 16sp. */
-private val STRIP_TITLE_MIN = 96.dp
+/**
+ * Room the page title keeps before the push count gives way: « plus the two characters every page name has are 48dp at
+ * 16sp, so they fit up to 1.6× font. More would drop a five-digit count from a 360dp strip.
+ */
+private val STRIP_TITLE_MIN = 80.dp
 
 private val TitleStyle = DisplayStyle.copy(fontSize = 16.sp)

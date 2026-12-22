@@ -10,12 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.StuntColors
-import dev.stuntloc.ui.theme.UnitStyle
 import java.util.Locale
 import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.layers.CircleLayer
@@ -89,8 +89,9 @@ internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: Padding
     )
 }
 
-// Text, so not NeonDim: that one is for lines and has 3.9:1 on the plate, under the 4.5:1 small text needs.
-private val AttributionTextStyle = UnitStyle.copy(fontSize = 9.sp, lineHeight = 12.sp, color = StuntColors.TextSecondary)
+// Text, so not NeonDim: that one is for lines and has 3.9:1 on the plate, under the 4.5:1 small text needs. The system
+// face, not UnitStyle: at 12sp the whole credit is about 310dp wide and stays on one line of a 360dp phone; in mono it is 385dp.
+private val AttributionTextStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = StuntColors.TextSecondary)
 
 /** GeoJSON is longitude first. */
 private fun LatLng.json() = String.format(Locale.ROOT, "[%.7f,%.7f]", lon, lat)

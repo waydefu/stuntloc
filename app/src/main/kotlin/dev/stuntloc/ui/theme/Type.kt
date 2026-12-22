@@ -84,11 +84,11 @@ val ReadoutStyle = TextStyle(
     letterSpacing = 0.5.sp,
 )
 
-/** The `m`, `km/h`, `s` next to a value, and the small technical token under the status light. */
+/** Small text: labels, units, notes, and the technical token under the status light. The smallest style there is. */
 val UnitStyle = TextStyle(
     fontFamily = StuntFonts.Mono,
     fontWeight = FontWeight.Normal,
-    fontSize = 11.sp,
+    fontSize = 12.sp,
     letterSpacing = 0.5.sp,
 )
 
