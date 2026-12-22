@@ -62,7 +62,6 @@ import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.Place
 import dev.stuntloc.data.PlaceSearch
-import dev.stuntloc.data.SavedPlaces
 import dev.stuntloc.data.SearchOutcome
 import dev.stuntloc.data.Settings
 import dev.stuntloc.data.SettingsWrite
@@ -521,12 +520,7 @@ fun PickerScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (refusedFull && places.full) {
-                    Text(
-                        stringResource(R.string.places_full, SavedPlaces.MAX_FAVOURITES),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StuntColors.Pending,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    FavouritesFull()
                     Spacer(Modifier.height(6.dp))
                 }
                 if (targetWrite?.phase == WritePhase.Failed) {

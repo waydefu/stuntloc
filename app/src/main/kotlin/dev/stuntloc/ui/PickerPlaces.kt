@@ -232,6 +232,19 @@ internal fun PlaceForm(
     }
 }
 
+/** Why the star did nothing. Under the star, so out of sight where the page scrolls: it scrolls itself into view. */
+@Composable
+internal fun FavouritesFull() {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { requester.bringIntoView() }
+    Text(
+        stringResource(R.string.places_full, SavedPlaces.MAX_FAVOURITES),
+        style = MaterialTheme.typography.bodySmall,
+        color = StuntColors.Pending,
+        modifier = Modifier.bringIntoViewRequester(requester).semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
 /** ☆ saves the point under the crosshair, ★ means it is saved and opens it for renaming or deleting. */
 @Composable
 internal fun StarKey(starred: Boolean, enabled: Boolean, onClick: () -> Unit) {

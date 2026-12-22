@@ -102,6 +102,19 @@ class PickerSavedPlacesTest {
     @Test
     fun managingWorksOnAPhoneOnItsSide() = manageAt(760, 230, 1f)
 
+    @Test
+    fun aFullListSaysSoWhereItCanBeSeenOnAPhoneOnItsSide() {
+        places = (1..SavedPlaces.MAX_FAVOURITES)
+            .fold(SavedPlaces()) { acc, i -> acc.withFavourite(LatLng(25.0 + i / 100.0, 121.0), "f$i") }
+            .withRecent(cafe, "咖啡店")
+        // 200dp: the star is the last thing that fits, so without a scroll the sentence under it is out of sight.
+        show(widthDp = 760, heightDp = 200)
+        compose.onNodeWithContentDescription(text(R.string.places_recent_a11y, "咖啡店")).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(text(R.string.places_star_add)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.places_full, SavedPlaces.MAX_FAVOURITES)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(SavedPlaces.MAX_FAVOURITES, places.favourites.size) }
+    }
+
     private fun manageAt(widthDp: Int, heightDp: Int, fontScale: Float) {
         places = SavedPlaces().withFavourite(home, "家").withRecent(cafe, "咖啡店")
         show(widthDp, heightDp, fontScale)
