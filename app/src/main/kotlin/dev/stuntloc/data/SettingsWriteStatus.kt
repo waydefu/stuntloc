@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class SettingsField { Notice, Target, Radius, MapStyle, Glow, Speed, Loop }
+enum class SettingsField { Notice, Target, Radius, MapStyle, Glow, Speed, Loop, Places }
 enum class WritePhase { Pending, Saved, Failed }
 data class SettingsWrite(val token: String, val phase: WritePhase)
 
@@ -35,7 +35,8 @@ data class SettingsWriteStatus(
     }
 }
 
-/** Process-owned serial writer. Only the newest queued value per field is needed.
+/** Process-owned serial writer. Only the newest queued value per field is needed, except for [SettingsField.Places]:
+ * its writes are edits of a list, so one that is still queued runs before the next instead of being replaced.
  * A wake-up signal may conflate; the actual field requests are held separately.
  * No Activity or UI callback is retained.
  */
@@ -74,7 +75,12 @@ internal class SettingsWriter(private val scope: CoroutineScope) {
 
     fun submit(field: SettingsField, write: suspend () -> Result<Unit>): String = synchronized(lock) {
         val token = "$sessionId:${++nextSequence}"
-        pending[field] = Request(field, token, write)
+        val queued = pending[field]?.write?.takeIf { field == SettingsField.Places }
+        pending[field] = Request(field, token, if (queued == null) write else suspend {
+            val before = queued()
+            val now = write()
+            if (before.isFailure) before else now
+        })
         mutableStatus.value = mutableStatus.value.begin(field, token)
         wake.trySend(Unit).getOrThrow()
         token

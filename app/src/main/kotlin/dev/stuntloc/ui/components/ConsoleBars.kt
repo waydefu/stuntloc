@@ -3,8 +3,10 @@ package dev.stuntloc.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,9 +55,9 @@ import dev.stuntloc.ui.theme.MainKeyBottom
 import dev.stuntloc.ui.theme.MainKeyHeight
 import dev.stuntloc.ui.theme.MainKeyShape
 import dev.stuntloc.ui.theme.PanelShape
-import dev.stuntloc.ui.theme.mainKeyWidth
 import dev.stuntloc.ui.theme.PillShape
 import dev.stuntloc.ui.theme.ReadoutStyle
+import dev.stuntloc.ui.theme.StopKeyGap
 import dev.stuntloc.ui.theme.StuntColors
 import dev.stuntloc.ui.theme.UnitStyle
 import dev.stuntloc.ui.theme.rememberMonotonicElapsedMs
@@ -185,11 +189,8 @@ fun ActiveRunStopBanner(
 }
 
 /**
- * Fixed bottom console bar on every first-level sub-page (U15 + STL-33), never on Home.
- *
- * While a run can be stopped, stop is a half-octagon key with Home's main-key shape, size and bottom-centre spot,
- * so the thumb finds it at the same place on every page; the chamfered home key sits to its left. Returning Home
- * never stops an active run or discards drafts.
+ * Fixed bottom bar of the settings page (U15 + STL-33), never on Home: 首頁 and, while a run can be stopped, the stop key
+ * with Home's shape and height at the same bottom edge. Returning Home never stops a run.
  */
 @Composable
 fun SubpageBottomBar(
@@ -199,103 +200,99 @@ fun SubpageBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val showStop = state.isStoppable() || state is MockState.Stopping || state.needsCleanup
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(StuntColors.Background)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = MainKeyBottom),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(StopKeyGap), verticalAlignment = Alignment.CenterVertically) {
+            HomeKey(onHome)
+            if (showStop) StopKey(state, onStop, Modifier.weight(1f))
+        }
+        // Not on a phone on its side: the page above needs the line more.
+        val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } >= 480.dp
+        if (state is MockState.Idle && tall) {
+            Text(
+                CopyCatalog.quip(QuipContext.RETURN_HOME).text,
+                style = MaterialTheme.typography.labelSmall,
+                color = StuntColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeKey(onHome: () -> Unit) {
+    val label = stringResource(R.string.console_back_home)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pose = rememberKeyPose(KeyLook.Menu, pressed)
+    Box(
+        Modifier
+            .testTag("subpage_home_button")
+            .heightIn(min = 48.dp)
+            .machinedKey(pose, PillShape)
+            .focusOutline(interaction, StuntColors.Brand, PillShape)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onHome)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .onCap(pose),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The short page name on the key; TalkBack reads the label.
+        Text(
+            "« " + stringResource(R.string.tab_home),
+            style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
+            color = StuntColors.TextPrimary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StopKey(state: MockState, onStop: () -> Unit, modifier: Modifier) {
     val stopping = state is MockState.Stopping
-    val homeLabel = stringResource(R.string.console_back_home)
-    val stopLabel = stringResource(
+    val label = stringResource(
         when {
             stopping -> R.string.console_stopping
             state.needsCleanup -> R.string.cleanup_retry
             else -> R.string.console_stop_short
         },
     )
-
-    Column(
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pose = rememberKeyPose(if (stopping) KeyLook.Off else KeyLook.Stop, pressed)
+    Box(
         modifier
-            .fillMaxWidth()
-            .background(StuntColors.Background)
-            .navigationBarsPadding()
-            .padding(top = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .testTag("subpage_stop_button")
+            .height(MainKeyHeight)
+            .machinedKey(pose, MainKeyShape)
+            .focusOutline(interaction, StuntColors.Failed, MainKeyShape)
+            .clickable(interaction, indication = null, enabled = !stopping, role = Role.Button, onClick = onStop)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .onCap(pose),
+        contentAlignment = Alignment.Center,
     ) {
-        val homeKey = @Composable { m: Modifier ->
-            Box(
-                m
-                    .testTag("subpage_home_button")
-                    .heightIn(min = 48.dp)
-                    .neonOutline(StuntColors.Brand, PillShape)
-                    .clip(PillShape)
-                    .background(StuntColors.Surface)
-                    .clickable(role = Role.Button, onClick = onHome)
-                    .semantics { contentDescription = homeLabel }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // The short page name on the key ("« 首頁" fits beside the stop key on one line); TalkBack reads homeLabel.
-                Text(
-                    "« " + stringResource(R.string.tab_home),
-                    style = ReadoutStyle.copy(fontWeight = FontWeight.Bold),
-                    color = StuntColors.TextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (showStop) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = MainKeyBottom)) {
-                val keyW = mainKeyWidth(maxWidth)
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .testTag("subpage_stop_button")
-                        .size(keyW, MainKeyHeight)
-                        .neonOutline(if (stopping) StuntColors.Idle else StuntColors.Failed, MainKeyShape, 2.dp)
-                        .clip(MainKeyShape)
-                        .background(StopKeyFill)
-                        .clickable(enabled = !stopping, role = Role.Button, onClick = onStop)
-                        .semantics { contentDescription = stopLabel }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stopLabel,
-                        style = StopKeyStyle,
-                        color = if (stopping) StuntColors.TextSecondary else StuntColors.Failed,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // The home key fills the left half up to STOP_HOME_GAP short of the stop key, right-aligned against it.
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(((maxWidth - keyW) / 2 - STOP_HOME_GAP).coerceAtLeast(0.dp))
-                        .padding(start = 12.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    homeKey(Modifier)
-                }
-            }
-        } else {
-            homeKey(Modifier.padding(horizontal = 16.dp))
-            Spacer(Modifier.height(8.dp))
-        }
-        if (state is MockState.Idle) {
-            Text(
-                CopyCatalog.quip(QuipContext.RETURN_HOME).text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = StuntColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            )
-        }
+        Text(
+            label,
+            style = StopKeyStyle,
+            color = if (stopping) StuntColors.TextSecondary else StuntColors.Failed,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-private val STOP_HOME_GAP = 20.dp
-private val StopKeyFill = StuntColors.Surface.copy(alpha = 0.92f)
 private val StopKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
 
 /**

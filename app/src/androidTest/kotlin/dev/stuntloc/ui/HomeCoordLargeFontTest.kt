@@ -1,5 +1,6 @@
 package dev.stuntloc.ui
 
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Issue #39: at 2× font on a 320dp phone the coordinate under the dot wraps instead of losing the longitude's last
+ * Issue #39: at 2× font on a 320dp phone the latest coordinate wraps instead of losing the longitude's last
  * digits. Checked on layout bounds, not semantics: the tag's description is whole even when its text is cut.
  */
 @RunWith(AndroidJUnit4::class)
@@ -31,15 +32,14 @@ class HomeCoordLargeFontTest {
     val compose = createComposeRule()
 
     @Test
-    fun negativeCoordinateFitsAt2xFontOn320dpAndStaysBelowTheDot() {
+    fun negativeCoordinateFitsAt2xFontOn320dp() {
         val point = LatLng(-25.033, -121.5654)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 StuntLocTheme {
-                    // The compact map: 320dp wide, 200dp tall, dot at its centre.
                     Box(Modifier.size(320.dp, 200.dp)) {
-                        CoordTag(point, latest = true, Modifier.belowMapCentre())
+                        CoordTag(point)
                     }
                 }
             }
@@ -49,14 +49,12 @@ class HomeCoordLargeFontTest {
         val lon = compose.onNodeWithTag("home_coord_lon", useUnmergedTree = true).getUnclippedBoundsInRoot()
         for (b in listOf(lat, lon)) {
             assertTrue("$b leaves the tag $tag", b.left >= tag.left && b.right <= tag.right)
-            assertTrue("$b leaves the 320dp map", b.right <= 320.dp)
+            assertTrue("$b leaves the 320dp screen", b.right <= 320.dp)
         }
         // Bounds alone pass even when a row is squeezed and its last digits get no width: both numbers are 11
         // monospace characters, 0.6em each at 12sp x 2 = 158.4dp, so each must keep (nearly) all of that.
         assertTrue("lat squeezed: ${lat.width}", lat.width >= 150.dp)
         assertTrue("lon squeezed: ${lon.width}", lon.width >= 150.dp)
-        // Dot at y = 100dp with an 8dp rim: the tag, however many rows it wraps to, starts below it.
-        assertTrue("tag $tag covers the dot", tag.top >= 108.dp)
         compose.onNode(hasContentDescription("${point.formatLat()}, ${point.formatLon()}")).assertExists()
     }
 }

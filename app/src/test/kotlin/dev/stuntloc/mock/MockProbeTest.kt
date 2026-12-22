@@ -10,14 +10,14 @@ import org.junit.jupiter.api.Test
 class MockProbeTest {
 
     private class StubHost(
-        var onPush: (LatLng, Float, Double?) -> Unit = { _, _, _ -> },
+        var onPush: (LatLng, Float, Motion) -> Unit = { _, _, _ -> },
         var onReadback: () -> Readback? = { null },
     ) : TestProviderHost {
         override fun isLocationEnabled(): Boolean = true
         override fun isMockLocationAllowed(): Boolean = true
         override fun addAndEnable(provider: String) = Unit
-        override fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?) {
-            onPush(position, accuracyM, altitudeM)
+        override fun setLocation(provider: String, position: LatLng, accuracyM: Float, motion: Motion) {
+            onPush(position, accuracyM, motion)
         }
         override fun lastReadback(): Readback? = onReadback()
         override fun disable(provider: String) = Unit

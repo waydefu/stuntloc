@@ -19,7 +19,7 @@ class MockEngineTest {
         var mockAllowed: Boolean = true
         val registered = linkedSetOf<String>()
         val enabled = linkedSetOf<String>()
-        val pushed = mutableListOf<Triple<String, LatLng, Pair<Float, Double?>>>()
+        val pushed = mutableListOf<Triple<String, LatLng, Pair<Float, Motion>>>()
         val disabledCalls = mutableListOf<String>()
         val removedCalls = mutableListOf<String>()
 
@@ -39,9 +39,9 @@ class MockEngineTest {
             enabled.add(provider)
         }
 
-        override fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?) {
+        override fun setLocation(provider: String, position: LatLng, accuracyM: Float, motion: Motion) {
             setLocationErrorByProvider(provider)?.let { throw it }
-            pushed.add(Triple(provider, position, accuracyM to altitudeM))
+            pushed.add(Triple(provider, position, accuracyM to motion))
         }
 
         override fun lastReadback(): Readback? = readbackProvider()
@@ -115,11 +115,12 @@ class MockEngineTest {
         val engine = MockEngine(host)
         val point = LatLng(25.0330, 121.5654)
 
-        assertTrue(engine.push(point, 4.5f, altitudeM = 18.0).isSuccess)
+        val motion = Motion(speedMps = 1.5f, bearingDeg = 90f, altitudeM = 18.0)
+        assertTrue(engine.push(point, 4.5f, motion).isSuccess)
         assertEquals(2, host.pushed.size)
         assertEquals(LocationManager.GPS_PROVIDER, host.pushed[0].first)
         assertEquals(point, host.pushed[0].second)
-        assertEquals(4.5f to 18.0, host.pushed[0].third)
+        assertEquals(4.5f to motion, host.pushed[0].third)
         assertEquals(LocationManager.NETWORK_PROVIDER, host.pushed[1].first)
 
         val thrown = SecurityException("mock location appops denied")

@@ -22,4 +22,18 @@ class StripCountTest {
     fun `exactly the minimum still fits`() {
         assertTrue(stripShowsCount(width = 296, statusWidth = 100, countWidth = 84, gap = 8, minTitle = 96))
     }
+
+    @Test
+    fun `the title's minimum holds the arrow and two characters at every font size`() {
+        // 48.2dp at 1x: « and a space (0.69em), two Chinese characters (2em) and 0.08em of tracking after each, at 16sp.
+        for (scale in listOf(0.85f, 1f, 1.3f, 1.5f, 1.8f, 2f)) {
+            assertTrue(stripTitleMin(scale).value >= 48.2f * scale, "at ${scale}x")
+        }
+    }
+
+    @Test
+    fun `a five-digit count still fits a 360dp strip at 1x`() {
+        // 推送中 · 標記正常 with its lamp is 125dp, 已推 12,345 筆 is 99dp.
+        assertTrue(stripShowsCount(width = 328, statusWidth = 125, countWidth = 99, gap = 8, minTitle = stripTitleMin(1f).value.toInt()))
+    }
 }

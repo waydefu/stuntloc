@@ -45,7 +45,6 @@ import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
 import dev.stuntloc.ui.components.Hairline
-import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.components.blockOverlayTouch
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.PillShape
@@ -112,8 +111,6 @@ fun AboutOverlay(
         ) {
             // Identity & hero block
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                ScrambleText(CopyCatalog.ABOUT_HEADER, style = UnitStyle, color = StuntColors.Brand)
-                Spacer(Modifier.height(4.dp))
                 Text(
                     CopyCatalog.ABOUT_TITLE,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -148,7 +145,6 @@ fun AboutOverlay(
             // Zone 1: Real System & License Zone
             EfPanel(
                 index = "01",
-                code = "SYSTEM // REAL TELEMETRY & LICENSE",
                 title = stringResource(R.string.about_real_section_title),
                 modifier = Modifier.testTag("about_zone_real"),
                 order = 0,
@@ -180,7 +176,6 @@ fun AboutOverlay(
             // Zone 2: Humor Archive Zone (explicitly badged non-telemetry satire)
             EfPanel(
                 index = "02",
-                code = "ARCHIVE // SATIRE",
                 title = stringResource(R.string.about_humor_section_title),
                 modifier = Modifier.testTag("about_zone_humor"),
                 order = 1,

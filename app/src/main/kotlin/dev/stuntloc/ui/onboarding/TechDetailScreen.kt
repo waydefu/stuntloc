@@ -54,14 +54,14 @@ fun TechDetailScreen(
             onStop = onStop,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
-        OverlayHeader(code = "TECH // MOCK FLAG", title = stringResource(R.string.tech_title), onClose = onClose)
+        OverlayHeader(title = stringResource(R.string.tech_title), onClose = onClose)
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            EfPanel(index = "01", code = "AOSP // MockLocationProvider", order = 0) {
+            EfPanel(index = "01", title = stringResource(R.string.tech_panel_title), order = 0) {
                 val ink = LocalInk.current
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(

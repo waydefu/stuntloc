@@ -22,7 +22,10 @@ import dev.stuntloc.MainActivity
 import dev.stuntloc.R
 import dev.stuntloc.StuntLocApp
 import dev.stuntloc.geo.LatLng
-import dev.stuntloc.geo.RouteWalker
+import dev.stuntloc.route.GpxPoint
+import dev.stuntloc.route.GpxTrack
+import dev.stuntloc.route.RouteFix
+import dev.stuntloc.route.RoutePlayer
 import dev.stuntloc.session.SessionGate
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -42,22 +45,27 @@ import kotlinx.coroutines.launch
 internal object RoutePayloadStore {
     const val MAX_ROUTE_POINTS: Int = 200_000
 
-    private data class Entry(val token: Long, val points: List<LatLng>)
+    /** Route points plus, for a GPX track, what the file says beyond them. */
+    class Payload(val points: List<LatLng>, val track: GpxTrack?, val recordedPace: Boolean)
+
+    private data class Entry(val token: Long, val payload: Payload)
 
     private val nextToken = AtomicLong(1L)
     private val slot = AtomicReference<Entry?>(null)
 
-    fun put(points: List<LatLng>): Long? {
+    fun put(points: List<LatLng>, track: GpxTrack? = null, recordedPace: Boolean = false): Long? {
         if (points.isEmpty() || points.size > MAX_ROUTE_POINTS) return null
         val token = nextToken.getAndIncrement()
-        slot.set(Entry(token, points.toList()))
+        slot.set(Entry(token, Payload(points.toList(), track, recordedPace)))
         return token
     }
 
-    fun take(token: Long): List<LatLng>? {
+    fun take(token: Long): List<LatLng>? = takePayload(token)?.points
+
+    fun takePayload(token: Long): Payload? {
         val entry = slot.get() ?: return null
         if (entry.token != token) return null
-        return if (slot.compareAndSet(entry, null)) entry.points else null
+        return if (slot.compareAndSet(entry, null)) entry.payload else null
     }
 
     fun remove(token: Long) {
@@ -168,11 +176,13 @@ class MockService : LifecycleService() {
 
         // 3. Foreground, within the few seconds the system allows.
         val first = request.points.first()
+        val progress = routeProgress(request.source, 0.0, hasLength = request.hasLength)
+        liveUpdateDismissed = false
         try {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildNotification(first, verified = false),
+                buildNotification(first, verified = false, progress = progress),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (e: Exception) {
@@ -210,9 +220,12 @@ class MockService : LifecycleService() {
             end(session, token, failureState)
             return START_NOT_STICKY
         }
-        // The route this run plays, for the route page and Home's line; the draft may change under it (issue #42).
+        // The route this run plays, for Home; the draft may change under it (issue #42).
         if (request.source == MockSource.Route) {
-            MockStateHolder.publishRoute(token, ActiveRoute(request.points, request.label, request.speedMps, request.loopRoute))
+            MockStateHolder.publishRoute(
+                token,
+                ActiveRoute(request.points, request.label, request.speedMps, request.loopRoute, request.recordedPace),
+            )
         }
         // Every way out of the loop leaves a trace. On 2026-12-02 the loop stopped after its first push while the
         // service stayed foreground with its notification up — and logged nothing, because a coroutine ended by
@@ -226,8 +239,7 @@ class MockService : LifecycleService() {
             try {
                 // Never two loops pushing at once: the old one must be out of its binder call before this one starts.
                 previous?.join()
-                val walker = RouteWalker(request.points)
-                run(request, walker, session, token)
+                run(request, session, token)
                 // Returning is the normal exit once the session ended (stop, restart or end()); anything else is a bug.
                 gate.ifCurrent(session) { Log.w(TAG, "push loop returned without stopping the service") }
             } catch (e: CancellationException) {
@@ -249,11 +261,17 @@ class MockService : LifecycleService() {
         }
     }
 
-    private suspend fun run(request: Request, walker: RouteWalker, session: Long, token: Long) {
+    private suspend fun run(request: Request, session: Long, token: Long) {
+        val player = RoutePlayer(
+            points = request.track?.points ?: request.points.map(::GpxPoint),
+            speedMps = request.speedMps,
+            loop = request.loopRoute,
+            recordedPace = request.recordedPace,
+        )
         val startedAt = SystemClock.elapsedRealtime()
         var pushes = 0L
         var verified = false
-        val totalMetres = walker.totalMetres
+        var shown: Shown? = null
 
         // The first iteration probes rather than pushes blind, so a missing AppOps grant surfaces immediately
         // instead of after ten seconds of apparent success.
@@ -262,24 +280,14 @@ class MockService : LifecycleService() {
                 delay(PUSH_INTERVAL_MS)
                 continue
             }
-            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
-            val travelled = request.speedMps * (elapsedMs / 1000.0)
-            val along = if (request.loopRoute && totalMetres > 0.0) {
-                travelled % totalMetres
-            } else {
-                travelled
-            }
-            val target = walker.positionAt(along)
-            val completed = isRouteCompleted(
-                source = request.source,
-                loopRoute = request.loopRoute,
-                travelledMetres = travelled,
-                totalMetres = totalMetres,
-            )
+            val fix = player.fixAt(SystemClock.elapsedRealtime() - startedAt)
+            val target = fix.position
+            val completed = request.source == MockSource.Route && fix.completed
+            val motion = motionOf(request.source, fix)
 
             if (pushes % PROBE_EVERY == 0L) {
                 val result = gate.runIfCurrent(session) {
-                    probe.verify(target, request.accuracyM)
+                    probe.verify(target, request.accuracyM, motion)
                 } ?: return
                 Log.i(TAG, "probe at push $pushes: $result")
                 when (result) {
@@ -328,7 +336,7 @@ class MockService : LifecycleService() {
             } else {
                 // A failed push is not counted: pushCount drives the clock ring's lit cells.
                 val pushResult = gate.runIfCurrent(session) {
-                    engine.push(target, request.accuracyM)
+                    engine.push(target, request.accuracyM, motion)
                 } ?: return
                 pushResult.exceptionOrNull()?.let {
                     val nextState = when {
@@ -344,10 +352,17 @@ class MockService : LifecycleService() {
                 }
             }
             pushes++
-            trace(pushes, "pushed")
 
-            val notification = buildNotification(target, verified, completed)
-            trace(pushes, "notification built")
+            // Rebuilt only when it would read differently, plus once every PROBE_EVERY pushes: Android 14 lets the user
+            // swipe a foreground service's notification away, and it is the one with the stop key, so it comes back.
+            val progress =
+                routeProgress(request.source, fix.fraction, completed, liveUpdateDismissed, request.hasLength)
+            val showing = Shown(target, verified, completed, progress)
+            val notification = if (showing != shown || pushes % PROBE_EVERY == 0L) {
+                buildNotification(target, verified, completed, progress)
+            } else {
+                null
+            }
             val pushElapsedMs = SystemClock.elapsedRealtime()
             var accepted = false
             val published = gate.ifCurrent(session) {
@@ -361,18 +376,19 @@ class MockService : LifecycleService() {
                         pushCount = pushes,
                         startedAtElapsedMs = startedAt,
                         lastPushElapsedMs = pushElapsedMs,
-                        routeFraction = walker.fractionAt(along).toFloat()
+                        routeFraction = fix.fraction.toFloat()
                             .takeIf { request.source == MockSource.Route },
                         routeCompleted = completed,
                     ),
                 )
-                if (accepted) notify(notification)
+                if (accepted && notification != null) {
+                    notify(notification)
+                    shown = showing
+                }
             }
             if (!published || !accepted) return
-            trace(pushes, "published")
 
             delay(PUSH_INTERVAL_MS)
-            trace(pushes, "woke")
         }
     }
 
@@ -410,15 +426,6 @@ class MockService : LifecycleService() {
         super.onDestroy()
     }
 
-    /**
-     * Step-by-step trace of the first few loop iterations, to find which call the loop stalls in on HyperOS
-     * (2026-12-02: it pushes once and never iterates again). Only the first iterations are traced so a healthy run
-     * does not spam the log. Remove once the stall is explained.
-     */
-    private fun trace(push: Long, step: String) {
-        if (push <= TRACE_PUSHES) Log.d(TAG, "trace push=$push $step")
-    }
-
     private fun hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
@@ -445,6 +452,7 @@ class MockService : LifecycleService() {
         position: LatLng,
         verified: Boolean,
         routeCompleted: Boolean = false,
+        progress: RouteProgress? = null,
     ): Notification {
         val open = PendingIntent.getActivity(
             this,
@@ -458,6 +466,12 @@ class MockService : LifecycleService() {
             this,
             1,
             Intent(this, StopReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val dismissed = PendingIntent.getBroadcast(
+            this,
+            2,
+            Intent(this, NotificationDismissedReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -475,10 +489,37 @@ class MockService : LifecycleService() {
             .setContentText(getString(statusTextRes))
             .setContentIntent(open)
             .addAction(0, getString(R.string.push_stop), stop)
+            .setDeleteIntent(dismissed)
             .setOngoing(true)
             .setSilent(true)
+            .apply {
+                if (progress != null) {
+                    // Out of 100. Before Android 16 the compat style draws the ordinary progress bar.
+                    setStyle(NotificationCompat.ProgressStyle().setProgress(progress.percent))
+                    if (progress.live) {
+                        setRequestPromotedOngoing(true)
+                        // Short enough for the status bar chip to show it whole.
+                        setShortCriticalText("${progress.percent}%")
+                    }
+                }
+            }
             .build()
     }
+
+    /** What the notification on screen says. */
+    private data class Shown(
+        val position: LatLng,
+        val verified: Boolean,
+        val routeCompleted: Boolean,
+        val progress: RouteProgress?,
+    )
+
+    /**
+     * How far a route has come, for the notification.
+     *
+     * @property live ask Android 16+ to show it as a Live Update (status bar chip, top of the shade, lock screen)
+     */
+    internal data class RouteProgress(val percent: Int, val live: Boolean)
 
     /** Fixed point and route playback are the same thing: a fixed point is a one-point route at zero speed. */
     private class Request(
@@ -488,16 +529,23 @@ class MockService : LifecycleService() {
         val source: MockSource,
         val loopRoute: Boolean,
         val label: String?,
+        val track: GpxTrack?,
+        val recordedPace: Boolean,
     ) {
+        /** False when every point is the same place. */
+        val hasLength = points.any { it != points.first() }
+
         companion object {
             fun from(intent: Intent): Request? {
                 if (!intent.hasExtra(EXTRA_ROUTE_TOKEN)) return null
                 val token = intent.getLongExtra(EXTRA_ROUTE_TOKEN, -1L)
                 if (token <= 0L) return null
-                val points = RoutePayloadStore.take(token) ?: return null
-                if (points.isEmpty()) return null
+                val payload = RoutePayloadStore.takePayload(token) ?: return null
+                if (payload.points.isEmpty()) return null
                 return Request(
-                    points = points,
+                    points = payload.points,
+                    track = payload.track,
+                    recordedPace = payload.recordedPace,
                     speedMps = intent.getDoubleExtra(EXTRA_SPEED_MPS, 0.0),
                     accuracyM = intent.getFloatExtra(EXTRA_ACCURACY_M, DEFAULT_ACCURACY_M),
                     source = runCatching {
@@ -523,7 +571,6 @@ class MockService : LifecycleService() {
         private const val PROBE_EVERY = 10L
 
         private const val DEFAULT_ACCURACY_M = 5f
-        private const val TRACE_PUSHES = 3L
 
         private const val EXTRA_ROUTE_TOKEN = "route_token"
         private const val EXTRA_SPEED_MPS = "speed"
@@ -533,19 +580,36 @@ class MockService : LifecycleService() {
         private const val EXTRA_LABEL = "label"
 
         /**
-         * Returns `true` when a non-looping [MockSource.Route] run has reached or passed the end of the route.
+         * Speed, bearing and altitude for a route, as a receiver on the way would report them. A fixed or scenario
+         * point carries none: it is placed there, not driven there.
          */
-        internal fun isRouteCompleted(
+        internal fun motionOf(source: MockSource, fix: RouteFix): Motion =
+            if (source != MockSource.Route) {
+                Motion()
+            } else {
+                Motion(fix.speedMps.toFloat(), fix.bearingDeg?.toFloat(), fix.elevationM)
+            }
+
+        /** Set by [NotificationDismissedReceiver], cleared by the next start. */
+        @Volatile internal var liveUpdateDismissed = false
+
+        /**
+         * The progress the notification shows, or null for no bar: a fixed or scenario point goes nowhere, and neither
+         * does a route without length. A finished route keeps its full bar but is no longer a Live Update, which is for
+         * something still under way. That is [completed], not a fraction of 1: a recording that ends with a rest stands
+         * at the end before it is over.
+         */
+        internal fun routeProgress(
             source: MockSource,
-            loopRoute: Boolean,
-            travelledMetres: Double,
-            totalMetres: Double,
-        ): Boolean =
-            source == MockSource.Route &&
-                !loopRoute &&
-                travelledMetres.isFinite() &&
-                totalMetres.isFinite() &&
-                travelledMetres >= totalMetres
+            fraction: Double,
+            completed: Boolean = false,
+            dismissed: Boolean = false,
+            hasLength: Boolean = true,
+        ): RouteProgress? = when {
+            source != MockSource.Route || !hasLength -> null
+            completed -> RouteProgress(100, live = false)
+            else -> RouteProgress((fraction * 100).toInt(), live = !dismissed)
+        }
 
         /** Must be called from a visible activity: `location` is a while-in-use foreground service type. */
         fun start(
@@ -556,8 +620,36 @@ class MockService : LifecycleService() {
             accuracyM: Float = DEFAULT_ACCURACY_M,
             loopRoute: Boolean = false,
             label: String? = null,
+        ) = launch(context, RoutePayloadStore.put(points), points, source, speedMps, accuracyM, loopRoute, label)
+
+        /**
+         * [start] for a GPX track, which also carries its elevations and, with [recordedPace], its own timing.
+         * [speedMps] is the constant speed, or the average one when the recorded pace is used.
+         */
+        fun startTrack(
+            context: Context,
+            track: GpxTrack,
+            speedMps: Double,
+            loopRoute: Boolean,
+            label: String?,
+            recordedPace: Boolean,
         ) {
-            val token = RoutePayloadStore.put(points) ?: throw IllegalArgumentException(
+            val points = track.positions
+            val token = RoutePayloadStore.put(points, track, recordedPace)
+            launch(context, token, points, MockSource.Route, speedMps, DEFAULT_ACCURACY_M, loopRoute, label)
+        }
+
+        private fun launch(
+            context: Context,
+            storedToken: Long?,
+            points: List<LatLng>,
+            source: MockSource,
+            speedMps: Double,
+            accuracyM: Float,
+            loopRoute: Boolean,
+            label: String?,
+        ) {
+            val token = storedToken ?: throw IllegalArgumentException(
                 if (points.isEmpty()) {
                     context.getString(R.string.failed_route_empty)
                 } else {

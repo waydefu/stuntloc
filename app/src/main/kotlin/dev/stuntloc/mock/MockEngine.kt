@@ -42,6 +42,13 @@ internal data class Readback(
     val isMock: Boolean,
 )
 
+/** What a moving receiver reports besides its position; null fields are left out of the pushed [Location]. */
+data class Motion(
+    val speedMps: Float? = null,
+    val bearingDeg: Float? = null,
+    val altitudeM: Double? = null,
+)
+
 /** Minimal platform boundary around [LocationManager] test-provider APIs so [MockEngine] can be unit-tested. */
 internal interface TestProviderHost {
     fun isLocationEnabled(): Boolean
@@ -49,7 +56,7 @@ internal interface TestProviderHost {
     /** Whether the `android:mock_location` AppOp is currently allowed for this app. */
     fun isMockLocationAllowed(): Boolean
     fun addAndEnable(provider: String)
-    fun setLocation(provider: String, position: LatLng, accuracyM: Float, altitudeM: Double?)
+    fun setLocation(provider: String, position: LatLng, accuracyM: Float, motion: Motion)
     fun lastReadback(): Readback?
     fun disable(provider: String)
     fun remove(provider: String)
@@ -106,9 +113,9 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
      * provider, accuracy, time and elapsedRealtimeNanos are all required, and the AOSP check is literally
      * `checkArgument(location.isComplete(), "incomplete location object, missing timestamp or accuracy?")`.
      */
-    fun push(position: LatLng, accuracyM: Float, altitudeM: Double? = null): Result<Unit> = runCatching {
+    fun push(position: LatLng, accuracyM: Float, motion: Motion = Motion()): Result<Unit> = runCatching {
         for (provider in providers) {
-            host.setLocation(provider, position, accuracyM, altitudeM)
+            host.setLocation(provider, position, accuracyM, motion)
         }
     }.onFailure { Log.w(TAG, "push failed", it) }
 
@@ -224,11 +231,11 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
             provider: String,
             position: LatLng,
             accuracyM: Float,
-            altitudeM: Double?,
+            motion: Motion,
         ) {
             locationManager.setTestProviderLocation(
                 provider,
-                buildLocation(provider, position, accuracyM, altitudeM),
+                buildLocation(provider, position, accuracyM, motion),
             )
         }
 
@@ -259,17 +266,19 @@ class MockEngine internal constructor(private val host: TestProviderHost) {
             provider: String,
             position: LatLng,
             accuracyM: Float,
-            altitudeM: Double?,
+            motion: Motion,
         ): Location = Location(provider).apply {
             latitude = position.lat
             longitude = position.lon
             accuracy = accuracyM
             time = System.currentTimeMillis()
             elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
-            altitudeM?.let {
+            motion.altitudeM?.let {
                 altitude = it
                 verticalAccuracyMeters = accuracyM
             }
+            motion.speedMps?.let { speed = it }
+            motion.bearingDeg?.let { bearing = it }
             // Calling setMock(false) here would be pointless: MockLocationProvider copies this object and forces
             // setIsFromMockProvider(true) before delivering it. The flag is not ours to set, and that is the design.
         }

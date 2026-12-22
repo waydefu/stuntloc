@@ -101,7 +101,7 @@ object CopyCatalog {
 
     // ── Structural constants (outside the 146 counted items per U17 §2) ──
 
-    const val NOTICE_HEADER = "NOTICE // 001 — 一份沒有人想讀，但仍然需要存在的文件"
+    const val NOTICE_HEADER = "一份沒有人想讀，但仍然需要存在的文件"
     const val NOTICE_DOC_TYPE = "文件類型：使用聲明／地理位置干涉協議。"
     const val NOTICE_LEAD = "在改變座標之前，請先確認現實仍然有效。"
     const val NOTICE_INTRO =
@@ -151,7 +151,6 @@ object CopyCatalog {
         ),
     )
 
-    const val ABOUT_HEADER = "STUNTLOC // SYSTEM ARCHIVE"
     const val ABOUT_TITLE = "替身 STUNTLOC"
     const val ABOUT_SUBTITLE = "地理座標模擬系統"
     const val ABOUT_HERO = "世界這麼大，最後還不是兩個 Double。"

@@ -118,8 +118,7 @@ fun UsageNoticeScreen(
                 Column(panelModifier) {
                     PanelTitleBar(
                         index = "01",
-                        code = "NOTICE // 001",
-                        title = "// " + stringResource(R.string.notice_panel_title),
+                        title = stringResource(R.string.notice_panel_title),
                     )
                     CompositionLocalProvider(LocalInk provides ink) {
                         val bodyModifier = if (scrollWhole) {

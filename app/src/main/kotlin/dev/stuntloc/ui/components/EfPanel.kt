@@ -24,8 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,18 +36,19 @@ import dev.stuntloc.ui.theme.UnitStyle
 
 /**
  * The panel (DESIGN.md §6.12): a chamfered dark body with a neon outline, under a title bar — amber section bar,
- * decoding Latin code, Chinese title, index tag. The body provides its ink as [LocalInk], so text and controls
+ * title, index tag. The body provides its ink as [LocalInk], so text and controls
  * inside pick the right colours.
  *
  * @param order reveal stagger position on its screen.
+ * @param titleBar false where the page is too short to spend a line on it.
  */
 @Composable
 fun EfPanel(
     index: String,
-    code: String,
+    title: String,
     modifier: Modifier = Modifier,
-    title: String? = null,
     order: Int = 0,
+    titleBar: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = LocalPanelInk.current
@@ -60,16 +59,16 @@ fun EfPanel(
             .clipDrawing(PanelShape)
             .background(ink.fill),
     ) {
-        PanelTitleBar(index, code, title, order)
+        if (titleBar) PanelTitleBar(index, title)
         CompositionLocalProvider(LocalInk provides ink) {
             Column(Modifier.padding(16.dp), content = content)
         }
     }
 }
 
-/** The panel's dark title bar: lemon section bar, decoding code over the Chinese title, index tag on the right. */
+/** The panel's dark title bar: lemon section bar, title, index tag on the right. */
 @Composable
-fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
+fun PanelTitleBar(index: String, title: String) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -84,16 +83,12 @@ fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
     ) {
         SectionBar()
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            ScrambleText(code, style = UnitStyle, color = StuntColors.TextSecondary, delayMs = order * REVEAL_STAGGER_MS)
-            if (title != null) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = StuntColors.TextPrimary,
-                )
-            }
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = StuntColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(8.dp))
         Text(index, style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = StuntColors.Brand)
     }
@@ -163,15 +158,4 @@ fun Modifier.clipDrawing(shape: Shape): Modifier =
     this.drawWithCache {
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
-    }
-
-/** Chamfered fill + 1dp border, cached per size. Frames the picker map. */
-fun Modifier.panelChrome(fill: Color = StuntColors.Surface, border: Color = StuntColors.GridLine): Modifier =
-    this.drawWithCache {
-        val outline = PanelShape.createOutline(size, layoutDirection, this)
-        val stroke = Stroke(1.dp.toPx())
-        onDrawBehind {
-            drawOutline(outline, fill)
-            drawOutline(outline, border, style = stroke)
-        }
     }

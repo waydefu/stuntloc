@@ -87,7 +87,7 @@ fun EfButton(
     // Disabled keys get a plain unlit line, no glow. The press sweep is drawn after `clip` (its own graphics
     // layer), so animating it never re-records the glowing chrome.
     val chrome = when {
-        !enabled -> Modifier.border(1.dp, if (primary) StuntColors.Idle else StuntColors.GridLine, PillShape)
+        !enabled -> Modifier.border(1.dp, StuntColors.Idle, PillShape)
         primary -> Modifier.neonFill(StuntColors.Brand, PillShape)
         else -> Modifier.neonOutline(StuntColors.Brand, PillShape)
     }

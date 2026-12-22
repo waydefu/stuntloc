@@ -51,7 +51,6 @@ fun FullNoticeScreen(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
         OverlayHeader(
-            code = "NOTICE // FULL",
             title = stringResource(R.string.full_notice_title),
             onClose = onClose,
         )
@@ -63,7 +62,6 @@ fun FullNoticeScreen(
         ) {
             EfPanel(
                 index = "01",
-                code = "TERMS // 01-05",
                 title = CopyCatalog.NOTICE_DOC_TYPE,
                 order = 0,
             ) {

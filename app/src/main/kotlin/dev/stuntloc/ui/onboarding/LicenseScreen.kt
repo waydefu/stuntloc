@@ -65,7 +65,6 @@ fun LicenseScreen(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
         OverlayHeader(
-            code = "LICENSE // OPEN SOURCE",
             title = stringResource(R.string.license_title),
             onClose = onClose,
         )
@@ -83,7 +82,6 @@ fun LicenseScreen(
         ) {
             EfPanel(
                 index = "01",
-                code = "LICENSE // APACHE 2.0",
                 title = stringResource(R.string.license_apache_title),
                 order = 0,
             ) {
@@ -104,7 +102,6 @@ fun LicenseScreen(
 
             EfPanel(
                 index = "02",
-                code = "LICENSE // SIL OFL 1.1",
                 title = stringResource(R.string.tech_fonts_title),
                 order = 1,
             ) {
@@ -133,7 +130,6 @@ fun LicenseScreen(
 
             EfPanel(
                 index = "03",
-                code = "MAP // DATA + ENGINE",
                 title = stringResource(R.string.license_map_title),
                 order = 2,
             ) {
@@ -148,7 +144,6 @@ fun LicenseScreen(
 
             EfPanel(
                 index = "04",
-                code = "NOTES // OPEN SOURCE",
                 title = stringResource(R.string.license_notes_title),
                 order = 3,
             ) {
@@ -212,7 +207,7 @@ internal fun ExpandableAssetLicense(
         Spacer(Modifier.height(8.dp))
         Text(
             text.orEmpty(),
-            style = UnitStyle.copy(fontSize = 12.sp, lineHeight = 18.sp),
+            style = UnitStyle.copy(lineHeight = 18.sp),
             color = ink.text,
         )
     }

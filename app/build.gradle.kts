@@ -22,28 +22,39 @@ android {
         // addTestProvider(ProviderProperties) and Modifier.blur() all land in API 31. See DESIGN.md.
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Release signing comes from the maintainer's ~/.gradle/gradle.properties: stuntloc.keystore and
-    // stuntloc.keystorePassword (stuntloc.keyAlias defaults to "stuntloc", stuntloc.keyPassword to the store password).
-    // Without them, as in CI, assembleRelease still builds an unsigned APK.
-    val releaseKeystore = providers.gradleProperty("stuntloc.keystore").orNull
+    // stuntloc.keystorePassword (stuntloc.keyAlias defaults to "stuntloc", stuntloc.keyPassword to the store password),
+    // or from the environment, which is how release.yml passes the repository secrets. Without either, as in ci.yml,
+    // assembleRelease still builds an unsigned APK. An unset secret reaches the environment as an empty string.
+    fun signing(property: String, variable: String) = providers.gradleProperty(property)
+        .orElse(providers.environmentVariable(variable)).orNull?.takeIf { it.isNotEmpty() }
+    val releaseKeystore = signing("stuntloc.keystore", "STUNTLOC_KEYSTORE")
     signingConfigs {
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = providers.gradleProperty("stuntloc.keystorePassword").get()
-                keyAlias = providers.gradleProperty("stuntloc.keyAlias").getOrElse("stuntloc")
-                keyPassword = providers.gradleProperty("stuntloc.keyPassword").orNull ?: storePassword
+                storePassword = signing("stuntloc.keystorePassword", "STUNTLOC_KEYSTORE_PASSWORD")
+                    ?: error("stuntloc.keystore is set but stuntloc.keystorePassword is not")
+                keyAlias = signing("stuntloc.keyAlias", "STUNTLOC_KEY_ALIAS") ?: "stuntloc"
+                keyPassword = signing("stuntloc.keyPassword", "STUNTLOC_KEY_PASSWORD") ?: storePassword
             }
         }
     }
 
     buildTypes {
+        debug {
+            // x86_64 is for the emulator (tools/ci-emulator.sh); no phone has it.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
         release {
+            // MapLibre ships four ABIs of about 8 MB each; one of them makes the APK less than half the size. The cost: the
+            // few entry-level Android 12 phones with a 32-bit system cannot install it (README, 需求).
+            ndk { abiFilters += "arm64-v8a" }
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(

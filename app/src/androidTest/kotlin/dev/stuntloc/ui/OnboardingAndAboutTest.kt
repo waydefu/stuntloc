@@ -2,6 +2,8 @@ package dev.stuntloc.ui
 
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +27,7 @@ import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.CopyPool
 import dev.stuntloc.copy.QuipContext
+import dev.stuntloc.copy.SevenLineDraw
 import dev.stuntloc.copy.SevenPoolDrawer
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
@@ -37,6 +40,8 @@ import dev.stuntloc.ui.onboarding.TechDetailScreen
 import dev.stuntloc.ui.onboarding.UsageNoticeScreen
 import dev.stuntloc.ui.theme.StuntLocTheme
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

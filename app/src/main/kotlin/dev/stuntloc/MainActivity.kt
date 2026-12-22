@@ -5,8 +5,10 @@ import android.content.pm.ApplicationInfo
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
@@ -19,6 +21,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,12 +40,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,6 +123,13 @@ class MainActivity : ComponentActivity() {
      * blocked shows the gate card instead of bouncing the user back. Null when no start press is in flight.
      */
     private var autoOpened: MutableSet<MockState>? = null
+
+    /** The start or stop pressed on screen whose outcome has not been felt yet (see [giveFeedback]). */
+    private var pressed: Press? = null
+
+    /** Times the Quick Settings tile asked for Home while this activity was alive. */
+    private var homeRequests by mutableIntStateOf(0)
+
     private val ownerToken = nextOwnerToken.incrementAndGet()
 
     /**
@@ -152,7 +164,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The pages are dark whatever the system theme says. The default follows the system: in light mode that is black
+        // icons on our black status bar and a white strip behind the three-button navigation.
+        val overDark = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = overDark, navigationBarStyle = overDark)
         AboutSessionStore.controller.bindOwner(ownerToken)
         refreshCapabilities()
         if (savedInstanceState != null) {
@@ -196,8 +211,20 @@ class MainActivity : ComponentActivity() {
             var requested by rememberSaveable(
                 stateSaver = listSaver(save = { it.toSaved() }, restore = ::requestedFromSaved),
             ) { mutableStateOf(RequestedSettings()) }
-            fun requestTarget(target: LatLng): String =
-                save(SettingsField.Target) { setTarget(target) }.also { requested = requested.copy(target = Requested(target, it)) }
+            // Kept for a retry, so the recent place it adds still has its name.
+            var requestedTargetName by rememberSaveable { mutableStateOf("") }
+            fun requestTarget(target: LatLng, name: String): String {
+                requestedTargetName = name
+                return save(SettingsField.Target) { setTarget(target, name) }.also { requested = requested.copy(target = Requested(target, it)) }
+            }
+            fun startTarget(shown: ConsoleSettings, point: LatLng, name: String) {
+                if (point != shown.target) {
+                    requestTarget(point, name)
+                    // userPush reads the console's target before the next composition writes this.
+                    latestRequested = requested
+                }
+                userPush(startTargetRequest(shown.copy(target = point)))
+            }
             fun requestSpeed(kmh: Double) {
                 val token = save(SettingsField.Speed) { setSpeedKmh(kmh) }
                 requested = requested.copy(speedKmh = Requested(kmh, token))
@@ -226,6 +253,7 @@ class MainActivity : ComponentActivity() {
                         MockState.Idle, is MockState.Failed -> autoOpened = null
                         else -> Unit
                     }
+                    giveFeedback()
                 }
 
                 Scaffold(containerColor = StuntColors.Background) { padding ->
@@ -239,7 +267,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (val phase = resolveStartupPhase(s)) {
                             StartupPhase.Loading -> Column(Modifier.fillMaxSize()) {
-                                ActiveRunStopBanner(state, ::cancelPendingAndStop, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                ActiveRunStopBanner(state, ::userStop, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 StartupLoadingView(Modifier.weight(1f).fillMaxWidth())
                             }
                             is StartupPhase.NoticeRequired -> if (s != null) {
@@ -249,7 +277,7 @@ class MainActivity : ComponentActivity() {
                                     readIoError = s.loadIssue == SettingsIssue.ReadIoError,
                                     onRetryRead = { settingsStore.retryRead() },
                                     onAccept = { save(SettingsField.Notice) { acceptNotice() } },
-                                    onStop = ::cancelPendingAndStop,
+                                    onStop = ::userStop,
                                     writeError = SettingsField.Notice in settingsWriteStatus.failures,
                                 )
                             }
@@ -257,6 +285,7 @@ class MainActivity : ComponentActivity() {
                                 StuntApp(
                                     state = state,
                                     cleanupConfirmedAtMs = cleanupConfirmedAtMs,
+                                    homeRequests = homeRequests,
                                     settings = s,
                                     settingsWriteStatus = settingsWriteStatus,
                                     retryableWrites = requested.retryable(settingsWriteStatus),
@@ -264,11 +293,12 @@ class MainActivity : ComponentActivity() {
                                     notificationMissing = notificationMissing,
                                     permissionHelp = permissionHelp(coarseGranted, fineRefusal),
                                     actions = StuntActions(
-                                        startTarget = { userPush(startTargetRequest(s)) },
+                                        startTarget = { point, name -> startTarget(s, point, name) },
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
-                                        stop = ::cancelPendingAndStop,
+                                        startRoute = { userPush(it.toPushRequest()) },
+                                        stop = ::userStop,
                                         requestPermission = ::fixPermission,
                                         cancelGate = ::cancelGate,
                                         openLocationSettings = ::openLocationSettings,
@@ -285,13 +315,16 @@ class MainActivity : ComponentActivity() {
                                         retryFailedWrites = {
                                             val r = requested
                                             val status = settingsWriteStatus
-                                            r.target?.takeIf { r.target.failed(status[SettingsField.Target]) }?.let { requestTarget(it.value) }
+                                            r.target?.takeIf { r.target.failed(status[SettingsField.Target]) }?.let { requestTarget(it.value, requestedTargetName) }
                                             r.speedKmh?.takeIf { r.speedKmh.failed(status[SettingsField.Speed]) }?.let { requestSpeed(it.value) }
                                             r.loopRoute?.takeIf { r.loopRoute.failed(status[SettingsField.Loop]) }?.let { requestLoop(it.value) }
                                         },
                                         saveAboutCopyBag = { serialized ->
                                             AboutSessionStore.persist(settingsStore, serialized)
                                         },
+                                        saveFavourite = { point, name -> save(SettingsField.Places) { saveFavourite(point, name) } },
+                                        deleteFavourite = { point -> save(SettingsField.Places) { deleteFavourite(point) } },
+                                        clearRecents = { save(SettingsField.Places) { clearRecents() } },
                                     ),
                                 )
                             }
@@ -300,6 +333,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // An outcome that arrives out of sight is not felt when the user comes back, unless a gate sent them away.
+        if (!MockStateHolder.state.value.isGateState() && !awaitingDevOptions) pressed = null
     }
 
     override fun onDestroy() {
@@ -332,6 +371,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_HOME, false)) homeRequests++
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         when (intent.getStringExtra("debug")) {
             // The target the console shows, not the stored one, which a pending or failed write may differ from.
@@ -364,6 +404,8 @@ class MainActivity : ComponentActivity() {
             is MockState.Failed -> if (state.needsCleanup && awaitingDevOptions) {
                 awaitingDevOptions = false
                 MockService.stop(this)
+                // A retry that fails in the same words as the last one changes no state.
+                giveFeedback()
             }
             MockState.NeedDevOptionsSelection -> if (awaitingDevOptions) {
                 awaitingDevOptions = false
@@ -427,14 +469,25 @@ class MainActivity : ComponentActivity() {
             MockStateHolder.set(MockState.Failed(reason))
         }
         try {
-            MockService.start(
-                context = this,
-                points = request.points,
-                source = request.source,
-                speedMps = request.speedMps,
-                loopRoute = request.loop,
-                label = request.label,
-            )
+            if (request.track != null) {
+                MockService.startTrack(
+                    context = this,
+                    track = request.track,
+                    speedMps = request.speedMps,
+                    loopRoute = request.loop,
+                    label = request.label,
+                    recordedPace = request.recordedPace,
+                )
+            } else {
+                MockService.start(
+                    context = this,
+                    points = request.points,
+                    source = request.source,
+                    speedMps = request.speedMps,
+                    loopRoute = request.loop,
+                    label = request.label,
+                )
+            }
         } catch (e: IllegalArgumentException) {
             Log.e(TAG, "mock service start rejected", e)
             failStart(
@@ -464,7 +517,29 @@ class MainActivity : ComponentActivity() {
     /** A start the user pressed: each blocking gate may open its own screen once (see [autoOpened]). */
     private fun userPush(request: PushRequest) {
         autoOpened = mutableSetOf()
+        pressed = Press.Start
         push(request)
+        giveFeedback()
+    }
+
+    /** A stop the user pressed on screen; it also retries an unconfirmed cleanup. */
+    private fun userStop() {
+        pressed = Press.Stop
+        cancelPendingAndStop()
+        // Off to developer options first: the retry on the way back has the outcome.
+        if (!awaitingDevOptions) giveFeedback()
+    }
+
+    /**
+     * Vibrates once for the outcome of what the user pressed. Reads the live state, not the composed one, which can
+     * still be the run a press has just replaced. Also called straight after the press, because a start that fails
+     * at once with the same error as before changes no state.
+     */
+    private fun giveFeedback() {
+        val state = MockStateHolder.state.value
+        val feedback = pushFeedback(pressed, state)
+        if (feedback != null) window.decorView.performHapticFeedback(feedback.constant)
+        if (feedback != null || state == MockState.Idle) pressed = null
     }
 
     private fun autoOpen(gate: MockState, open: () -> Unit) {
@@ -607,6 +682,18 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private const val EXTRA_HOME = "home"
+
+        /**
+         * Shows Home in the task the launcher opened, if there is one: the same action, category and component as the
+         * launcher's intent, and the activity that is already there takes it in [onNewIntent].
+         */
+        internal fun homeIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_HOME, true)
+
         private val nextOwnerToken = AtomicLong(0L)
         private const val STATE_AWAITING_DEV_OPTIONS = "awaiting_dev_options"
         private const val STATE_PENDING_SOURCE = "pending_source"
@@ -637,7 +724,7 @@ private fun StartupLoadingView(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        SegmentedLoader("INIT // STUNTLOC", Modifier.fillMaxWidth())
+        SegmentedLoader(stringResource(R.string.app_loading), Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         Text(
             CopyCatalog.quip(QuipContext.INITIALIZING).text,

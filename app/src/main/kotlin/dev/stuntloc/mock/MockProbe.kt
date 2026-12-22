@@ -40,20 +40,20 @@ class MockProbe(
     }
 
     /**
-     * Pushes [probePosition] and checks it comes back.
+     * Pushes [probePosition] (with [motion]) and checks it comes back.
      *
      * Note the side effect: this leaves [probePosition] as the device's position. Callers run it with the
      * coordinate they intend to push anyway, so the probe is the push rather than an extra one — a separate probe
      * coordinate would briefly teleport the device somewhere it was never asked to go.
      */
-    fun verify(probePosition: LatLng, accuracyM: Float): Result {
+    fun verify(probePosition: LatLng, accuracyM: Float, motion: Motion = Motion()): Result {
         // Freshness, not just position. With a fixed point every push is the same coordinate, so a read-back of an
         // OLD push matches perfectly — on 2026-12-02 the probe kept saying "verified" for 16 minutes in which
         // nothing was pushed at all. The pushed Location carries elapsedRealtimeNanos = now, so a read-back older
         // than this moment cannot be the push we just made.
         val pushedAfter = clockNanos()
 
-        val pushed = engine.push(probePosition, accuracyM)
+        val pushed = engine.push(probePosition, accuracyM, motion)
         pushed.exceptionOrNull()?.let { return Result.Error(it) }
 
         val readBack = engine.lastReadback().getOrElse { return Result.Error(it) } ?: run {

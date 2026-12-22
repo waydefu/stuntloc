@@ -78,4 +78,30 @@ class SettingsWriteStatusTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `queued edits of the saved places all run, in order, and one failure is reported`(): Unit = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val writer = SettingsWriter(scope)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val writes = mutableListOf<String>()
+        try {
+            writer.submit(SettingsField.Places) {
+                entered.complete(Unit)
+                release.await()
+                Result.success(Unit)
+            }
+            withTimeout(5_000) { entered.await() }
+            writer.submit(SettingsField.Places) { writes.add("save"); Result.failure(IllegalStateException("test")) }
+            writer.submit(SettingsField.Places) { writes.add("rename"); Result.success(Unit) }
+            val last = writer.submit(SettingsField.Places) { writes.add("clear"); Result.success(Unit) }
+            release.complete(Unit)
+            withTimeout(5_000) { writer.status.first { it[SettingsField.Places] == SettingsWrite(last, WritePhase.Failed) } }
+            assertEquals(listOf("save", "rename", "clear"), writes)
+        } finally {
+            release.complete(Unit)
+            scope.cancel()
+        }
+    }
 }

@@ -13,13 +13,14 @@
 ## 功能
 
 - 地名搜尋選點（系統 Geocoder），中文地圖（MapLibre + OpenFreeMap）
+- 常用地點（可命名，最多 20 個）與最近 5 個設過的目標，只存在手機上，不會備份
 - 固定座標推送、GPX 路線播放（速度可調、可循環）
 - 地理圍欄測試情境：中心、邊界內 1 m、邊界外 1 m、瞬移 50 km，每一項都寫明系統「應該」怎麼反應
 - 推送後讀回比對，確認授權真的生效，而不是只看 API 有沒有丟例外
 
 ## 需求
 
-- Android 12（API 31）以上
+- Android 12（API 31）以上，64 位元 ARM（`arm64-v8a`）。正式版 APK 只含這一種，少數跑 32 位元系統的入門機裝不了
 - 開發人員選項 →「選取模擬位置應用程式」選替身
 
 ## 建置
@@ -31,9 +32,17 @@
 ```
 
 - **Release 簽章**：在 `~/.gradle/gradle.properties` 設 `stuntloc.keystore`、`stuntloc.keystorePassword`（選填 `stuntloc.keyAlias`、`stuntloc.keyPassword`）；沒設時 `assembleRelease` 產出未簽章 APK。
+- **ABI**：release 只含 `arm64-v8a`；debug 多含 `x86_64` 給模擬器用。
 - **JDK 21（必要）**：`:core` 固定使用 `jvmToolchain(21)`（Gradle 9.7.0）；請安裝 Eclipse Temurin 21（例如透過 `sdkman`、`apt` 或 GitHub Actions `actions/setup-java@v4`），並搭配 Android SDK（`compileSdk 37.2`，`targetSdk 36`，`minSdk 31`）。
 - `tools/*.sh` 是作者自己主機（aarch64 Linux）的建置與實機取證腳本，一般環境用上面的 `./gradlew` 即可。
-- 設計細節見 [DESIGN.md](DESIGN.md)（現行介面以 §6.12 霓虹拇指弧為準，作廢項列在該節）。
+- 設計細節見 [DESIGN.md](DESIGN.md)（現行首頁以 §6.13 為準，色彩與元件看 §6.12）。
+
+## 發布
+
+1. 開 PR 調高 `app/build.gradle.kts` 的 `versionCode` 與 `versionName`，合併到 `main`。
+2. 在該 commit 推 tag `v<versionName>`（例如 `v0.2.0`）。[release.yml](.github/workflows/release.yml) 會跑單元測試、建置並簽章、驗證簽章，再把 APK、SHA-256 與 R8 對照表放上 GitHub Release；tag 不在 `main` 上或與版本不符就失敗。
+
+需要的 repository secrets：`STUNTLOC_KEYSTORE_BASE64`（keystore 檔的 base64）、`STUNTLOC_KEYSTORE_PASSWORD`；別名不是 `stuntloc` 或金鑰密碼與 keystore 不同時，再加 `STUNTLOC_KEY_ALIAS`、`STUNTLOC_KEY_PASSWORD`。必須是 v0.1.0 用的同一把金鑰，否則已安裝的人無法直接更新。
 
 ## 回報問題與貢獻
 
