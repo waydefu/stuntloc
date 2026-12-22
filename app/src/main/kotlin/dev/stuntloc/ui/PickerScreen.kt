@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -550,17 +551,19 @@ fun PickerScreen(
                     (matchingWrite?.phase == WritePhase.Saved && savedName == null)) {
                     Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Side by side while both fit, else the coordinate goes under its label: at 2× font it takes the whole
+                // width of a phone. Neither has a line limit, so nothing is cut.
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         savedName?.let { stringResource(R.string.picker_saved) + "：" + it } ?: stringResource(R.string.picker_target),
                         style = UnitStyle,
                         color = if (savedName != null) StuntColors.Running else StuntColors.TextSecondary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 8.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    // No maxLines: at 2× font a long coordinate is wider than a 360dp phone, and it wraps rather than being cut.
                     Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary)
                 }
             }
