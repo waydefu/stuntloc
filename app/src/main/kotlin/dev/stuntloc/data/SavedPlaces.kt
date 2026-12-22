@@ -2,7 +2,7 @@ package dev.stuntloc.data
 
 import dev.stuntloc.geo.LatLng
 
-/** A point the picker offers again. An empty [name] means it has none and is shown by its coordinate. */
+/** A point Home offers again. An empty [name] means it has none and is shown by its coordinate. */
 data class SavedPlace(val position: LatLng, val name: String = "") {
     /** What makes two points the same one: the 6 decimals the app shows. */
     internal val key: String = placeKey(position)
@@ -10,7 +10,7 @@ data class SavedPlace(val position: LatLng, val name: String = "") {
     val label: String get() = name.ifEmpty { position.format() }
 }
 
-/** The picker's favourites, in the order they were added, and the points last set as the target, newest first. */
+/** The favourites, in the order they were added, and the points last set as the target, newest first. */
 data class SavedPlaces(
     val favourites: List<SavedPlace> = emptyList(),
     val recents: List<SavedPlace> = emptyList(),

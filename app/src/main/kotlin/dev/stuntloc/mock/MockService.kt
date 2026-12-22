@@ -220,7 +220,7 @@ class MockService : LifecycleService() {
             end(session, token, failureState)
             return START_NOT_STICKY
         }
-        // The route this run plays, for the route page and Home's line; the draft may change under it (issue #42).
+        // The route this run plays, for Home; the draft may change under it (issue #42).
         if (request.source == MockSource.Route) {
             MockStateHolder.publishRoute(
                 token,

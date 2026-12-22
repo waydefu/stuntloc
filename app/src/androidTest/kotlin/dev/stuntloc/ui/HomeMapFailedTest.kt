@@ -1,14 +1,18 @@
 package dev.stuntloc.ui
 
 import android.os.SystemClock
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,7 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Issue #38: with no base map, Home still reads out the target, then the latest pushed point, beside retry and stop. */
+/** Issue #38: with no base map, Home still reads out the point, then the latest pushed point, beside retry and stop. */
 @RunWith(AndroidJUnit4::class)
 class HomeMapFailedTest {
 
@@ -50,29 +54,21 @@ class HomeMapFailedTest {
                 Box(Modifier.width(400.dp).height(860.dp)) {
                     HomeScreen(
                         state = state,
-                        target = target,
-                        mapState = null,
-                        onOpenPicker = {},
-                        onStart = {},
-                        onStop = { stops++ },
-                        onRequestPermission = {},
-                        onOpenLocationSettings = {},
-                        onOpenDevOptions = {},
-                        backgroundRestricted = true,
-                        onAllowBackground = {},
-                        notificationMissing = true,
-                        onAllowNotifications = {},
-                        keys = emptyList(),
+                        settings = testSettings().copy(target = target),
+                        actions = testActions(stop = { stops++ }),
+                        ui = remember { HomeUi() },
+                        placeSearch = noPlaces,
+                        onOpenSettings = {},
                         styleError = "HTTP 404",
                         onRetryStyle = { retries++ },
+                        backgroundRestricted = true,
+                        notificationMissing = true,
                     )
                 }
             }
         }
 
-        compose.onNodeWithTag("home_coord_tag", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNode(hasCoords(target), useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.band_target), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("home_point", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(target.format())
         compose.onNodeWithText(context.getString(R.string.picker_map_retry)).assertIsDisplayed().performClick()
 
         val now = SystemClock.elapsedRealtime()
@@ -95,5 +91,23 @@ class HomeMapFailedTest {
             assertEquals(2, retries)
             assertEquals(1, stops)
         }
+    }
+
+    @Test
+    fun aGeofenceCentreIsReadableWithoutTheMap() {
+        compose.setContent {
+            Screen(400, 860) {
+                HomeScreen(
+                    state = MockState.Idle,
+                    settings = testSettings().copy(target = target),
+                    actions = testActions(),
+                    ui = remember { HomeUi(tab = HomeTab.Fence) },
+                    placeSearch = noPlaces,
+                    onOpenSettings = {},
+                    styleError = "HTTP 404",
+                )
+            }
+        }
+        compose.onNodeWithTag("home_point").assertIsDisplayed().assertTextContains(target.format(), substring = true)
     }
 }

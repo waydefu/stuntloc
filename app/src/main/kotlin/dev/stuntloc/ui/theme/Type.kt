@@ -100,15 +100,6 @@ val DisplayStyle = TextStyle(
     letterSpacing = 0.08.em,
 )
 
-/** Big focal numbers (push count, scenario index). Tabular figures so a rolling digit does not shift its row. */
-val BigNumberStyle = TextStyle(
-    fontFamily = StuntFonts.Display,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 40.sp,
-    lineHeight = 44.sp,
-    fontFeatureSettings = "tnum",
-)
-
 /**
  * Body text keeps the system family so Chinese renders in one consistent face instead of falling back mid-string.
  */

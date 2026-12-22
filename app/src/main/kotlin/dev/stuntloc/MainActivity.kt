@@ -217,6 +217,14 @@ class MainActivity : ComponentActivity() {
                 requestedTargetName = name
                 return save(SettingsField.Target) { setTarget(target, name) }.also { requested = requested.copy(target = Requested(target, it)) }
             }
+            fun startTarget(shown: ConsoleSettings, point: LatLng, name: String) {
+                if (point != shown.target) {
+                    requestTarget(point, name)
+                    // userPush reads the console's target before the next composition writes this.
+                    latestRequested = requested
+                }
+                userPush(startTargetRequest(shown.copy(target = point)))
+            }
             fun requestSpeed(kmh: Double) {
                 val token = save(SettingsField.Speed) { setSpeedKmh(kmh) }
                 requested = requested.copy(speedKmh = Requested(kmh, token))
@@ -285,7 +293,7 @@ class MainActivity : ComponentActivity() {
                                     notificationMissing = notificationMissing,
                                     permissionHelp = permissionHelp(coarseGranted, fineRefusal),
                                     actions = StuntActions(
-                                        startTarget = { userPush(startTargetRequest(s)) },
+                                        startTarget = { point, name -> startTarget(s, point, name) },
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },

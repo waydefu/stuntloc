@@ -12,31 +12,31 @@ import org.junit.jupiter.api.Test
 class HomeMapTapTest {
 
     private val upright = DpSize(393.dp, 869.dp)
-    private val underArc = PaddingValues(top = 120.dp, bottom = 300.dp)
+    private val underSheet = PaddingValues(top = 120.dp, bottom = 300.dp)
 
-    private fun free(x: Int, y: Int, size: DpSize = upright, covered: PaddingValues = underArc) =
+    private fun free(x: Int, y: Int, size: DpSize = upright, covered: PaddingValues = underSheet) =
         inFreeMap(DpOffset(x.dp, y.dp), size, covered)
 
     @Test
-    fun `a tap on the free map opens the picker, edges included`() {
+    fun `a tap on the free map counts, edges included`() {
         assertTrue(free(196, 400))
         assertTrue(free(0, 120))
         assertTrue(free(393, 569))
     }
 
     @Test
-    fun `a tap under the HUD or the arc does not`() {
+    fun `a tap under the search box or the sheet does not`() {
         assertFalse(free(196, 60))
         assertFalse(free(196, 700))
     }
 
     @Test
-    fun `a tap under the keys beside the map does not`() {
+    fun `a tap under the sheet beside the map does not`() {
         val onItsSide = DpSize(850.dp, 336.dp)
-        val besideKeys = PaddingValues.Absolute(top = 110.dp, right = 208.dp)
-        assertTrue(free(600, 200, onItsSide, besideKeys))
-        assertFalse(free(700, 200, onItsSide, besideKeys))
-        assertFalse(free(300, 60, onItsSide, besideKeys))
+        val besideSheet = PaddingValues.Absolute(top = 110.dp, right = 208.dp)
+        assertTrue(free(600, 200, onItsSide, besideSheet))
+        assertFalse(free(700, 200, onItsSide, besideSheet))
+        assertFalse(free(300, 60, onItsSide, besideSheet))
     }
 
     @Test
@@ -45,18 +45,20 @@ class HomeMapTapTest {
     }
 
     @Test
-    fun `the keys stand beside the map on a phone on its side, whatever the font size`() {
-        assertEquals(HomeLayout.Side, homeLayout(850.dp, 336.dp, 1f))
-        assertEquals(HomeLayout.Side, homeLayout(640.dp, 312.dp, 2f))
-        assertEquals(HomeLayout.Side, homeLayout(560.dp, 599.dp, 1f))
+    fun `the sheet stands beside the map on a phone on its side only`() {
+        assertTrue(homeBeside(850.dp, 336.dp))
+        assertTrue(homeBeside(560.dp, 599.dp))
+        assertFalse(homeBeside(393.dp, 780.dp))
+        assertFalse(homeBeside(393.dp, 500.dp)) // split screen, upright
+        assertFalse(homeBeside(900.dp, 1200.dp))
     }
 
     @Test
-    fun `an upright phone keeps the arc, and stacks only when it does not fit`() {
-        assertEquals(HomeLayout.Arc, homeLayout(393.dp, 780.dp, 1f))
-        assertEquals(HomeLayout.Arc, homeLayout(900.dp, 1200.dp, 1.3f))
-        assertEquals(HomeLayout.Stacked, homeLayout(393.dp, 780.dp, 1.5f))
-        assertEquals(HomeLayout.Stacked, homeLayout(340.dp, 780.dp, 1f))
-        assertEquals(HomeLayout.Stacked, homeLayout(393.dp, 500.dp, 1f)) // split screen, upright
+    fun `the sheet leaves some map, and always keeps room for its key`() {
+        assertEquals(468f, sheetMaxHeight(height = 780.dp, left = 668.dp).value, 0.01f)
+        // Two alerts are up: they cost the sheet height, not the map.
+        assertEquals(246f, sheetMaxHeight(height = 592.dp, left = 342.dp).value, 0.01f)
+        assertEquals(170f, sheetMaxHeight(height = 520.dp, left = 240.dp).value, 0.01f)
+        assertEquals(120f, sheetMaxHeight(height = 360.dp, left = 120.dp).value, 0.01f)
     }
 }

@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
-class PickerPlacesTest {
+class PointPanelTest {
     private val target = LatLng(25.0339, 121.5645)
     private val picked = LatLng(25.0477505, 121.5170005)
 
@@ -17,19 +17,13 @@ class PickerPlacesTest {
         val noisy = LatLng(picked.lat - 1e-9, picked.lon + 1e-9)
         assertNotEquals(picked.format(), noisy.format())
         assertEquals(picked, pointUnderCrosshair(noisy, picked, target))
-        assertEquals(target, pointUnderCrosshair(LatLng(target.lat + 1e-9, target.lon), null, target))
+        assertEquals(target, pointUnderCrosshair(LatLng(target.lat + 1e-9, target.lon), target))
     }
 
     @Test
     fun `a moved camera means its own centre`() {
         val moved = LatLng(picked.lat + 0.000002, picked.lon)
         assertEquals(moved, pointUnderCrosshair(moved, picked, target))
-    }
-
-    @Test
-    fun `without a map only a point picked on this visit counts`() {
-        assertEquals(picked, pointUnderCrosshair(null, picked, target))
-        assertNull(pointUnderCrosshair(null, null, target))
     }
 
     @Test

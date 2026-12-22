@@ -24,8 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -160,15 +158,4 @@ fun Modifier.clipDrawing(shape: Shape): Modifier =
     this.drawWithCache {
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
-    }
-
-/** Chamfered fill + 1dp border, cached per size. Frames the picker map. */
-fun Modifier.panelChrome(fill: Color = StuntColors.Surface, border: Color = StuntColors.GridLine): Modifier =
-    this.drawWithCache {
-        val outline = PanelShape.createOutline(size, layoutDirection, this)
-        val stroke = Stroke(1.dp.toPx())
-        onDrawBehind {
-            drawOutline(outline, fill)
-            drawOutline(outline, border, style = stroke)
-        }
     }

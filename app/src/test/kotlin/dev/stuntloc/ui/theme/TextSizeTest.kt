@@ -12,7 +12,6 @@ class TextSizeTest {
             "ReadoutStyle" to ReadoutStyle,
             "DisplayStyle" to DisplayStyle,
             "CoordinateStyle" to CoordinateStyle,
-            "BigNumberStyle" to BigNumberStyle,
         )
         for ((name, style) in styles) assertTrue(style.fontSize.value >= 12f, "$name is ${style.fontSize}")
     }

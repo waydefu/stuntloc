@@ -25,7 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Fetches a MapLibre style and rewrites it so the picker map loads faster while keeping Chinese labels
+ * Fetches a MapLibre style and rewrites it so the map loads faster while keeping Chinese labels
  * (DESIGN.md §7 "載入速度").
  *
  * Measured on the device: every 256-character CJK glyph range is ~200 KB and 0.35–0.5 s, and a Taipei street view

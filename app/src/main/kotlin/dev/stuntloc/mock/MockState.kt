@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class MockSource { Fixed, Route, Joystick, Scenario }
 
 /**
- * The route the current run plays, as the service received it: its own points and settings, not the route page's
+ * The route the current run plays, as the service received it: its own points and settings, not the draft's
  * draft, which the user may change or replace while this one plays (issue #42). In memory only: a route can hold
  * 200k points, far past what a saved-instance Bundle may carry, and the run itself does not outlive the process.
  */
 data class ActiveRoute(
     val points: List<LatLng>,
-    /** File and track as the route page named them when it started the run; null if it had neither. */
+    /** File and track as Home named them when it started the run; null if it had neither. */
     val label: String?,
     val speedMps: Double,
     val loop: Boolean,

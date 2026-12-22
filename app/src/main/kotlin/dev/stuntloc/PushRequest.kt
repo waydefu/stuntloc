@@ -28,7 +28,7 @@ internal data class PushRequest(
     val recordedPace: Boolean = false,
 )
 
-/** The route page's 沿路線推送. */
+/** 開始 with a route. */
 internal fun RouteStart.toPushRequest() = PushRequest(
     points = track.positions,
     source = MockSource.Route,

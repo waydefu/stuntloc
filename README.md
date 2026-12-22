@@ -35,7 +35,7 @@
 - **ABI**：release 只含 `arm64-v8a`；debug 多含 `x86_64` 給模擬器用。
 - **JDK 21（必要）**：`:core` 固定使用 `jvmToolchain(21)`（Gradle 9.7.0）；請安裝 Eclipse Temurin 21（例如透過 `sdkman`、`apt` 或 GitHub Actions `actions/setup-java@v4`），並搭配 Android SDK（`compileSdk 37.2`，`targetSdk 36`，`minSdk 31`）。
 - `tools/*.sh` 是作者自己主機（aarch64 Linux）的建置與實機取證腳本，一般環境用上面的 `./gradlew` 即可。
-- 設計細節見 [DESIGN.md](DESIGN.md)（現行介面以 §6.12 霓虹拇指弧為準，作廢項列在該節）。
+- 設計細節見 [DESIGN.md](DESIGN.md)（現行首頁以 §6.13 為準，色彩與元件看 §6.12）。
 
 ## 發布
 

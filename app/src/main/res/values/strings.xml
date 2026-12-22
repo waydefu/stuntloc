@@ -11,8 +11,6 @@
     <string name="tile_running">推送中</string>
 
     <!-- Home. The flag line is plain language first, the token second. -->
-    <string name="home_start">開始推送</string>
-    <string name="flag_ok">標記正常</string>
     <string name="flag_unverified">推送中，尚未驗證</string>
     <string name="flag_off">未推送</string>
     <string name="flag_starting">啟動中</string>
@@ -22,16 +20,11 @@
     <string name="token_mock_idle">isMock = —</string>
 
     <!-- Heads of the readouts: two characters each, so they fit beside the push meter at 360dp and 1.3x font. -->
-    <string name="hud_source">來源</string>
     <string name="hud_pushes">推送</string>
     <string name="hud_accuracy">誤差</string>
     <string name="hud_uptime">時間</string>
     <string name="unit_metres">m</string>
 
-    <string name="source_fixed">固定座標</string>
-    <string name="source_route">路線</string>
-    <string name="source_joystick">搖桿</string>
-    <string name="source_scenario">情境</string>
 
     <!-- Gate states. Each says what is wrong and offers the one action that fixes it. -->
     <string name="need_permission">推送模擬位置需要「精確位置」權限。按「授予權限」，在系統視窗選「精確」。</string>
@@ -60,7 +53,7 @@
     <string name="hud_failed">推送失敗</string>
     <string name="failed_pending_cancelled">待執行的定位請求已取消，請重新確認並開始推送。</string>
 
-    <!-- Tabs. Text only: no icon dependency, and mono labels suit the industrial look. -->
+    <!-- Home's three tabs, its search box and the settings page. -->
     <string name="tab_home">首頁</string>
     <string name="strip_running_ok">推送中 · 標記正常</string>
     <string name="strip_running_unverified">推送中 · 尚未驗證</string>
@@ -70,17 +63,28 @@
     <string name="strip_starting">啟動中…</string>
     <string name="strip_stopping">停止中…</string>
     <string name="strip_failed">失敗 · 點此查看</string>
-    <string name="tab_picker">選點</string>
+    <string name="tab_point">定點</string>
     <string name="tab_route">路線</string>
-    <string name="tab_scenario">情境</string>
+    <string name="tab_fence">圍欄測試</string>
+    <string name="search_hint">搜尋地點或貼上座標</string>
+    <string name="search_close">返回地圖</string>
+    <string name="search_found">找到 %1$d 個地點</string>
+    <string name="search_out_of_range">座標超出範圍。先緯度（-90 到 90），再經度（-180 到 180）。</string>
+    <string name="search_go_to">移到這個座標</string>
+    <string name="home_details">詳細</string>
+    <string name="point_unnamed">地圖上的點</string>
+    <string name="locate_target">回到上次的目標</string>
+    <string name="locate_route">看整條路線</string>
+    <string name="locate_fence">看整個圍欄</string>
+    <string name="locate_run">回到推送中的位置</string>
     <string name="settings">設定</string>
     <string name="close">關閉</string>
     <string name="app_loading">載入中</string>
 
     <!-- Onboarding & notice chrome (formal copy lives in CopyCatalog) -->
-    <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
+    <string name="need_background">切到別的 App 後，系統會停掉推送。請允許替身在背景執行。</string>
     <string name="need_background_action">允許背景執行</string>
-    <string name="need_notifications">未允許通知權限：切換到背景時不會顯示通知列的停止按鈕，請回 App 內停止。</string>
+    <string name="need_notifications">沒有通知權限：切到別的 App 時，通知列不會有停止鍵。</string>
     <string name="need_notifications_action">允許通知</string>
     <string name="notice_panel_title">使用聲明</string>
     <string name="notice_retry_read">重新讀取設定</string>
@@ -129,10 +133,9 @@
     <string name="settings_issue_recovered">偵測到部分異常設定值，已自動還原為預設值；讀不出來的常用地點會略過。</string>
     <string name="settings_issue_write_failed">儲存設定失敗，目前的變更可能無法保留。</string>
     <string name="settings_write_pending">正在儲存設定…</string>
-    <string name="target_write_failed">目標沒有存到，下次推送會用 %1$s。</string>
-    <string name="playback_write_failed">播放設定沒有存到，下次播放會用下方顯示的值。</string>
+    <string name="target_write_failed">目標沒有存到，手機裡存的還是 %1$s。</string>
+    <string name="playback_write_failed">播放設定沒有存到，下次播放會用上面顯示的值。</string>
     <string name="settings_write_retry">重試儲存</string>
-    <string name="target_write_repick">重新選點</string>
     <string name="settings_save">儲存</string>
     <string name="settings_reset">還原預設</string>
     <string name="settings_saved_status">地圖樣式網址已更新。</string>
@@ -145,32 +148,24 @@
     <string name="settings_glow">光暈強度</string>
     <string name="glow_standard">標準</string>
     <string name="glow_low">低（戶外強光）</string>
-    <string name="source_route_pct">路線 %1$d%%</string>
-    <string name="route_progress">進度</string>
     <string name="tech_fonts_title">字體授權</string>
     <string name="tech_fonts_intro">內附兩款字體，皆以 SIL Open Font License 1.1 授權。</string>
     <string name="tech_font_show">展開 OFL 全文</string>
     <string name="tech_font_hide">收起</string>
 
-    <!-- Picker -->
-    <string name="picker_input">座標（緯度, 經度）</string>
-    <string name="picker_go">移過去</string>
-    <string name="picker_set">設為目標</string>
+    <!-- Search page and saved places -->
     <string name="picker_bad_input">看不懂這個座標。格式像 25.0339, 121.5645</string>
-    <string name="picker_target">目前目標</string>
-    <string name="picker_saved">已設為目標</string>
-    <string name="places_star_add">收藏準心下的點</string>
-    <string name="places_star_edit">準心下的點已收藏，改名或刪除</string>
-    <string name="places_full">常用地點最多 %1$d 個，已經滿了。清空搜尋欄，按「管理」刪掉一個再加。</string>
-    <string name="places_pick_a11y">移到這裡並設為目標</string>
+    <string name="places_star_add">收藏這個點</string>
+    <string name="places_star_edit">這個點已收藏，改名或刪除</string>
+    <string name="places_full">常用地點最多 %1$d 個，已經滿了。按上面的搜尋列，用「編輯」刪掉一個再加。</string>
+    <string name="places_pick_a11y">移到這裡</string>
     <string name="places_favourite_a11y">常用地點：%1$s</string>
     <string name="places_recent_a11y">最近的點：%1$s</string>
-    <string name="places_manage">管理</string>
-    <string name="places_manage_a11y">管理常用地點與最近的點</string>
     <string name="places_favourites_title">常用地點 %1$d / %2$d</string>
-    <string name="places_favourites_none">還沒有常用地點。按「設為目標」旁邊的星號，可以收藏準心下的點。</string>
+    <string name="places_favourites_none">還沒有常用地點。在地圖上選好點，按座標旁邊的星號就會出現在這裡。</string>
     <string name="places_edit">編輯</string>
-    <string name="places_edit_a11y">改名或刪除</string>
+    <string name="places_edit_a11y">改名或刪除：%1$s</string>
+    <string name="places_recents_title">最近的點</string>
     <string name="places_clear_recents">清除最近</string>
     <string name="places_stored_note">常用地點和最近的點只存在這支手機裡，不會備份；解除安裝就沒了。</string>
     <string name="places_form_add">收藏這個點</string>
@@ -182,26 +177,29 @@
 
     <!-- Route -->
     <string name="route_import">匯入 GPX</string>
+    <string name="route_speed">速度（km/h）</string>
+    <string name="route_change_file">換檔案</string>
+    <string name="length_km">%1$s 公里</string>
+    <string name="length_metres">%1$d 公尺</string>
+    <string name="route_length_time">%1$s・約 %2$s</string>
+    <string name="route_left">%1$d%%・約剩 %2$s</string>
+    <string name="time_minutes">%1$d 分鐘</string>
+    <string name="time_hours">%1$d 小時 %2$d 分</string>
+    <string name="time_under_minute">不到 1 分鐘</string>
     <string name="route_empty">還沒有路線。匯入一個 GPX 檔，就能讓位置沿著路線走。</string>
-    <string name="route_points">%1$d 點</string>
-    <string name="route_length">%1$s km</string>
-    <string name="route_duration">約 %1$s</string>
-    <string name="route_speed">速度</string>
-    <string name="route_speed_average">平均速度</string>
     <string name="route_recorded_pace">照檔案的原速</string>
-    <string name="route_recorded_pace_note">每一段照檔案記錄的時間走，停下來的時間也一樣。</string>
+    <string name="route_recorded_pace_note">每一段照檔案記錄的時間走，停下來的時間也一樣。平均 %1$s km/h。</string>
     <string name="route_loop">走完重來</string>
-    <string name="route_start">沿路線推送</string>
-    <string name="route_parse_failed">讀不了這個檔案：%1$s</string>
     <string name="route_unnamed">未命名路線</string>
 
     <!-- Scenario -->
-    <string name="scenario_intro">用目標當地理圍欄的中心，產生四個測試點。點一下就推過去，推送中也能直接切換。</string>
+    <string name="scenario_intro">準心是圍欄中心。選一個測試點，再按開始；推送中可以直接切換。</string>
     <string name="scenario_radius">地理圍欄半徑（公尺）</string>
     <string name="scenario_radius_bad">半徑要大於 1 公尺</string>
     <string name="scenario_radius_empty">請輸入半徑</string>
     <string name="scenario_radius_not_number">半徑要填數字（公尺）</string>
-    <string name="scenario_centre">目標中心</string>
+    <string name="scenario_centre_at">中心 %1$s</string>
+    <string name="scenario_centre">圍欄中心</string>
     <string name="scenario_centre_expect">應該通過</string>
     <string name="scenario_inside">邊界內 1 m</string>
     <string name="scenario_inside_expect">應該通過</string>
@@ -210,15 +208,10 @@
     <string name="scenario_teleport">瞬移 50 km</string>
     <string name="scenario_teleport_expect">測你的瞬移偵測</string>
     <string name="scenario_pushing_state">推送中（第 %1$d 筆）</string>
-    <!-- v2 panel titles and new controls -->
     <string name="band_latest">最新座標</string>
-    <string name="band_target">目標</string>
     <string name="band_start">▶ 開始</string>
     <string name="band_stop">■ 停止</string>
-    <string name="band_starting">啟動中</string>
     <string name="band_stopping">停止中</string>
-    <string name="picker_search_title">搜尋地點</string>
-    <string name="picker_search_placeholder">例如：台北101、淡水老街</string>
     <string name="picker_search">搜尋</string>
     <string name="picker_searching">搜尋中…</string>
     <string name="picker_search_cancel">取消</string>
@@ -229,22 +222,14 @@
     <string name="picker_search_failed">搜尋失敗：%1$s</string>
     <string name="picker_map_failed">無法載入地圖樣式：%1$s</string>
     <string name="picker_map_retry">重試</string>
-    <string name="picker_map_settings">前往設定</string>
-    <string name="picker_coords_toggle">改用座標輸入</string>
-    <string name="picker_coords_short">座標</string>
     <string name="state_expanded">已展開</string>
     <string name="state_collapsed">已收合</string>
-    <string name="picker_map_title">微調位置</string>
     <string name="picker_map_loading">地圖載入中</string>
-    <string name="picker_map_hint">拖動地圖，準心對準的點就是目標</string>
-    <string name="route_import_title">匯入路線</string>
-    <string name="route_playback_title">播放設定</string>
     <string name="route_walk">步行</string>
     <string name="route_run">跑步</string>
     <string name="route_bike">單車</string>
     <string name="route_car">開車</string>
     <string name="route_fast">高速</string>
-    <string name="scenario_title">測試情境</string>
     <string name="settings_map_title">地圖</string>
     <string name="settings_info_title">說明</string>
 
@@ -252,24 +237,17 @@
     <string name="failed_route_empty">路線沒有任何座標點，無法啟動模擬定位。</string>
     <string name="push_route_completed_verified">已抵達終點 · 標記正常</string>
     <string name="push_route_completed_unverified">已抵達終點 · 尚未驗證</string>
-    <string name="source_route_completed">路線 · 已抵達</string>
     <string name="route_importing">匯入中…</string>
     <string name="route_import_cancel">取消匯入</string>
-    <string name="route_loaded_file">已匯入：%1$s</string>
-    <string name="route_now_playing_title">播放中</string>
     <string name="route_now_playing_rate">%1$s km/h · %2$s</string>
     <string name="route_now_playing_recorded">檔案原速 · 平均 %1$s km/h · %2$s</string>
     <string name="route_loop_on">走完重來</string>
     <string name="switch_on">開</string>
     <string name="switch_off">關</string>
     <string name="route_loop_off">走完停在終點</string>
-    <string name="route_playback_next_title">下次播放設定</string>
-    <string name="route_next_applies">變更只套用到下次播放，不影響正在播放的路線。</string>
-    <string name="route_replace_start">改播選取的路線（從頭開始）</string>
     <string name="route_parse_failed_file">無法匯入「%1$s」：%2$s</string>
     <string name="route_keeping_previous">仍保留先前載入的路線（%1$s）</string>
     <string name="route_completed">已抵達終點</string>
-    <string name="route_stop">停止推送</string>
     <string name="route_too_many_points">此路線包含 %1$,d 個座標點，超過 %2$,d 點上限，無法沿路線推送。</string>
     <string name="scenario_needs_radius">需要有效半徑才能推送</string>
     <string name="scenario_radius_too_large">半徑上限為 1,000,000 公尺</string>

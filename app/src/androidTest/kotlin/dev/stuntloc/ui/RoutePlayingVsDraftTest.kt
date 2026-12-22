@@ -1,37 +1,35 @@
 package dev.stuntloc.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.stuntloc.R
-import dev.stuntloc.data.Settings
-import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.ActiveRoute
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.route.GpxPoint
 import dev.stuntloc.route.GpxTrack
-import dev.stuntloc.ui.theme.GlowLevel
-import dev.stuntloc.ui.theme.StuntLocTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Issue #42: while route A plays, the page names A with A's own speed and loop; the draft B is only "next". */
+/** Issue #42: while route A plays, Home names A with A's own speed and loop; the draft B is what the next start plays. */
 @RunWith(AndroidJUnit4::class)
 class RoutePlayingVsDraftTest {
 
@@ -59,45 +57,56 @@ class RoutePlayingVsDraftTest {
             startedAtElapsedMs = 0,
             routeFraction = 0.25f,
         )
-        val settings = Settings(
-            target = SettingsDefaults.TARGET,
-            radiusM = SettingsDefaults.RADIUS_M,
-            warningRead = true,
-            mapStyleUrl = "https://example.invalid/style.json",
-            speedKmh = 100.0,
-            loopRoute = true,
-            glowLevel = GlowLevel.Standard,
-        )
+        val settings = testSettings().copy(speedKmh = 100.0, loopRoute = true)
+        var state: MockState by mutableStateOf(running)
         var started: Triple<Double, Boolean, String?>? = null
         var stops = 0
         compose.setContent {
-            StuntLocTheme {
-                Box(Modifier.width(400.dp).height(860.dp)) {
-                    RouteScreen(
-                        state = running,
-                        settings = settings,
-                        onSpeedChange = {},
-                        onLoopChange = {},
-                        onStart = { started = Triple(it.speedMps, it.loop, it.label) },
-                        onStop = { stops++ },
-                        activeRoute = a,
-                    )
-                }
+            Screen(400, 860) {
+                HomeScreen(
+                    state = state,
+                    settings = settings,
+                    actions = testActions(startRoute = { started = Triple(it.speedMps, it.loop, it.label) }, stop = { stops++ }),
+                    ui = remember { HomeUi(tab = HomeTab.Route) },
+                    placeSearch = noPlaces,
+                    onOpenSettings = {},
+                    activeRoute = a,
+                )
             }
         }
 
         compose.onNodeWithTag("route_now_playing_label", useUnmergedTree = true).assertTextEquals("a.gpx · A track")
+        compose.onNodeWithTag("route_progress").assertTextContains("25%", substring = true)
+        compose.onNodeWithTag("home_details").performClick()
         compose.onNodeWithTag("route_now_playing_rate", useUnmergedTree = true)
             .assertTextEquals("20 km/h · " + context.getString(R.string.route_loop_off))
-        compose.onNodeWithText(context.getString(R.string.route_playback_next_title)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.route_loaded_file, "b.gpx")).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("route_stop_button").performScrollTo().performClick()
-        compose.onNodeWithTag("route_start_button").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("b.gpx").assertDoesNotExist()
+        compose.onNodeWithTag("home_main_key").performClick()
 
+        compose.runOnIdle { state = MockState.Idle }
+        compose.onNodeWithTag("route_file", useUnmergedTree = true).assertTextEquals("b.gpx")
+        compose.onNodeWithTag("home_main_key").assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(1, stops)
             assertEquals(Triple(100.0 / 3.6, true, "b.gpx · 01 · B track"), started)
         }
-        compose.onNodeWithText(context.getString(R.string.route_replace_start), useUnmergedTree = true).assertExists()
+    }
+
+    /** The service hands back its own copy of the points: an equal list, but not the same one. */
+    @Test
+    fun theLineStaysWhenTheRunReplacesTheChosenRouteWithItsCopy() {
+        val chosen = listOf(LatLng(24.0, 120.0), LatLng(24.01, 120.0))
+        var points by mutableStateOf(chosen, referentialEqualityPolicy())
+        var shape: RouteShape? = null
+        var gone = false
+        compose.setContent {
+            shape = rememberRouteShape(points)
+            if (shape == null && points !== chosen) gone = true
+        }
+        compose.waitUntil(timeoutMillis = 10_000) { shape?.points === chosen }
+        val copy = chosen.toList()
+        compose.runOnIdle { points = copy }
+        compose.waitUntil(timeoutMillis = 10_000) { shape?.points === copy }
+        assertFalse(gone)
     }
 }

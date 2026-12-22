@@ -1,9 +1,14 @@
 package dev.stuntloc.ui
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,18 +21,20 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.stuntloc.copy.SevenPoolDrawer
-import dev.stuntloc.data.SettingsDefaults
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.MockState
+import dev.stuntloc.ui.StuntApp
 import dev.stuntloc.ui.components.ActiveRunStopBanner
 import dev.stuntloc.ui.components.SubpageBottomBar
 import dev.stuntloc.ui.onboarding.AboutOverlay
@@ -45,25 +52,6 @@ class ConsoleNavigationAndStopTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun testActions(onStop: () -> Unit = {}) = StuntActions(
-        startTarget = {},
-        startPoints = { _, _, _, _, _ -> },
-        startRoute = {},
-        stop = onStop,
-        requestPermission = {},
-        openLocationSettings = {},
-        openDevOptions = {},
-        allowBackground = {},
-        allowNotifications = {},
-        setTarget = { _, _ -> "" },
-        setRadius = { "" },
-        setMapStyleUrl = { "" },
-        setGlowLevel = {},
-        setSpeedKmh = {},
-        setLoopRoute = {},
-        saveAboutCopyBag = {},
-    )
-
     private fun dismissedAboutController(): AboutSessionController {
         val controller = AboutSessionController(SevenPoolDrawer(random = Random(1)))
         controller.onConsoleReady(MockState.Idle, persistedBagRaw = null)
@@ -72,18 +60,15 @@ class ConsoleNavigationAndStopTest {
     }
 
     @Test
-    fun homeDisplaysFourTilesAndNavigatesBetweenSubpagesAndHome() {
-        val settings = SettingsDefaults.fallback().copy(
-            mapStyleUrl = "http://invalid",
-            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
-            warningRead = true,
-        )
+    fun homeHoldsEverythingAndTheSettingsAreOneStepAway() {
+        lateinit var back: OnBackPressedDispatcher
         compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             val controller = remember { dismissedAboutController() }
             StuntLocTheme {
                 StuntApp(
                     state = MockState.Idle,
-                    settings = settings,
+                    settings = testSettings(),
                     backgroundRestricted = false,
                     notificationMissing = false,
                     actions = testActions(),
@@ -92,23 +77,26 @@ class ConsoleNavigationAndStopTest {
             }
         }
 
-        for (tag in listOf("tile_picker", "tile_route", "tile_scenario", "tile_settings")) {
-            compose.onNodeWithTag(tag).assertIsDisplayed()
-        }
+        compose.onNodeWithTag("home_point", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("tab_route").performClick().assertIsSelected()
+        compose.onNodeWithText("匯入 GPX").assertIsDisplayed()
+        // Nothing to play yet: the one key does nothing.
+        compose.onNodeWithTag("home_main_key").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("tab_fence").performClick().assertIsSelected()
+        compose.onNodeWithTag("scenario_radius_field").assertIsDisplayed()
+        compose.onNodeWithTag("home_main_key").assertIsEnabled()
+
+        compose.onNodeWithTag("home_settings").performClick()
+        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
         compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
+        // The tab is still the one from before.
+        compose.onNodeWithTag("tab_fence").assertIsSelected()
 
-        compose.onNodeWithTag("tile_route").performClick()
-        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("tile_route").assertIsDisplayed()
-        compose.onNodeWithTag("subpage_home_button").assertDoesNotExist()
-
-        compose.onNodeWithTag("tile_scenario").performClick()
-        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("tile_scenario").assertIsDisplayed()
-
-        compose.onNodeWithTag("tile_settings").performClick()
-        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("tile_settings").assertIsDisplayed()
+        compose.onNodeWithTag("home_search").performClick()
+        compose.onNodeWithTag("search_field").assertIsDisplayed()
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.onNodeWithTag("search_field").assertDoesNotExist()
+        compose.onNodeWithTag("tab_fence").assertIsDisplayed()
     }
 
     @Test
@@ -150,14 +138,9 @@ class ConsoleNavigationAndStopTest {
     }
 
     @Test
-    fun routeSubpageStopButtonAlsoWorksWhileRunning() {
+    fun aRunHidesTheTabsAndCanBeStoppedOnHomeAndInTheSettings() {
         var stopClicks = 0
         var mockState by mutableStateOf<MockState>(MockState.Idle)
-        val settings = SettingsDefaults.fallback().copy(
-            mapStyleUrl = "http://invalid",
-            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
-            warningRead = true,
-        )
         val runningState = MockState.Running(
             current = LatLng(25.0339, 121.5645),
             source = MockSource.Route,
@@ -174,21 +157,24 @@ class ConsoleNavigationAndStopTest {
             StuntLocTheme {
                 StuntApp(
                     state = mockState,
-                    settings = settings,
+                    settings = testSettings(),
                     backgroundRestricted = false,
                     notificationMissing = false,
-                    actions = testActions(onStop = { stopClicks++ }),
+                    actions = testActions(stop = { stopClicks++ }),
                     aboutController = controller,
                 )
             }
         }
 
-        compose.onNodeWithTag("tile_route").performClick()
-        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed()
-
         compose.runOnIdle { mockState = runningState }
+        compose.onNodeWithTag("home_search").assertDoesNotExist()
+        compose.onNodeWithTag("tab_route").assertDoesNotExist()
+        compose.onNodeWithTag("home_main_key").assertIsDisplayed().assertIsEnabled().performClick()
+
+        // While it runs the settings are under 詳細.
+        compose.onNodeWithTag("home_details").performClick()
+        compose.onNodeWithContentDescription("設定").performClick()
         compose.onNodeWithTag("subpage_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("route_stop_button").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, stopClicks) }
 
         compose.runOnIdle { mockState = MockState.Stopping }
@@ -226,11 +212,6 @@ class ConsoleNavigationAndStopTest {
 
     @Test
     fun aboutOverlayHidesUnderlyingAccessibilityUntilDismissed() {
-        val settings = SettingsDefaults.fallback().copy(
-            mapStyleUrl = "http://invalid",
-            acknowledgedNoticeVersion = SettingsDefaults.CURRENT_NOTICE_VERSION,
-            warningRead = true,
-        )
         val hiddenMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
 
         compose.setContent {
@@ -238,7 +219,7 @@ class ConsoleNavigationAndStopTest {
             StuntLocTheme {
                 StuntApp(
                     state = MockState.Idle,
-                    settings = settings,
+                    settings = testSettings(),
                     backgroundRestricted = false,
                     notificationMissing = false,
                     actions = testActions(),
@@ -260,8 +241,7 @@ class ConsoleNavigationAndStopTest {
         compose.onNodeWithTag("about_close_button").performClick()
         compose.onNodeWithTag("about_overlay").assertDoesNotExist()
         compose.onNode(hiddenMatcher).assertDoesNotExist()
-        compose.onNodeWithTag("tile_route").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("subpage_home_button").assertIsDisplayed()
+        compose.onNodeWithTag("tab_route").assertIsDisplayed().performClick()
         compose.onNodeWithText("匯入 GPX").assertIsDisplayed()
     }
 }
