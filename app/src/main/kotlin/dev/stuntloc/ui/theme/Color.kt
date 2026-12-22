@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * v4 palette (DESIGN.md §6.12): neon amber on warm black. Chrome, content and the main action share one amber;
- * the dim amber carries unlit cells and secondary outlines.
+ * the dim amber carries unlit cells and lines that only decorate.
  *
  * The status lamp is still the only thing that lights up in another hue (green / orange / red), which is why the
  * status colours are mutually exclusive by construction: [statusColor] takes one state and returns one colour.
