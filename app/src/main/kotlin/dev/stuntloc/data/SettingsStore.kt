@@ -43,6 +43,7 @@ data class Settings(
     val acknowledgedNoticeVersion: Int = 0,
     val legacyWarningRead: Boolean = false,
     val aboutCopyBagRaw: String? = null,
+    val places: SavedPlaces = SavedPlaces(),
 )
 
 object SettingsDefaults {
@@ -89,6 +90,8 @@ internal object SettingsKeys {
     val SPEED = doublePreferencesKey("speed_kmh")
     val LOOP = booleanPreferencesKey("loop_route")
     val GLOW_LEVEL = stringPreferencesKey("glow_level")
+    val FAVOURITE_PLACES = stringPreferencesKey("favourite_places_v1")
+    val RECENT_PLACES = stringPreferencesKey("recent_places_v1")
 }
 
 internal fun isValidRadiusM(metres: Double): Boolean =
@@ -169,6 +172,9 @@ internal fun Preferences.toValidatedSettings(): Settings {
         else -> rawNoticeVersion
     }
 
+    val (places, placesDropped) = decodeSavedPlaces(this[SettingsKeys.FAVOURITE_PLACES], this[SettingsKeys.RECENT_PLACES])
+    if (placesDropped) recovered = true
+
     return Settings(
         target = target,
         radiusM = radiusM,
@@ -181,6 +187,7 @@ internal fun Preferences.toValidatedSettings(): Settings {
         acknowledgedNoticeVersion = acknowledgedNoticeVersion,
         legacyWarningRead = legacyWarningRead,
         aboutCopyBagRaw = this[SettingsKeys.ABOUT_COPY_BAG_V1]?.takeIf { it.isNotBlank() },
+        places = places,
     )
 }
 
@@ -219,10 +226,21 @@ class SettingsStore internal constructor(
         retryEpoch.update { it + 1L }
     }
 
-    suspend fun setTarget(target: LatLng): Result<Unit> = editSafely {
+    /** The target and its place among the recent points go to disk together: both are there, or neither. */
+    suspend fun setTarget(target: LatLng, name: String = ""): Result<Unit> = editSafely {
         it[SettingsKeys.TARGET_LAT] = target.lat
         it[SettingsKeys.TARGET_LON] = target.lon
+        it.editPlaces { withRecent(target, name) }
     }
+
+    suspend fun saveFavourite(position: LatLng, name: String): Result<Unit> =
+        editSafely { it.editPlaces { withFavourite(position, name) } }
+
+    suspend fun deleteFavourite(position: LatLng): Result<Unit> =
+        editSafely { it.editPlaces { withoutFavourite(position) } }
+
+    suspend fun clearRecents(): Result<Unit> =
+        editSafely { it.editPlaces { copy(recents = emptyList()) } }
 
     suspend fun setRadius(metres: Double): Result<Unit> {
         if (!isValidRadiusM(metres)) {
@@ -286,4 +304,15 @@ class SettingsStore internal constructor(
         Log.w("SettingsStore", "failed to write settings", e)
         Result.failure(e)
     }
+}
+
+/**
+ * Changes the lists as they are on disk, not as a screen last saw them: after a failed read a screen shows none, and
+ * writing that back would erase the user's favourites. A list that did not change is left alone.
+ */
+private fun MutablePreferences.editPlaces(edit: SavedPlaces.() -> SavedPlaces) {
+    val before = decodeSavedPlaces(this[SettingsKeys.FAVOURITE_PLACES], this[SettingsKeys.RECENT_PLACES]).first
+    val after = before.edit()
+    if (after.favourites != before.favourites) this[SettingsKeys.FAVOURITE_PLACES] = encodePlaces(after.favourites)
+    if (after.recents != before.recents) this[SettingsKeys.RECENT_PLACES] = encodePlaces(after.recents)
 }
