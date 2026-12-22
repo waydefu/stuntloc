@@ -1,5 +1,6 @@
 package dev.stuntloc.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,8 @@ class HudReadoutTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun show(fontScale: Float) {
+        // Just pushed: an older push is shown as stale, with isMock = ? instead of true.
+        val now = SystemClock.elapsedRealtime()
         compose.setContent {
             // 360dp whatever the device: the density is chosen so that it fits the width of the test window.
             val widthPx = LocalWindowInfo.current.containerSize.width
@@ -50,7 +53,7 @@ class HudReadoutTest {
                                 accuracyM = 5f,
                                 verified = true,
                                 pushCount = 4,
-                                startedAtElapsedMs = 0,
+                                startedAtElapsedMs = now,
                             ),
                             target = LatLng(25.0, 121.0),
                             mapState = null,
