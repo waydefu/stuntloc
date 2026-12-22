@@ -212,7 +212,7 @@ fun PickerScreen(
         val searchPanel = @Composable {
             EfPanel(
                 index = "01",
-                code = "SEARCH // GEOCODER",
+                title = stringResource(R.string.picker_search_title),
                 modifier = Modifier.onSizeChanged { searchPx = it.height },
                 order = 0,
             ) {
@@ -411,7 +411,7 @@ fun PickerScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        "02  MAP // FINE TUNE",
+                        "02  " + stringResource(R.string.picker_map_title),
                         style = UnitStyle,
                         color = StuntColors.Brand,
                     )
@@ -466,7 +466,8 @@ fun PickerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary, maxLines = 1)
+                    // No maxLines: at 2× font a long coordinate is wider than a 360dp phone, and it wraps rather than being cut.
+                    Text(settings.target.format(), style = UnitStyle, color = StuntColors.TextPrimary)
                 }
             }
         }
@@ -575,7 +576,7 @@ private fun Crosshair(modifier: Modifier = Modifier) {
 @Composable
 private fun MapLoading(animationsActive: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        SegmentedLoader("LOADING MAP // ZH-TW", Modifier.fillMaxWidth(), active = animationsActive)
+        SegmentedLoader(stringResource(R.string.picker_map_loading), Modifier.fillMaxWidth(), active = animationsActive)
         Spacer(Modifier.height(8.dp))
         Text(
             CopyCatalog.quip(QuipContext.MAP_LOADING).text,

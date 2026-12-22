@@ -57,7 +57,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import dev.stuntloc.ui.components.ScrambleText
 import dev.stuntloc.ui.theme.LocalInk
 import dev.stuntloc.ui.theme.LocalPanelInk
 import dev.stuntloc.ui.theme.StuntColors
@@ -321,21 +320,19 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
 /** Rows take a small 45° chamfer (§6.12). */
 private val RowShape = CutCornerShape(3.dp)
 
-/** Header for full-screen overlays: decoding code, title, and a close button. Shared with the technical page. */
+/** Header for full-screen overlays: title and a close button. Shared with the technical page. */
 @Composable
-internal fun OverlayHeader(code: String, title: String, onClose: () -> Unit) {
+internal fun OverlayHeader(title: String, onClose: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            ScrambleText(code, style = UnitStyle, color = StuntColors.Brand)
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = StuntColors.TextPrimary,
-            )
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = StuntColors.TextPrimary,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
         Box(Modifier.widthIn(min = 104.dp, max = 148.dp)) {
             EfButton(stringResource(R.string.close), onClose, modifier = Modifier.testTag("overlay_header_close"))
         }

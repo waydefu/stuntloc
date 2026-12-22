@@ -131,7 +131,7 @@ fun RouteScreen(
             NowPlaying(playing, running, onStop = { onStop?.invoke() ?: MockService.stop(context) })
             Spacer(Modifier.height(14.dp))
         }
-        EfPanel(index = "01", code = "ROUTE // GPX IMPORT", title = stringResource(R.string.route_import_title), order = 0) {
+        EfPanel(index = "01", title = stringResource(R.string.route_import_title), order = 0) {
             val ink = LocalInk.current
             if (clearedFile != null) {
                 Text(
@@ -207,7 +207,6 @@ fun RouteScreen(
 
         EfPanel(
             index = "02",
-            code = "PLAYBACK // RATE",
             title = stringResource(if (playing != null) R.string.route_playback_next_title else R.string.route_playback_title),
             order = 1,
         ) {
@@ -338,7 +337,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 /** The route the current run plays, with its own speed and loop, its progress, and stop. */
 @Composable
 private fun NowPlaying(route: ActiveRoute, running: MockState.Running, onStop: () -> Unit) {
-    EfPanel(index = "00", code = "ROUTE // NOW PLAYING", title = stringResource(R.string.route_now_playing_title), order = 0) {
+    EfPanel(index = "00", title = stringResource(R.string.route_now_playing_title), order = 0) {
         val ink = LocalInk.current
         Text(
             route.label ?: stringResource(R.string.route_unnamed),

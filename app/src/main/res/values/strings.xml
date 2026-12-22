@@ -21,6 +21,11 @@
     <string name="token_mock_unknown">isMock = ?</string>
     <string name="token_mock_idle">isMock = —</string>
 
+    <!-- Heads of the readouts: two characters each, so they fit beside the push meter at 360dp and 1.3x font. -->
+    <string name="hud_source">來源</string>
+    <string name="hud_pushes">推送</string>
+    <string name="hud_accuracy">誤差</string>
+    <string name="hud_uptime">時間</string>
     <string name="unit_metres">m</string>
 
     <string name="source_fixed">固定座標</string>
@@ -70,6 +75,7 @@
     <string name="tab_scenario">情境</string>
     <string name="settings">設定</string>
     <string name="close">關閉</string>
+    <string name="app_loading">載入中</string>
 
     <!-- Onboarding & notice chrome (formal copy lives in CopyCatalog) -->
     <string name="need_background">系統會在背景把推送停掉：一切到別的 App，位置就卡住不動，那個 App 等於收不到。允許替身在背景執行就好。</string>
@@ -85,7 +91,8 @@
     <string name="full_notice_title">完整使用聲明</string>
 
     <!-- Technical layer (DESIGN.md §6.3). Only shown when asked for. -->
-    <string name="tech_title">MOCK 標記機制</string>
+    <string name="tech_title">模擬標記機制</string>
+    <string name="tech_panel_title">Android 怎麼處理模擬位置</string>
     <string name="tech_body">你推送的每一筆位置，其他 app 都能讀到 isMock() == true（API 31 前為 isFromMockProvider()，已 deprecated）。\n\n為什麼標記會保留：\n\nLocationManagerService.setTestProviderLocation()\n └─ MockLocationProvider.setProviderLocation()\n     ├─ new Location(l)              ← 複製你的物件\n     ├─ setIsFromMockProvider(true)  ← 強制標記\n     └─ reportLocation()             ← 才遞送出去\n\n你在自己 process 裡對 Location 呼叫 setMock(false) 不會有作用。那個物件不是其他 app 收到的那個物件。\n\n授權閘門\n\nAppOps OPSTR_MOCK_LOCATION，必須 MODE_ALLOWED。由使用者在開發者選項授權，app 無法自行取得（ACCESS_MOCK_LOCATION 是 signature + @hide）。\n\nAOSP 實作是 if (!noteOp(...)) return; —— 被拒時可能靜默返回而非丟 SecurityException，所以本工具推一筆讀回來比對（座標加時間戳），不靠 try-catch 判斷授權狀態。\n\n本工具使用 Android 原生模擬定位介面並保留系統模擬位置標記，不提供任何標記隱藏或反偵測功能。\n\n本工具刻意保持標記可見 —— 否則你無法驗證你系統裡「偵測到模擬定位時拒絕」的那條程式碼路徑。</string>
     <string name="tech_note_label">工程師備註</string>
     <string name="tech_open_license">查看完整開源授權（Apache 2.0 與字體授權）</string>
@@ -114,7 +121,7 @@
     <string name="license_notes_title">開發者備註（非財務或授權承諾）</string>
 
     <!-- Settings -->
-    <string name="settings_map_style">地圖樣式 URL</string>
+    <string name="settings_map_style">地圖樣式網址</string>
     <string name="settings_map_style_hint">預設 OpenFreeMap（免 key、捐款營運、無 SLA）。換成你自己的或有 key 的服務。</string>
     <string name="settings_map_style_http_error">基於安全性考量，僅支援 https:// 樣式網址，不允許 http://</string>
     <string name="settings_map_style_invalid_error">樣式網址格式不正確，請輸入完整的 https:// 網址</string>
@@ -169,8 +176,8 @@
     <string name="route_unnamed">未命名路線</string>
 
     <!-- Scenario -->
-    <string name="scenario_intro">用目標當 geofence 中心，產生四個測試點。點一下就推過去，推送中也能直接切換。</string>
-    <string name="scenario_radius">geofence 半徑（公尺）</string>
+    <string name="scenario_intro">用目標當地理圍欄的中心，產生四個測試點。點一下就推過去，推送中也能直接切換。</string>
+    <string name="scenario_radius">地理圍欄半徑（公尺）</string>
     <string name="scenario_radius_bad">半徑要大於 1 公尺</string>
     <string name="scenario_radius_empty">請輸入半徑</string>
     <string name="scenario_radius_not_number">半徑要填數字（公尺）</string>
@@ -208,6 +215,7 @@
     <string name="state_expanded">已展開</string>
     <string name="state_collapsed">已收合</string>
     <string name="picker_map_title">微調位置</string>
+    <string name="picker_map_loading">地圖載入中</string>
     <string name="picker_map_hint">拖動地圖，準心對準的點就是目標</string>
     <string name="route_import_title">匯入路線</string>
     <string name="route_playback_title">播放設定</string>

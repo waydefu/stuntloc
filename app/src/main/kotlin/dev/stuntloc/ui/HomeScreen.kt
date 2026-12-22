@@ -406,7 +406,7 @@ internal fun homeLayout(width: Dp, height: Dp, fontScale: Float): HomeLayout = w
     else -> HomeLayout.Arc
 }
 
-/** The status plate (lamp, state, isMock token, source) over PUSH (with the last 8 seconds), ACC and UP. */
+/** The status plate (lamp, state, isMock token, source) over the push count (with the last 8 seconds), accuracy and uptime. */
 @Composable
 private fun Hud(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?, meter: PushMeter) {
     val running = state as? MockState.Running
@@ -464,19 +464,21 @@ private fun Hud(state: MockState, elapsedNowMs: State<Long>, glow: State<Float>?
                 modifier = Modifier.weight(1f),
             )
             Column(Modifier.padding(start = 8.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.End) {
-                Text("SRC", style = CellHeadStyle, color = StuntColors.TextSecondary)
+                Text(stringResource(R.string.hud_source), style = UnitStyle, color = StuntColors.TextSecondary)
                 Text(source ?: "—", style = UnitStyle, color = StuntColors.Content, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ReadoutCell("PUSH", Modifier.weight(1.3f), extra = { PushMeterCells(meter, running != null) }) {
-                DigitRoll(running?.let { String.format(Locale.ROOT, "%,d", it.pushCount) } ?: "—", ReadoutStyle, StuntColors.TextPrimary)
+            ReadoutCell(stringResource(R.string.hud_pushes), Modifier.weight(1.3f), extra = { PushMeterCells(meter, running != null) }) {
+                // The rolling digits cannot auto-size as CellValue does, so above 1.3× the count is set in 12sp.
+                val style = if (LocalDensity.current.fontScale > 1.3f) ReadoutStyle.copy(fontSize = 12.sp) else ReadoutStyle
+                DigitRoll(running?.let { String.format(Locale.ROOT, "%,d", it.pushCount) } ?: "—", style, StuntColors.TextPrimary)
             }
             val metres = stringResource(R.string.unit_metres)
-            ReadoutCell("ACC", Modifier.weight(1f)) {
+            ReadoutCell(stringResource(R.string.hud_accuracy), Modifier.weight(1f)) {
                 CellValue(running?.let { String.format(Locale.ROOT, "±%.1f %s", it.accuracyM, metres) } ?: "—")
             }
-            ReadoutCell("UP", Modifier.weight(1f)) { UptimeValue(running, elapsedNowMs) }
+            ReadoutCell(stringResource(R.string.hud_uptime), Modifier.weight(1f)) { UptimeValue(running, elapsedNowMs) }
         }
     }
 }
@@ -493,7 +495,7 @@ private fun ReadoutCell(head: String, modifier: Modifier, extra: (@Composable ()
             .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(head, style = CellHeadStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
+            Text(head, style = UnitStyle, color = StuntColors.TextSecondary, modifier = Modifier.weight(1f))
             extra?.invoke()
         }
         // Own layer: the value changes every second, and must not re-record the glowing outline around it.
@@ -501,9 +503,18 @@ private fun ReadoutCell(head: String, modifier: Modifier, extra: (@Composable ()
     }
 }
 
+/** At large fonts the value shrinks to the cell instead of losing its last digits; it never gets below 12dp. */
 @Composable
 private fun CellValue(text: String) {
-    Text(text, style = ReadoutStyle, color = StuntColors.TextPrimary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    Text(
+        text,
+        style = ReadoutStyle,
+        color = StuntColors.TextPrimary,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = ReadoutStyle.fontSize, stepSize = 0.5.sp),
+    )
 }
 
 /** Isolated so only this value recomposes on each monotonic second. */
@@ -662,7 +673,7 @@ internal fun CoordTag(shown: LatLng, latest: Boolean, modifier: Modifier) {
     ) {
         Text(
             stringResource(if (latest) R.string.band_latest else R.string.band_target),
-            style = CellHeadStyle,
+            style = UnitStyle,
             color = StuntColors.TextSecondary,
         )
         DigitRoll("$lat,", CoordStyle, StuntColors.TextPrimary, Modifier.testTag("home_coord_lat").graphicsLayer(), describe = false)
@@ -1127,7 +1138,6 @@ private fun MockSource.labelRes(): Int = when (this) {
 
 private val HudFill = StuntColors.Surface.copy(alpha = 0.92f)
 private val CellShape = CutCornerShape(5.dp)
-private val CellHeadStyle = UnitStyle.copy(fontSize = 10.sp)
 private val CoordStyle = ReadoutStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
 private val MainKeyStyle = ReadoutStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
 

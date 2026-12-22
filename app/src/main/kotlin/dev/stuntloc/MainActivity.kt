@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -708,7 +709,7 @@ private fun StartupLoadingView(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        SegmentedLoader("INIT // STUNTLOC", Modifier.fillMaxWidth())
+        SegmentedLoader(stringResource(R.string.app_loading), Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         Text(
             CopyCatalog.quip(QuipContext.INITIALIZING).text,

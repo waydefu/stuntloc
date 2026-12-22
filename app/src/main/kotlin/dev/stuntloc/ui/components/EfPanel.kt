@@ -38,7 +38,7 @@ import dev.stuntloc.ui.theme.UnitStyle
 
 /**
  * The panel (DESIGN.md §6.12): a chamfered dark body with a neon outline, under a title bar — amber section bar,
- * decoding Latin code, Chinese title, index tag. The body provides its ink as [LocalInk], so text and controls
+ * title, index tag. The body provides its ink as [LocalInk], so text and controls
  * inside pick the right colours.
  *
  * @param order reveal stagger position on its screen.
@@ -46,9 +46,8 @@ import dev.stuntloc.ui.theme.UnitStyle
 @Composable
 fun EfPanel(
     index: String,
-    code: String,
+    title: String,
     modifier: Modifier = Modifier,
-    title: String? = null,
     order: Int = 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -60,16 +59,16 @@ fun EfPanel(
             .clipDrawing(PanelShape)
             .background(ink.fill),
     ) {
-        PanelTitleBar(index, code, title, order)
+        PanelTitleBar(index, title)
         CompositionLocalProvider(LocalInk provides ink) {
             Column(Modifier.padding(16.dp), content = content)
         }
     }
 }
 
-/** The panel's dark title bar: lemon section bar, decoding code over the Chinese title, index tag on the right. */
+/** The panel's dark title bar: lemon section bar, title, index tag on the right. */
 @Composable
-fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
+fun PanelTitleBar(index: String, title: String) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -84,16 +83,12 @@ fun PanelTitleBar(index: String, code: String, title: String?, order: Int = 0) {
     ) {
         SectionBar()
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            ScrambleText(code, style = UnitStyle, color = StuntColors.TextSecondary, delayMs = order * REVEAL_STAGGER_MS)
-            if (title != null) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = StuntColors.TextPrimary,
-                )
-            }
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = StuntColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(8.dp))
         Text(index, style = UnitStyle.copy(fontWeight = FontWeight.Bold), color = StuntColors.Brand)
     }

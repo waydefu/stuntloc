@@ -135,7 +135,7 @@ fun ScenarioScreen(
     val running = (state as? MockState.Running)?.takeIf { it.source == MockSource.Scenario }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        EfPanel(index = "01", code = "SCENARIO // GEOFENCE", title = stringResource(R.string.scenario_title), order = 0) {
+        EfPanel(index = "01", title = stringResource(R.string.scenario_title), order = 0) {
             val ink = LocalInk.current
             Text(stringResource(R.string.scenario_intro), style = MaterialTheme.typography.bodySmall, color = ink.text2)
             Spacer(Modifier.height(10.dp))

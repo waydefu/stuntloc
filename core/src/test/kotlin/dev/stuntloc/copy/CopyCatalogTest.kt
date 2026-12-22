@@ -67,7 +67,6 @@ class CopyCatalogTest {
                 add(it.title)
                 add(it.body)
             }
-            add(CopyCatalog.ABOUT_HEADER)
             add(CopyCatalog.ABOUT_TITLE)
             add(CopyCatalog.ABOUT_SUBTITLE)
             add(CopyCatalog.ABOUT_HERO)

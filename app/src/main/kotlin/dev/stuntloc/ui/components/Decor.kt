@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -41,7 +42,7 @@ fun SegmentedLoader(label: String, modifier: Modifier = Modifier, active: Boolea
         )
     }
     Column(modifier) {
-        ScrambleText(label, style = UnitStyle, color = StuntColors.Brand)
+        Text(label, style = UnitStyle, color = StuntColors.Brand)
         Spacer(Modifier.height(8.dp))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
             val gapPx = 3.dp.toPx()
