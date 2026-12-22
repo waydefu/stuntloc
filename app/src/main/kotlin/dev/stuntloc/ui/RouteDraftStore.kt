@@ -27,6 +27,8 @@ import kotlinx.coroutines.launch
 internal data class TrackSummary(
     val track: GpxTrack,
     val metres: Double,
+    /** How long the recording took, or null when its times cannot be replayed. */
+    val recordedMs: Long? = null,
 )
 
 /**
@@ -40,6 +42,8 @@ internal data class RouteDraftState(
     val loadedFileName: String? = null,
     val importError: Pair<String, String>? = null,
     val importing: Boolean = false,
+    /** Play a track that has usable times at the pace it was recorded. Kept with the draft: it is about these files. */
+    val recordedPace: Boolean = false,
 ) {
     internal fun normalized(): RouteDraftState {
         val snapshot = tracks.toList()
@@ -112,6 +116,7 @@ internal object RouteDraftStore {
             loadedFileName = fileName,
             importError = null,
             importing = false,
+            recordedPace = slot.get().recordedPace,
         ).normalized()
         slot.set(next)
         _state.value = next
@@ -146,7 +151,7 @@ internal object RouteDraftStore {
             val parsed = appContext.contentResolver.openInputStream(uri)?.use { GpxParser.parse(it) }
                 ?: Result.failure(IllegalStateException("無法開啟檔案"))
             val summaries = parsed.map { list ->
-                list.map { track -> TrackSummary(track, RouteWalker(track.positions).totalMetres) }
+                list.map { track -> TrackSummary(track, RouteWalker(track.positions).totalMetres, track.recordedMillis()) }
             }
             fileName to summaries
         }

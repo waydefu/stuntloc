@@ -6,6 +6,8 @@ import dev.stuntloc.data.SettingsWriteStatus
 import dev.stuntloc.data.withRequested
 import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockSource
+import dev.stuntloc.route.GpxTrack
+import dev.stuntloc.ui.RouteStart
 
 /** What the user last asked to push. Kept so a gate cleared later resumes THAT, not a default. */
 internal data class PushRequest(
@@ -20,6 +22,21 @@ internal data class PushRequest(
      * it is whatever the console shows then — a write that failed meanwhile, a retry that saved, a new pick (#53).
      */
     val followsTarget: Boolean = false,
+    /** The track behind [points], for its elevations and times; routes only. */
+    val track: GpxTrack? = null,
+    /** Play [track] at the pace it was recorded instead of at [speedMps]. */
+    val recordedPace: Boolean = false,
+)
+
+/** The route page's 沿路線推送. */
+internal fun RouteStart.toPushRequest() = PushRequest(
+    points = track.positions,
+    source = MockSource.Route,
+    speedMps = speedMps,
+    loop = loop,
+    label = label,
+    track = track,
+    recordedPace = recordedPace,
 )
 
 /**

@@ -403,4 +403,41 @@ class GpxParserTest {
         val xml = "<gpx><trk><trkseg>" + "<trkpt/>".repeat(GpxParser.MAX_POINTS + 1) + "</trkseg></trk></gpx>"
         assertTrue(parse(xml).exceptionOrNull()?.message?.contains("point limit") == true)
     }
+
+    @Test
+    fun `times are read with an offset, with Z and without a zone as UTC`() {
+        val track = GpxParser.parse(
+            (
+                "<gpx><trk><trkseg>" +
+                    "<trkpt lat='1' lon='2'><time>2026-01-01T00:00:00Z</time></trkpt>" +
+                    "<trkpt lat='1.1' lon='2'><time>2026-01-01T08:00:10.500+08:00</time></trkpt>" +
+                    "<trkpt lat='1.2' lon='2'><time> 2026-01-01T00:00:30 </time></trkpt>" +
+                    "</trkseg></trk></gpx>"
+                ).toByteArray(),
+        ).getOrThrow().single()
+        val first = track.points[0].timeMs!!
+        assertEquals(listOf(0L, 10_500L, 30_000L), track.points.map { it.timeMs!! - first })
+        assertEquals(30_000L, track.recordedMillis())
+    }
+
+    @Test
+    fun `an unreadable or missing time keeps the points but not the recorded pace`() {
+        fun parse(second: String) = GpxParser.parse(
+            (
+                "<gpx><trk><trkseg><trkpt lat='1' lon='2'><time>2026-01-01T00:00:00Z</time></trkpt>" +
+                    "<trkpt lat='1.1' lon='2'>$second</trkpt></trkseg></trk></gpx>"
+                ).toByteArray(),
+        ).getOrThrow().single()
+        for (second in listOf(
+            "",
+            "<time>yesterday</time>",
+            "<time>+999999999-01-01T00:00:00Z</time>",
+            "<time>2025-12-31T23:59:59Z</time>",
+            "<time>2026-01-01T00:00:00Z</time>",
+        )) {
+            val track = parse(second)
+            assertEquals(2, track.points.size, second)
+            assertNull(track.recordedMillis(), second)
+        }
+    }
 }

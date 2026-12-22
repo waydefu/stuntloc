@@ -19,6 +19,8 @@ data class ActiveRoute(
     val label: String?,
     val speedMps: Double,
     val loop: Boolean,
+    /** Played at the pace the file recorded; [speedMps] is then the average over the whole route. */
+    val recordedPace: Boolean = false,
 ) {
     // Identity, not the points: StateFlow compares on every set, and two runs of the same file are still two runs.
     override fun equals(other: Any?): Boolean = this === other

@@ -67,6 +67,7 @@ import org.maplibre.compose.style.BaseStyle
 data class StuntActions(
     val startTarget: () -> Unit,
     val startPoints: (points: List<LatLng>, source: MockSource, speedMps: Double, loop: Boolean, label: String?) -> Unit,
+    val startRoute: (RouteStart) -> Unit,
     val stop: () -> Unit,
     /** Fixes the location-permission gate: the system dialog, or the app's settings once it will not show. */
     val requestPermission: () -> Unit,
@@ -303,8 +304,8 @@ fun StuntApp(
                             settings = settings,
                             onSpeedChange = actions.setSpeedKmh,
                             onLoopChange = actions.setLoopRoute,
-                            onStart = { points, speedMps, loop, label ->
-                                actions.startPoints(points, MockSource.Route, speedMps, loop, label)
+                            onStart = { route ->
+                                actions.startRoute(route)
                                 go(Dest.Home)
                             },
                             activeRoute = activeRoute,

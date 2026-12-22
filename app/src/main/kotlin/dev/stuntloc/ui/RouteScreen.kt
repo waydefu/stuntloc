@@ -46,12 +46,12 @@ import dev.stuntloc.R
 import dev.stuntloc.copy.CopyCatalog
 import dev.stuntloc.copy.QuipContext
 import dev.stuntloc.data.Settings
-import dev.stuntloc.geo.LatLng
 import dev.stuntloc.mock.MockService
 import dev.stuntloc.mock.MockState
 import dev.stuntloc.mock.ActiveRoute
 import dev.stuntloc.mock.MockSource
 import dev.stuntloc.mock.RoutePayloadStore
+import dev.stuntloc.route.GpxTrack
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.EfButtonStyle
 import dev.stuntloc.ui.components.EfPanel
@@ -74,6 +74,16 @@ private val PRESETS = listOf(
     R.string.route_fast to 100.0,
 )
 
+/** What 沿路線推送 starts: a track with its elevations and times, and how to play it. */
+data class RouteStart(
+    val track: GpxTrack,
+    /** The constant speed, or the recording's average with [recordedPace]. */
+    val speedMps: Double,
+    val loop: Boolean,
+    val label: String?,
+    val recordedPace: Boolean,
+)
+
 /**
  * Import a GPX file and play one of its tracks back.
  *
@@ -86,7 +96,7 @@ fun RouteScreen(
     settings: Settings,
     onSpeedChange: (Double) -> Unit,
     onLoopChange: (Boolean) -> Unit,
-    onStart: (points: List<LatLng>, speedMps: Double, loop: Boolean, label: String?) -> Unit,
+    onStart: (RouteStart) -> Unit,
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
     lastImportedRouteFile: String? = null,
@@ -106,6 +116,9 @@ fun RouteScreen(
     val loadedFileName = draft.loadedFileName
     val importError = draft.importError
     val importing = draft.importing
+    // Only a track with usable times can follow them; the switch is offered for those alone.
+    val recordedMs = tracks.getOrNull(selected)?.recordedMs
+    val recordedPace = draft.recordedPace && recordedMs != null
     val clearedFile = clearedAfterProcessDeathFile(lastImportedRouteFile, draft)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -144,6 +157,7 @@ fun RouteScreen(
                             n = i + 1,
                             item = item,
                             speedKmh = settings.speedKmh,
+                            recordedPace = draft.recordedPace,
                             selected = i == selected,
                             onClick = {
                                 RouteDraftStore.update { prev ->
@@ -215,39 +229,36 @@ fun RouteScreen(
                 Text(stringResource(R.string.settings_write_pending), style = UnitStyle, color = StuntColors.Pending)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.route_speed), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
-                Text(String.format(Locale.ROOT, "%.0f km/h", settings.speedKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = ink.text)
+                Text(
+                    stringResource(if (recordedPace) R.string.route_speed_average else R.string.route_speed),
+                    style = UnitStyle,
+                    color = ink.text2,
+                    modifier = Modifier.weight(1f),
+                )
+                val shownKmh = if (recordedPace) averageKmh(tracks[selected]) else settings.speedKmh
+                Text(String.format(Locale.ROOT, "%.0f km/h", shownKmh), style = ReadoutStyle.copy(fontWeight = FontWeight.Bold), color = ink.text)
             }
             Spacer(Modifier.height(10.dp))
-            val labels = PRESETS.map { (label, kmh) -> Segment(stringResource(label), String.format(Locale.ROOT, "%.0f", kmh)) }
-            EfSegmented(
-                options = labels,
-                selected = PRESETS.indexOfFirst { it.second == settings.speedKmh },
-                onSelect = { onSpeedChange(PRESETS[it].second) },
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(
-                        value = settings.loopRoute,
-                        role = Role.Switch,
-                        onValueChange = onLoopChange,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.route_loop), style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
-                // The state in words too, not only in colour and thumb position (issue #64). TalkBack already reads
-                // the switch's state from toggleable, so this word stays out of the reading.
-                Text(
-                    stringResource(if (settings.loopRoute) R.string.switch_on else R.string.switch_off),
-                    style = UnitStyle,
-                    color = if (settings.loopRoute) StuntColors.Brand else StuntColors.SwitchOff,
-                    modifier = Modifier.padding(end = 8.dp).clearAndSetSemantics {},
+            if (recordedPace) {
+                Text(stringResource(R.string.route_recorded_pace_note), style = MaterialTheme.typography.bodySmall, color = ink.text2)
+            } else {
+                val labels = PRESETS.map { (label, kmh) -> Segment(stringResource(label), String.format(Locale.ROOT, "%.0f", kmh)) }
+                EfSegmented(
+                    options = labels,
+                    selected = PRESETS.indexOfFirst { it.second == settings.speedKmh },
+                    onSelect = { onSpeedChange(PRESETS[it].second) },
                 )
-                Switch(checked = settings.loopRoute, onCheckedChange = null, colors = inkSwitchColors())
             }
+            Spacer(Modifier.height(12.dp))
+            if (recordedMs != null) {
+                SwitchRow(
+                    stringResource(R.string.route_recorded_pace),
+                    checked = recordedPace,
+                    onChange = { on -> RouteDraftStore.update { it.copy(recordedPace = on) } },
+                    modifier = Modifier.testTag("route_recorded_pace"),
+                )
+            }
+            SwitchRow(stringResource(R.string.route_loop), checked = settings.loopRoute, onChange = onLoopChange)
         }
 
         val selectedTrack = tracks.getOrNull(selected)?.track
@@ -268,9 +279,17 @@ fun RouteScreen(
             enabled = !importing && selected in tracks.indices && !tooManyPoints &&
                 state !is MockState.Starting && state !is MockState.Stopping && !state.needsCleanup,
             onClick = {
-                val track = tracks[selected].track
+                val item = tracks[selected]
                 val (speedMps, loop) = routePlayback(settings)
-                onStart(track.positions, speedMps, loop, routeLabel(loadedFileName, selected + 1, track.name))
+                onStart(
+                    RouteStart(
+                        track = item.track,
+                        speedMps = if (recordedPace) averageKmh(item) / 3.6 else speedMps,
+                        loop = loop,
+                        label = routeLabel(loadedFileName, selected + 1, item.track.name),
+                        recordedPace = recordedPace,
+                    ),
+                )
             },
             modifier = Modifier.testTag("route_start_button"),
         )
@@ -293,6 +312,29 @@ internal fun routeLabel(fileName: String?, trackNumber: Int, trackName: String?)
     listOfNotNull(fileName?.takeIf { it.isNotBlank() }, "%02d".format(trackNumber), trackName?.takeIf { it.isNotBlank() })
         .joinToString(" · ")
 
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val ink = LocalInk.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = UnitStyle, color = ink.text2, modifier = Modifier.weight(1f))
+        // The state in words too, not only in colour and thumb position (issue #64). TalkBack already reads
+        // the switch's state from toggleable, so this word stays out of the reading.
+        Text(
+            stringResource(if (checked) R.string.switch_on else R.string.switch_off),
+            style = UnitStyle,
+            color = if (checked) StuntColors.Brand else StuntColors.SwitchOff,
+            modifier = Modifier.padding(end = 8.dp).clearAndSetSemantics {},
+        )
+        Switch(checked = checked, onCheckedChange = null, colors = inkSwitchColors())
+    }
+}
+
 /** The route the current run plays, with its own speed and loop, its progress, and stop. */
 @Composable
 private fun NowPlaying(route: ActiveRoute, running: MockState.Running, onStop: () -> Unit) {
@@ -307,7 +349,7 @@ private fun NowPlaying(route: ActiveRoute, running: MockState.Running, onStop: (
         Spacer(Modifier.height(4.dp))
         Text(
             stringResource(
-                R.string.route_now_playing_rate,
+                if (route.recordedPace) R.string.route_now_playing_recorded else R.string.route_now_playing_rate,
                 String.format(Locale.ROOT, "%.0f", route.speedMps * 3.6),
                 stringResource(if (route.loop) R.string.route_loop_on else R.string.route_loop_off),
             ),
@@ -361,7 +403,14 @@ private fun RouteProgress(fraction: Float, completed: Boolean) {
 }
 
 @Composable
-private fun TrackRow(n: Int, item: TrackSummary, speedKmh: Double, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    n: Int,
+    item: TrackSummary,
+    speedKmh: Double,
+    recordedPace: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     val track = item.track
     val metres = item.metres
     val ink = LocalInk.current
@@ -382,7 +431,10 @@ private fun TrackRow(n: Int, item: TrackSummary, speedKmh: Double, selected: Boo
             Text(
                 stringResource(R.string.route_points, track.points.size) + "  ·  " +
                     stringResource(R.string.route_length, String.format(Locale.ROOT, "%.2f", metres / 1000)) + "  ·  " +
-                    stringResource(R.string.route_duration, duration(metres, speedKmh)),
+                    stringResource(
+                        R.string.route_duration,
+                        duration(metres, if (recordedPace && item.recordedMs != null) averageKmh(item) else speedKmh),
+                    ),
                 style = UnitStyle,
                 color = ink.text2,
             )
@@ -401,6 +453,10 @@ private fun duration(metres: Double, speedKmh: Double): String {
     val s = total % 60
     return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
 }
+
+/** Distance over the time the recording took, stops included. */
+internal fun averageKmh(item: TrackSummary): Double =
+    item.recordedMs?.let { ms -> item.metres / (ms / 1000.0) * 3.6 } ?: 0.0
 
 private val PROGRESS_CELL = 8.dp
 private val PROGRESS_GAP = 3.dp

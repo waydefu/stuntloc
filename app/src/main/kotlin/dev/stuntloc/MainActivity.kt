@@ -268,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                         startPoints = { points, source, speedMps, loop, label ->
                                             userPush(PushRequest(points, source, speedMps, loop, label))
                                         },
+                                        startRoute = { userPush(it.toPushRequest()) },
                                         stop = ::cancelPendingAndStop,
                                         requestPermission = ::fixPermission,
                                         cancelGate = ::cancelGate,
@@ -427,14 +428,25 @@ class MainActivity : ComponentActivity() {
             MockStateHolder.set(MockState.Failed(reason))
         }
         try {
-            MockService.start(
-                context = this,
-                points = request.points,
-                source = request.source,
-                speedMps = request.speedMps,
-                loopRoute = request.loop,
-                label = request.label,
-            )
+            if (request.track != null) {
+                MockService.startTrack(
+                    context = this,
+                    track = request.track,
+                    speedMps = request.speedMps,
+                    loopRoute = request.loop,
+                    label = request.label,
+                    recordedPace = request.recordedPace,
+                )
+            } else {
+                MockService.start(
+                    context = this,
+                    points = request.points,
+                    source = request.source,
+                    speedMps = request.speedMps,
+                    loopRoute = request.loop,
+                    label = request.label,
+                )
+            }
         } catch (e: IllegalArgumentException) {
             Log.e(TAG, "mock service start rejected", e)
             failStart(

@@ -1,6 +1,9 @@
 package dev.stuntloc.mock
 
 import dev.stuntloc.geo.LatLng
+import dev.stuntloc.route.GpxPoint
+import dev.stuntloc.route.GpxTrack
+import dev.stuntloc.route.RouteFix
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -129,17 +132,25 @@ class MockRoutePayloadAndStateTest {
     }
 
     @Test
-    fun `isRouteCompleted only triggers for non-looping Route at or past end`() {
-        assertFalse(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = 99.9, totalMetres = 100.0))
-        assertTrue(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = 100.0, totalMetres = 100.0))
-        assertTrue(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = 150.0, totalMetres = 100.0))
-        assertTrue(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = 0.0, totalMetres = 0.0))
+    fun `a track keeps its elevations and times through the store`() {
+        val track = GpxTrack("t", listOf(GpxPoint(origin, 12.0, 1_000L), GpxPoint(LatLng(25.01, 121.0), 20.0, 2_000L)))
+        val payload = RoutePayloadStore.takePayload(RoutePayloadStore.put(track.positions, track, recordedPace = true)!!)!!
+        assertEquals(track, payload.track)
+        assertTrue(payload.recordedPace)
 
-        assertFalse(MockService.isRouteCompleted(MockSource.Route, loopRoute = true, travelledMetres = 150.0, totalMetres = 100.0))
-        assertFalse(MockService.isRouteCompleted(MockSource.Fixed, loopRoute = false, travelledMetres = 100.0, totalMetres = 0.0))
-        assertFalse(MockService.isRouteCompleted(MockSource.Joystick, loopRoute = false, travelledMetres = 100.0, totalMetres = 100.0))
-        assertFalse(MockService.isRouteCompleted(MockSource.Scenario, loopRoute = false, travelledMetres = 100.0, totalMetres = 0.0))
-        assertFalse(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = Double.NaN, totalMetres = 100.0))
-        assertFalse(MockService.isRouteCompleted(MockSource.Route, loopRoute = false, travelledMetres = Double.POSITIVE_INFINITY, totalMetres = 100.0))
+        val plain = RoutePayloadStore.takePayload(RoutePayloadStore.put(listOf(origin))!!)!!
+        assertNull(plain.track)
+        assertFalse(plain.recordedPace)
+    }
+
+    @Test
+    fun `only a route reports speed, bearing and altitude`() {
+        val fix = RouteFix(origin, speedMps = 1.5, bearingDeg = 90.0, elevationM = 12.0, fraction = 0.5, completed = false)
+        assertEquals(Motion(1.5f, 90f, 12.0), MockService.motionOf(MockSource.Route, fix))
+        for (source in listOf(MockSource.Fixed, MockSource.Scenario, MockSource.Joystick)) {
+            assertEquals(Motion(), MockService.motionOf(source, fix))
+        }
+        val held = fix.copy(speedMps = 0.0, bearingDeg = null, elevationM = null, completed = true)
+        assertEquals(Motion(0f, null, null), MockService.motionOf(MockSource.Route, held))
     }
 }

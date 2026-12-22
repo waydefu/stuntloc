@@ -78,7 +78,7 @@ class RoutePlayingVsDraftTest {
                         settings = settings,
                         onSpeedChange = {},
                         onLoopChange = {},
-                        onStart = { _, speedMps, loop, label -> started = Triple(speedMps, loop, label) },
+                        onStart = { started = Triple(it.speedMps, it.loop, it.label) },
                         onStop = { stops++ },
                         activeRoute = a,
                     )

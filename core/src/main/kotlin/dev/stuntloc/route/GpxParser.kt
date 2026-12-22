@@ -4,6 +4,10 @@ import dev.stuntloc.geo.LatLng
 import dev.stuntloc.io.readAtMost
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.time.DateTimeException
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import javax.xml.XMLConstants
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
@@ -96,7 +100,7 @@ object GpxParser {
         return handler.result()
     }
 
-    private enum class Kind { Root, Track, Segment, Route, Point, Name, Elevation, Ignore }
+    private enum class Kind { Root, Track, Segment, Route, Point, Name, Elevation, Time, Ignore }
 
     private class GpxHandler : DefaultHandler2() {
         private val stack = ArrayList<Kind>()
@@ -113,6 +117,11 @@ object GpxParser {
         private var elevationSeen = false
         private var position: LatLng? = null
         private var elevation: Double? = null
+        private var timeSeen = false
+        private var time: Long? = null
+
+        /** One unreadable time means the file cannot be replayed by its times, so the rest are not parsed either. */
+        private var timesReadable = true
         private var field = StringBuilder()
 
         override fun startDTD(name: String?, publicId: String?, systemId: String?) {
@@ -149,6 +158,7 @@ object GpxParser {
                     (parent == Kind.Route && localName == "rtept") -> Kind.Point
                 (parent == Kind.Track || parent == Kind.Route) && localName == "name" && !nameSeen -> Kind.Name
                 parent == Kind.Point && localName == "ele" && !elevationSeen -> Kind.Elevation
+                parent == Kind.Point && localName == "time" && !timeSeen && timesReadable -> Kind.Time
                 else -> Kind.Ignore
             }
             stack.add(kind)
@@ -173,8 +183,10 @@ object GpxParser {
                     position = if (lat != null && lon != null) runCatching { LatLng(lat, lon) }.getOrNull() else null
                     elevation = null
                     elevationSeen = false
+                    time = null
+                    timeSeen = false
                 }
-                Kind.Name, Kind.Elevation -> {
+                Kind.Name, Kind.Elevation, Kind.Time -> {
                     if (field.capacity() > MAX_FIELD_CHARS * 2) field = StringBuilder()
                     else field.setLength(0)
                 }
@@ -184,7 +196,7 @@ object GpxParser {
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
             when (stack.lastOrNull()) {
-                Kind.Name, Kind.Elevation -> {
+                Kind.Name, Kind.Elevation, Kind.Time -> {
                     require(length <= MAX_FIELD_CHARS - field.length) { "GPX text field limit exceeded" }
                     field.append(ch, start, length)
                 }
@@ -202,8 +214,13 @@ object GpxParser {
                     elevation = field.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
                     elevationSeen = true
                 }
+                Kind.Time -> {
+                    time = parseTime(field.toString().trim())
+                    timeSeen = true
+                    if (time == null) timesReadable = false
+                }
                 Kind.Point -> {
-                    position?.let { currentPoints.add(GpxPoint(it, elevation)) }
+                    position?.let { currentPoints.add(GpxPoint(it, elevation, time)) }
                     position = null
                 }
                 Kind.Segment -> {
@@ -225,6 +242,19 @@ object GpxParser {
                 }
                 else -> Unit
             }
+        }
+
+        /** GPX times are UTC; some writers leave the zone out, which then still means UTC. */
+        private fun parseTime(text: String): Long? = try {
+            OffsetDateTime.parse(text).toInstant().toEpochMilli()
+        } catch (_: DateTimeException) {
+            try {
+                LocalDateTime.parse(text).toInstant(ZoneOffset.UTC).toEpochMilli()
+            } catch (_: DateTimeException) {
+                null
+            }
+        } catch (_: ArithmeticException) {
+            null
         }
 
         fun result(): List<GpxTrack> = (tracks + routes).also {

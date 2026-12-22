@@ -33,6 +33,18 @@ fun distanceMetres(a: LatLng, b: LatLng): Double {
     return 2.0 * EARTH_RADIUS_M * asin(sqrt(h.coerceIn(0.0, 1.0)))
 }
 
+/** Direction to set off in from [from] towards [to], degrees clockwise from north in 0..360; null if they coincide. */
+fun bearingDegrees(from: LatLng, to: LatLng): Double? {
+    if (distanceMetres(from, to) == 0.0) return null
+    val lat1 = from.lat * DEG_TO_RAD
+    val lat2 = to.lat * DEG_TO_RAD
+    val dLon = (to.lon - from.lon) * DEG_TO_RAD
+    val y = sin(dLon) * cos(lat2)
+    val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+    val degrees = (atan2(y, x) / DEG_TO_RAD + 360.0) % 360.0
+    return degrees
+}
+
 /**
  * The point reached by travelling [metres] from [from] along initial bearing [bearingDeg]
  * (0 = north, 90 = east), on the same sphere [distanceMetres] uses.

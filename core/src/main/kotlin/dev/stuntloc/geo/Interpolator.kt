@@ -95,12 +95,19 @@ class RouteWalker(points: List<LatLng>) {
      * returns its first point instead of dividing by zero.
      */
     fun positionAt(metres: Double): LatLng {
+        val place = placeAt(metres)
+        if (place.within == 0.0) return points[place.index]
+        return interpolate(points[place.index], points[place.index + 1], place.within)
+    }
+
+    /** Between which two points [metres] along the route lies; see [Place]. Clamped like [positionAt]. */
+    fun placeAt(metres: Double): Place {
         require(metres.isFinite()) { "metres must be finite: $metres" }
-        if (points.size == 1 || totalMetres == 0.0) return points.first()
+        if (points.size == 1 || totalMetres == 0.0) return Place(0, 0.0)
 
         val d = metres.coerceIn(0.0, totalMetres)
-        if (d == 0.0) return points.first()
-        if (d == totalMetres) return points.last()
+        if (d == 0.0) return Place(0, 0.0)
+        if (d == totalMetres) return Place(points.lastIndex, 0.0)
 
         // Last index whose cumulative distance is <= d.
         var lo = 0
@@ -111,11 +118,15 @@ class RouteWalker(points: List<LatLng>) {
         }
 
         val segmentLength = cumulative[lo + 1] - cumulative[lo]
-        if (segmentLength == 0.0) return points[lo]
-
-        val within = (d - cumulative[lo]) / segmentLength
-        return interpolate(points[lo], points[lo + 1], within)
+        if (segmentLength == 0.0) return Place(lo, 0.0)
+        return Place(lo, (d - cumulative[lo]) / segmentLength)
     }
+
+    /** Distance from the start of the route to point [index]. */
+    fun metresAt(index: Int): Double = cumulative[index]
+
+    /** [within] (0..1) of the way from point [index] to the next one; `within` is 0 at the last point. */
+    data class Place(val index: Int, val within: Double)
 }
 
 private data class Vec3(val x: Double, val y: Double, val z: Double)
