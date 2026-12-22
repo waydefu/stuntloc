@@ -115,5 +115,6 @@ jobs:
           name: device-test-api${{ matrix.api }}
           path: |
             app/build/outputs/androidTest-results/connected/**
-            build/ci-emulator/**
+            build/ci-emulator/*.log
+            build/ci-emulator/*.txt
           retention-days: 14
