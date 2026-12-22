@@ -100,6 +100,7 @@ import dev.stuntloc.ui.components.ArcKey
 import dev.stuntloc.ui.components.DigitRoll
 import dev.stuntloc.ui.components.EfButton
 import dev.stuntloc.ui.components.FlagIndicator
+import dev.stuntloc.ui.components.KEY_MARGIN
 import dev.stuntloc.ui.components.KeyLook
 import dev.stuntloc.ui.components.MenuTile
 import dev.stuntloc.ui.components.blockOverlayTouch
@@ -376,10 +377,14 @@ internal fun HomeMapLayer(
         interactions = interactions,
         uiOptions = TextureMapUi,
     ) {
-        // In the stacked layout's 200dp window the coordinates under the dot reach the bottom at large fonts and would
-        // cover the credit; the half above the dot is free there.
-        val stacked = homeLayout(size.width, size.height, density.fontScale) == HomeLayout.Stacked
-        NeonAttribution(mapState, viewportInsets, atTop = stacked)
+        // In a low map window (stacked, or on its side at large fonts) the coordinates under the dot reach the bottom and
+        // would cover the credit; the half above the dot is free there.
+        val low = when (homeLayout(size.width, size.height, density.fontScale)) {
+            HomeLayout.Stacked -> true
+            HomeLayout.Side -> density.fontScale > 1.3f
+            HomeLayout.Arc -> false
+        }
+        NeonAttribution(mapState, viewportInsets, atTop = low)
     }
 }
 
@@ -923,7 +928,8 @@ private fun MainKey(
         modifier
             .testTag("home_main_key")
             .machinedKey(pose, MainKeyShape)
-            .focusOutline(interaction, ink, MainKeyShape)
+            // The outline runs on the dark housing of a machined key, where the ink of the amber cap would not show.
+            .focusOutline(interaction, if (look == KeyLook.Action && pose.shader != null) StuntColors.TextPrimary else ink, MainKeyShape)
             .clickable(interaction, indication = null, enabled = !disabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .onCap(pose),
@@ -1047,12 +1053,12 @@ private fun SideKeys(keys: List<MenuTile>, mainKey: @Composable (Modifier) -> Un
     ) {
         Column(
             // The padding is inside the scroll, which clips: it leaves room for the first and last row's glow.
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = KEY_MARGIN),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             KeyGrid(keys)
         }
-        Spacer(Modifier.height(ARC_GAP))
+        Spacer(Modifier.height(ARC_GAP - KEY_MARGIN)) // with the room for the glow above it, the full gap
         mainKey(Modifier.fillMaxWidth().height(MainKeyHeight).semantics { traversalIndex = -1f })
     }
 }

@@ -108,7 +108,9 @@ internal fun rememberKeyPose(look: KeyLook, pressed: Boolean): KeyPose {
 @Composable
 internal fun Modifier.machinedKey(pose: KeyPose, shape: CutCornerShape): Modifier {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && pose.shader is RuntimeShader) {
-        return solidKey(pose, pose.shader, shape, LocalGlowLevel.current == GlowLevel.Standard).clip(shape)
+        val halo = LocalGlowLevel.current == GlowLevel.Standard
+        // Remembered: a new drawWithCache would throw the picture away with every push, which recomposes the main key.
+        return then(remember(pose, shape, halo) { Modifier.solidKey(pose, pose.shader, shape, halo) }).clip(shape)
     }
     val accent = keyAccent(pose.look)
     val lit = pose.look == KeyLook.Action
@@ -131,19 +133,28 @@ private fun Modifier.solidKey(pose: KeyPose, shader: RuntimeShader, shape: CutCo
     val canvas = Size(ceil(size.width) + 2 * margin, ceil(size.height) + 2 * margin)
     // An offscreen layer: the map moves behind the keys every second, and must not run the shader again.
     val picture = obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
+    // Read here, not in the recording: this is what draws the key again while it moves.
     val accent = pose.accent.value.convert(ColorSpaces.LinearSrgb)
-    // One shader for all keys: each drawing takes a copy of the values set just before it.
-    shader.setFloatUniform("uRes", canvas.width, canvas.height)
-    shader.setFloatUniform("uDp", density)
-    shader.setFloatUniform("uHalf", size.width / density / 2, size.height / density / 2)
-    shader.setFloatUniform("uCut", shape.topStart.toPx(size, this) / density, shape.bottomStart.toPx(size, this) / density)
-    shader.setFloatUniform("uTravel", pose.travel.value)
-    shader.setFloatUniform("uLit", pose.lit.value)
-    shader.setFloatUniform("uGap", pose.light.value)
-    shader.setFloatUniform("uHalo", if (halo) 1f else 0f)
-    shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
-    val brush = ShaderBrush(shader)
-    picture.record(this, layoutDirection, IntSize(canvas.width.toInt(), canvas.height.toInt())) { drawRect(brush, Offset.Zero, canvas) }
+    val travel = pose.travel.value
+    val lit = pose.lit.value
+    val light = pose.light.value
+    val key = size
+    val top = shape.topStart.toPx(key, this) / density
+    val bottom = shape.bottomStart.toPx(key, this) / density
+    picture.record(this, layoutDirection, IntSize(canvas.width.toInt(), canvas.height.toInt())) {
+        // One shader for all keys, and each drawing takes a copy of its values. They are set in here because the system runs
+        // this block again on its own after the app was away, when the shader holds another key's values.
+        shader.setFloatUniform("uRes", canvas.width, canvas.height)
+        shader.setFloatUniform("uDp", density)
+        shader.setFloatUniform("uHalf", key.width / density / 2, key.height / density / 2)
+        shader.setFloatUniform("uCut", top, bottom)
+        shader.setFloatUniform("uTravel", travel)
+        shader.setFloatUniform("uLit", lit)
+        shader.setFloatUniform("uGap", light)
+        shader.setFloatUniform("uHalo", if (halo) 1f else 0f)
+        shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
+        drawRect(ShaderBrush(shader), Offset.Zero, canvas)
+    }
     onDrawBehind { translate(-margin, -margin) { drawLayer(picture) } }
 }
 
@@ -165,4 +176,4 @@ private const val LEAN = 0.50f
 private const val FADE_MS = 160
 
 /** Room around the housing for its glow and shadow. */
-private val KEY_MARGIN = 13.dp
+internal val KEY_MARGIN = 13.dp
