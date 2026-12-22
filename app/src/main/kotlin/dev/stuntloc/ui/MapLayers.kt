@@ -82,14 +82,15 @@ internal fun MapOverlayScope.NeonAttribution(mapState: MapState, insets: Padding
             .background(StuntColors.Background.copy(alpha = 0.82f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         textStyle = AttributionTextStyle,
-        linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.NeonDim)),
+        linkStyles = TextLinkStyles(SpanStyle(color = StuntColors.TextSecondary)),
         // The default keeps each credit on one line and scrolls the rest sideways out of sight: at 2× font only
         // "OpenFreeMap © OpenMapTiles Data" showed. Wrapped, it grows upward from the bottom edge, all of it in view.
         breakWithinAttribution = true,
     )
 }
 
-private val AttributionTextStyle = UnitStyle.copy(fontSize = 9.sp, lineHeight = 12.sp, color = StuntColors.NeonDim)
+// Text, so not NeonDim: that one is for lines and has 3.9:1 on the plate, under the 4.5:1 small text needs.
+private val AttributionTextStyle = UnitStyle.copy(fontSize = 9.sp, lineHeight = 12.sp, color = StuntColors.TextSecondary)
 
 /** GeoJSON is longitude first. */
 private fun LatLng.json() = String.format(Locale.ROOT, "[%.7f,%.7f]", lon, lat)
